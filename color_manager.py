@@ -2027,7 +2027,7 @@ class ColorManager(QWidget):
 
             self._clear_preview()
 
-            cluster_name = cluster.name if cluster and len(cluster.colors) > 1 else None
+            cluster_name = cluster.name if cluster and len(cluster.colors) > 0 else None
             has_cluster = cluster_name is not None
             if hasattr(self, '_sep1'):
                 self._sep1.setVisible(has_cluster)
@@ -2714,10 +2714,10 @@ class ColorManager(QWidget):
                 self.locals_chips_main_layout.addLayout(current_row_layout)
 
             try:
-                if slot.color is not None and self.app.canvas:
-                    qc = managed_to_q_color(self.app.canvas, slot.color)
-                elif slot._raw_rgba is not None:
+                if slot._raw_rgba is not None:
                     qc = QColor.fromRgbF(*slot._raw_rgba)
+                elif slot.color is not None and self.app.canvas:
+                    qc = managed_to_q_color(self.app.canvas, slot.color)
                 else:
                     qc = QColor.fromRgbF(0.5, 0.5, 0.5)
             except Exception:

@@ -37,6 +37,58 @@ PLUGIN_NAME = "Xen-Hue"
 sync_interval = 30
 
 
+class SmoothScrollArea(QScrollArea):
+    """QScrollArea with smooth animated scrolling and bounce at bounds."""
+
+    SCROLL_DURATION = 250
+    BOUNCE_DURATION = 350
+    OVERSHOOT = 40
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._anim = None
+
+    def wheelEvent(self, event):
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
+
+        sb = self.verticalScrollBar()
+        if sb is None:
+            super().wheelEvent(event)
+            return
+
+        delta = event.angleDelta().y()
+        steps = -delta / 120.0
+        target = int(sb.value() + steps * sb.singleStep() * 3)
+
+        try:
+            out_cubic = QEasingCurve.Type.OutCubic
+            out_elastic = QEasingCurve.Type.OutElastic
+        except AttributeError:
+            out_cubic = QEasingCurve.OutCubic
+            out_elastic = QEasingCurve.OutElastic
+
+        if target < 0:
+            self._animate(sb, sb.value(), 0, out_elastic, self.BOUNCE_DURATION)
+        elif target > sb.maximum():
+            self._animate(sb, sb.value(), sb.maximum(), out_elastic, self.BOUNCE_DURATION)
+        else:
+            self._animate(sb, sb.value(), target, out_cubic, self.SCROLL_DURATION)
+
+    def _animate(self, sb, start, end, easing, duration):
+        self._anim = QPropertyAnimation(sb, b"value")
+        self._anim.setDuration(duration)
+        self._anim.setStartValue(start)
+        self._anim.setEndValue(end)
+        self._anim.setEasingCurve(easing)
+        self._anim.finished.connect(self._on_anim_done)
+        self._anim.start()
+
+    def _on_anim_done(self):
+        self._anim = None
+
+
 class ZenDocker(DockWidget):
     def __init__(self):
         super().__init__()
@@ -170,7 +222,7 @@ class ZenDocker(DockWidget):
             "color_manager"
         )
 
-        self.scroll_area = QScrollArea()
+        self.scroll_area = SmoothScrollArea()
         self.scroll_area.setWidget(self.color_manager)
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setStyleSheet("""
