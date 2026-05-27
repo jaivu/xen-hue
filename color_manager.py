@@ -1,0 +1,2736 @@
+try:
+    from PyQt6.QtWidgets import (
+        QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
+        QPushButton, QApplication, QSlider, QLabel, QMenu,
+        QFrame, QGroupBox, QCheckBox, QMessageBox,
+        QGridLayout, QComboBox
+    )
+    from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
+except:
+    from PyQt5.QtWidgets import (
+        QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
+        QPushButton, QApplication, QSlider, QLabel, QMenu,
+        QFrame, QGroupBox, QCheckBox, QMessageBox,
+        QGridLayout, QComboBox
+    )
+    from PyQt5.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
+    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer, QEvent
+    from PyQt5.QtSvg import QSvgRenderer
+
+from krita import ManagedColor, Krita
+
+from .app import App
+from .lib_xen import mix_pigment, to_hsluv, value_shift, saturation_shift, hue_shift_uv
+import math
+from .core.utils import (
+    q_to_managed_color,
+    managed_to_q_color,
+    delete_layout,
+    get_mixed_colors,
+    get_color_idx,
+    get_managed_color_comps,
+    set_managed_color_comps
+)
+from .core.models import MaterialProfile
+from .ui.components.palette_observer import PaletteObserver, RippleMixin
+from .ui.components.oklch_wheel import OKLCHWheel
+from .core.models import PaletteDescription
+from .ui.components.balance_hint import BalanceHint
+from .ui.components.toggle_switch import ToggleSwitch
+from .ui.components.chip_effect import ChipEffect
+from .ui.components.parameter_slider import ParameterSlider
+from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
+from .compute.cluster_engine import cluster_colors, ColorCluster
+
+# Light presets
+LIGHT_PRESETS = [
+    ("sun",   (0.902, 0.804, 0.655), 0.65, (0.149, 0.471, 1.000), 0.15, "Daylight"),
+    ("cloud", (0.867, 0.882, 0.937), 0.45, (0.706, 0.765, 0.863), 0.30, "Overcast"),
+    ("moon",  (0.188, 0.204, 0.667), 0.25, (0.071, 0.031, 0.275), 0.08, "Night"),
+]
+
+SWATCH_LABELS = ["Local", "Key", "Shadow", "Bounce"]
+
+# PBR Material presets
+PBR_PRESETS = [
+    ("cloth",   "Cloth",   0,   80,  0),
+    ("skin",    "Skin",    0,   60, 35),
+    ("plastic", "Plastic", 0,   45,  0),
+    ("metal",   "Metal",  100,  35,  0),
+    ("glass",   "Glass",   0,    5,  0),
+    ("wax",     "Wax",     0,   40, 60),
+    ("leaf",    "Leaf",    0,   70, 45),
+]
+
+
+def _qcolor_to_hex(qcolor: QColor) -> str:
+    r = int(qcolor.redF() * 255)
+    g = int(qcolor.greenF() * 255)
+    b = int(qcolor.blueF() * 255)
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _oklch_to_srgb_array(L, C, h_rad):
+    import numpy as np
+    a = C * np.cos(h_rad)
+    b_ = C * np.sin(h_rad)
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b_
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b_
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b_
+    l = l_ ** 3
+    m = m_ ** 3
+    s = s_ ** 3
+    r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+    g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+    b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    def gamma(x):
+        return np.where(x >= 0.0031308,
+                        1.055 * np.power(np.maximum(x, 0), 1/2.4) - 0.055,
+                        12.92 * x)
+    return gamma(r), gamma(g), gamma(b)
+
+
+def _oklch_to_p3_array(L, C, h_rad):
+    """Convert OKLCH to Display P3 (gamma-encoded).
+
+    Steps: OKLCH → OKLab → linear LMS → linear sRGB → linear P3 → gamma P3
+    Note: P3 gamut CONTAINS sRGB, so in-gamut sRGB = in-gamut P3.
+    """
+    import numpy as np
+    a = C * np.cos(h_rad)
+    b_ = C * np.sin(h_rad)
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b_
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b_
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b_
+    l = l_ ** 3
+    m = m_ ** 3
+    s = s_ ** 3
+
+    # Linear sRGB (same first step)
+    r_lin = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+    g_lin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+    b_lin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+
+    # Linear sRGB → Linear Display P3 (correct matrix)
+    r_p3 = 0.822461 * r_lin + 0.177538 * g_lin
+    g_p3 = 0.033194 * r_lin + 0.966805 * g_lin
+    b_p3 = 0.017083 * r_lin - 0.120389 * g_lin + 1.103306 * b_lin
+
+    # Gamma (sRGB transfer function — Display P3 uses same curve)
+    def gamma(x):
+        return np.where(x >= 0.0031308,
+                        1.055 * np.power(np.maximum(x, 0), 1/2.4) - 0.055,
+                        12.92 * x)
+    return gamma(r_p3), gamma(g_p3), gamma(b_p3)
+
+
+def _to_lin(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _rgb_to_oklch(r, g, b):
+    """Convert sRGB to OKLCH. Returns (L, hue_rad, chroma)."""
+    import math
+    rl, gl, bl = _to_lin(r), _to_lin(g), _to_lin(b)
+    l_ = (0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl) ** (1 / 3)
+    m_ = (0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl) ** (1 / 3)
+    s_ = (0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl) ** (1 / 3)
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    b_ok = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    hue = math.atan2(b_ok, a)
+    chroma = math.sqrt(a * a + b_ok * b_ok)
+    return L, hue, chroma
+
+
+def _oklch_to_srgb(L, C, h):
+    a = C * math.cos(h)
+    b_ = C * math.sin(h)
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b_
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b_
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b_
+    l = l_ ** 3
+    m = m_ ** 3
+    s = s_ ** 3
+    r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+    g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+    b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    def _g(x):
+        return 12.92 * x if x <= 0.0031308 else 1.055 * (x ** (1 / 2.4)) - 0.055
+    return _g(max(0, min(1, r))), _g(max(0, min(1, g))), _g(max(0, min(1, b)))
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# PHASE 3: CUSTOM CHIP CLASS WITH HOVER PREVIEW
+# ════════════════════════════════════════════════════════════════════════════
+
+from PyQt5.QtCore import pyqtSlot
+
+class JourneyChip(QPushButton, RippleMixin):
+    """
+    Enhanced chip with:
+    - Hover preview with color info (RGB, HSV, Hex)
+    - Click to set foreground color with visual feedback
+    """
+    _selected_chip = None
+
+    def __init__(self, color_manager, path_type, index):
+        super().__init__()
+        self.color_manager = color_manager
+        self.path_type = path_type
+        self.index = index
+        RippleMixin.init_ripple(self)
+
+        self.setFixedSize(20, 20)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setStyleSheet("border: none; border-radius: 2px; background-color: #4F585E; padding: 0px;")
+
+        self.journey_color = None
+        self.is_accent = False
+
+        # Hover effects
+        self.setMouseTracking(True)
+        self.enter_timer = QTimer()
+        self.enter_timer.setSingleShot(True)
+        self.enter_timer.timeout.connect(self.show_preview_tooltip)
+
+    def mouseReleaseEvent(self, event):
+        """Handle mouse click directly."""
+        if event.button() == Qt.LeftButton:
+            self.start_ripple(event.pos().x(), event.pos().y())
+            self.on_clicked()
+        super().mouseReleaseEvent(event)
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if self.journey_color:
+            self.enter_timer.start(500)
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.enter_timer.stop()
+
+    def show_preview_tooltip(self):
+        if not self.journey_color:
+            return
+        try:
+            r, g, b, a = get_managed_color_comps(self.journey_color)
+            q_color = QColor.fromRgbF(r, g, b, a)
+            h, s, v = q_color.getHsv()[:3]
+            hex_color = q_color.name().upper()
+            rgb_text = f"RGB({int(r*255)}, {int(g*255)}, {int(b*255)})"
+            hsv_text = f"HSV({h}, {int(s/255*100)}%, {int(v/255*100)}%)"
+            self.setToolTip(f"{hex_color}\n{rgb_text}\n{hsv_text}")
+        except:
+            pass
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setClipRect(self.rect())
+        self.paint_ripples(p)
+        p.end()
+
+    @pyqtSlot()
+    def on_clicked(self):
+        """Handle chip click - set foreground color with visual feedback."""
+        print(f"on_clicked called on Chip {self.index} ({self.path_type})")
+
+        if not self.journey_color:
+            print("  No journey_color, returning")
+            return
+
+        try:
+            # Clear previous selection
+            if JourneyChip._selected_chip is not None and JourneyChip._selected_chip != self:
+                JourneyChip._selected_chip._clear_selection_internal()
+
+            # Set the foreground color
+            self.color_manager.app.try_set_foreground_color(self.journey_color)
+
+            # Set this chip as selected
+            JourneyChip._selected_chip = self
+            self._show_selection()
+
+            print(f"  Success! _selected_chip = {JourneyChip._selected_chip}")
+
+        except Exception as e:
+            print(f"  Error: {e}")
+
+    def _show_selection(self):
+        if not self.journey_color:
+            return
+        try:
+            r, g, b, a = get_managed_color_comps(self.journey_color)
+            q_color = QColor.fromRgbF(r, g, b, a)
+        except:
+            q_color = QColor(79, 88, 94)
+
+        self.setStyleSheet(
+            f"border: 2px solid #D3C6AA; border-radius: 2px; "
+            f"background-color: {q_color.name()}; padding: 0px;"
+        )
+
+    def _clear_selection_internal(self):
+        """Clear selection - NO border on unselected chips."""
+        if not self.journey_color:
+            return
+
+        try:
+            r, g, b, a = get_managed_color_comps(self.journey_color)
+            q_color = QColor.fromRgbF(r, g, b, a)
+        except:
+            q_color = QColor(79, 88, 94)
+
+        # NO border on unselected chips
+        self.setStyleSheet(
+            f"border: none; border-radius: 2px; "
+            f"background-color: {q_color.name()}; padding: 0px;"
+        )
+
+    def update_style(self):
+        """Update chip style based on selection state."""
+        if JourneyChip._selected_chip == self:
+            # Selected chip - white border
+            self._show_selection()
+        else:
+            # Not selected - NO border at all (clean look)
+            self._clear_selection_internal()
+
+    @classmethod
+    def clear_all_selections(cls):
+        if cls._selected_chip is not None:
+            try:
+                cls._selected_chip._clear_selection_internal()
+            except:
+                pass
+            cls._selected_chip = None
+
+class BalanceHint(QWidget):
+    """Cluster legend for local colors."""
+
+    CLUSTER_COLORS = ["#DBBC7F", "#7FBBB3", "#E67E80", "#859289"]
+    CLUSTER_NAMES = ["Anchor", "Support", "Accent", "Neutral"]
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(4)
+        self._btns = []
+        self._last_cluster_count = -1
+
+    def refresh(self, slots, clusters=None, active_cluster_idx=-1, on_select=None):
+        n = len(clusters) if clusters else 0
+        if n <= 1:
+            if self._btns:
+                for btn in self._btns:
+                    btn.deleteLater()
+                self._btns.clear()
+                self._last_cluster_count = -1
+            self._layout.setSpacing(4)
+            return
+        if n != self._last_cluster_count:
+            for btn in self._btns:
+                btn.deleteLater()
+            self._btns.clear()
+            for ci in range(n):
+                btn = QPushButton()
+                btn.setFixedHeight(18)
+                if on_select:
+                    btn.clicked.connect(lambda checked, idx=ci: on_select(idx))
+                self._btns.append(btn)
+                self._layout.addWidget(btn)
+            self._last_cluster_count = n
+        for ci, btn in enumerate(self._btns):
+            if ci >= n:
+                btn.hide()
+                continue
+            btn.show()
+            cluster = clusters[ci]
+            c = self.CLUSTER_COLORS[ci % len(self.CLUSTER_COLORS)]
+            name = self.CLUSTER_NAMES[ci % len(self.CLUSTER_NAMES)]
+            btn.setText(f"● {name} ({len(cluster.colors)})")
+            is_active = ci == active_cluster_idx
+            if is_active:
+                btn.setStyleSheet(
+                    f"QPushButton {{ font-size:7px; color:#D3C6AA; background:#3D484D; "
+                    f"border:1px solid {c}; border-radius:2px; padding:0px 4px; }}"
+                )
+            else:
+                btn.setStyleSheet(
+                    f"QPushButton {{ font-size:7px; color:#859289; background:#2B3336; "
+                    f"border:1px solid #3D484D; border-radius:2px; padding:0px 4px; }}"
+                    f"QPushButton:hover {{ background:#3D484D; color:#D3C6AA; border-color:{c}; }}"
+                )
+        self._layout.setSpacing(4)
+
+
+class IconManager:
+    """Modern SVG icon system."""
+
+    SVG_ICONS = {
+        "sun": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#DBBC7F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2"/><path d="M12 20v2"/>
+            <path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/>
+            <path d="M2 12h2"/><path d="M20 12h2"/>
+            <path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+        </svg>''',
+        "moon": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7FBBB3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>
+        </svg>''',
+        "cloud": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#9DA9A0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+        </svg>''',
+        "bulb": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#E69875" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/>
+            <path d="M9 18h6"/><path d="M10 22h4"/>
+        </svg>''',
+        "metal": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#9DA9A0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.5 3 8 9l4 13 4-13-2.5-6"/>
+            <path d="M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z"/>
+            <path d="M2 9h20"/>
+        </svg>''',
+        "cloth": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#E67E80" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>
+        </svg>''',
+        "skin": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#E69875" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M8 14s1.5 2 4 2 4-2 4-2"/>
+            <line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>
+        </svg>''',
+        "wax": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#DBBC7F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/>
+        </svg>''',
+        "leaf": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#A7C080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+            <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+        </svg>''',
+        "plastic": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7FBBB3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/>
+            <path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/>
+            <path d="m7.5 4.27 9 5.15"/>
+        </svg>''',
+        "glass": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#83C092" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 22h8"/><path d="M7 10h10"/>
+            <path d="M12 15v7"/>
+            <path d="M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5Z"/>
+        </svg>''',
+        "roughness": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#859289" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="3" rx="2"/>
+            <path d="M3 9h18"/><path d="M3 15h18"/>
+            <path d="M9 3v18"/><path d="M15 3v18"/>
+        </svg>''',
+        "hue_shift": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7A8478" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/>
+            <circle cx="13.5" cy="6.5" r=".5" fill="#7A8478"/><circle cx="17.5" cy="10.5" r=".5" fill="#7A8478"/>
+            <circle cx="6.5" cy="12.5" r=".5" fill="#7A8478"/><circle cx="8.5" cy="7.5" r=".5" fill="#7A8478"/>
+        </svg>''',
+        "sss": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#D699B6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>
+            <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>
+            <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>
+        </svg>''',
+        "ao": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7A8478" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M12 18a6 6 0 0 0 0-12v12z" fill="#7A8478"/>
+        </svg>''',
+        "reset": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#A7C080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+        </svg>''',
+        "pin": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#E69875" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+        </svg>''',
+        "info": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7FBBB3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M12 16v-4"/><path d="M12 8h.01"/>
+        </svg>''',
+        "help": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#D699B6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <path d="M12 17h.01"/>
+        </svg>''',
+    }
+
+    def __init__(self, krita_instance):
+        self.krita = krita_instance
+        self._cache = {}
+
+    def get_icon(self, name: str, size: int = 20, color: str = "#D3C6AA") -> QIcon:
+        cache_key = f"{name}_{size}_{color}"
+        if cache_key in self._cache:
+            return self._cache[cache_key]
+        if name in self.SVG_ICONS:
+            import re
+            svg = self.SVG_ICONS[name]
+            svg = re.sub(r'stroke="[^"]*"', f'stroke="{color}"', svg)
+            svg = re.sub(r'fill="(?!none)[^"]*"', f'fill="{color}"', svg)
+            pixmap = self._svg_to_pixmap(svg, size)
+            icon = QIcon(pixmap)
+            self._cache[cache_key] = icon
+            return icon
+        icon = self._text_to_icon(name[:1].upper(), size)
+        self._cache[cache_key] = icon
+        return icon
+
+    def _svg_to_pixmap(self, svg_string: str, size: int) -> QPixmap:
+        renderer = QSvgRenderer(QByteArray(svg_string.encode('utf-8')))
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        return pixmap
+
+    def _text_to_icon(self, text: str, size: int) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setPen(QColor(180, 180, 180))
+        font = QFont()
+        font.setPixelSize(int(size * 0.7))
+        font.setBold(True)
+        painter.setFont(font)
+        painter.drawText(pixmap.rect(), Qt.AlignCenter, text)
+        painter.end()
+        return QIcon(pixmap)
+
+
+class HoverIconBtn(QPushButton):
+    """QPushButton with white icon → green on hover."""
+
+    def __init__(self, icons, name, size, parent=None):
+        super().__init__(parent)
+        self._white = icons.get_icon(name, size, "#859289")
+        self._green = icons.get_icon(name, size, "#A7C080")
+        self.setIcon(self._white)
+        self.setIconSize(QSize(size, size))
+        self.setStyleSheet("QPushButton { border: none; background: transparent; padding: 0; }")
+        self.toggled.connect(lambda checked: self._update_icon())
+
+    def _update_icon(self):
+        self.setIcon(self._green if (self.isChecked() or self.underMouse()) else self._white)
+
+    def enterEvent(self, event):
+        self._update_icon()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._update_icon()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.isChecked():
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            w, h = self.width(), self.height()
+            bc = QColor(0xA7, 0xC0, 0x80)
+            ins = 2
+            cl = 8
+            bw = 1
+            p.setPen(Qt.NoPen)
+            p.setBrush(bc)
+            p.drawRect(ins, 1, cl, bw)
+            p.drawRect(1, ins, bw, cl)
+            p.drawRect(w - 1 - ins - cl, 1, cl, bw)
+            p.drawRect(w - 1 - bw, ins, bw, cl)
+            p.drawRect(ins, h - 1 - bw, cl, bw)
+            p.drawRect(1, h - 1 - ins - cl, bw, cl)
+            p.drawRect(w - 1 - ins - cl, h - 1 - bw, cl, bw)
+            p.drawRect(w - 1 - bw, h - 1 - ins - cl, bw, cl)
+            p.end()
+
+
+class CollapsibleSection(QWidget):
+    def __init__(self, title: str, parent=None):
+        super().__init__(parent)
+        self._title = title
+        self._hovered = False
+        self._checked = True
+
+        self.content_area = QWidget()
+        self.content_area.setStyleSheet("background: #1E2326;")
+        self.content_layout = QVBoxLayout()
+        self.content_layout.setContentsMargins(10, 6, 6, 6)
+        self.content_layout.setSpacing(4)
+        self.content_area.setLayout(self.content_layout)
+        main_layout = QVBoxLayout()
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(2)
+
+        self.header = QWidget()
+        self.header.setFixedHeight(16)
+        self.header.setCursor(Qt.PointingHandCursor)
+        self.header.mousePressEvent = lambda e: self._toggle()
+        self.header.enterEvent = lambda e: setattr(self, '_hovered', True) or self.header.update()
+        self.header.leaveEvent = lambda e: setattr(self, '_hovered', False) or self.header.update()
+        self.header.paintEvent = self._paint_header
+
+        main_layout.addWidget(self.header)
+        main_layout.addWidget(self.content_area)
+        self.setLayout(main_layout)
+
+    def _toggle(self):
+        self._checked = not self._checked
+        self.content_area.setVisible(self._checked)
+        self.header.update()
+
+    def _paint_header(self, event):
+        p = QPainter(self.header)
+        w, h = self.header.width(), self.header.height()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0x1E, 0x23, 0x26))
+        p.drawRect(0, 0, w, h)
+
+        try:
+            from PyQt6.QtGui import QPen
+        except:
+            from PyQt5.QtGui import QPen
+        p.save()
+        p.translate(w / 2, h / 2)
+        p.rotate(29)
+        diag = int(math.sqrt(w * w + h * h)) + 10
+        half = diag // 2
+        stripe = QColor(0x3C, 0x48, 0x41, 140)
+        pen = QPen(stripe, 1.5)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        for x in range(-half, half, 5):
+            p.drawLine(x, -half, x, half)
+        p.restore()
+
+        arrow = "▼" if self._checked else "▶"
+        f = QFont()
+        f.setBold(True)
+        f.setPixelSize(10)
+        p.setFont(f)
+        p.setPen(QColor(0xD3, 0xC6, 0xAA))
+        p.drawText(8, 0, w - 8, h, Qt.AlignLeft | Qt.AlignVCenter, f"{arrow} {self._title}")
+        p.end()
+
+    def add_widget(self, widget):
+        self.content_layout.addWidget(widget)
+
+    def add_layout(self, layout):
+        self.content_layout.addLayout(layout)
+
+
+def create_divider():
+    line = QFrame()
+    line.setFrameShape(QFrame.HLine)
+    line.setFrameShadow(QFrame.Sunken)
+    line.setStyleSheet("background: #232A2E; margin: 3px 0;")
+    line.setMaximumHeight(2)
+    return line
+
+class OKLCHBox(QWidget):
+    MARKER_INFO = [
+        ("Local", (255, 255, 255)),
+        ("Key", (255, 215, 60)),
+        ("Shadow", (80, 160, 255)),
+        ("Bounce", (200, 130, 255)),
+    ]
+    C_MAX_SRGB = 0.37
+    C_MAX_P3 = 0.50
+    clicked = pyqtSignal(float, float)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(280)
+        self.setMinimumWidth(260)
+        self.setMouseTracking(True)
+        self._pixmap = None
+        self._hue_rad = 0.0
+        self._markers = {}
+        self._use_p3 = False
+        self.C_MAX = self.C_MAX_SRGB
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setStyleSheet("QWidget { border: 2px solid #475258; border-radius: 4px; background: #1E2326; }")
+
+    def set_gamut(self, use_p3: bool):
+        """Toggle between sRGB and Display P3 gamut."""
+        if use_p3 == self._use_p3:
+            return
+        self._use_p3 = use_p3
+        self.C_MAX = self.C_MAX_P3 if use_p3 else self.C_MAX_SRGB
+        self._rebuild()
+        self.update()
+
+    def update_hue(self, hue_rad: float):
+        if self._pixmap is not None and abs(hue_rad - self._hue_rad) < 0.01:
+            return
+        self._hue_rad = hue_rad
+        self._rebuild()
+        self.update()
+
+    def set_markers(self, markers: dict):
+        self._markers = markers
+        self.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._rebuild()
+        self.update()
+
+    def _rebuild(self):
+        w = self.width() - 4
+        h = self.height() - 4
+        if w < 10 or h < 10:
+            return
+        try:
+            import numpy as np
+            c_vals = np.linspace(0.0, self.C_MAX, w)
+            l_vals = np.linspace(1.0, 0.0, h)
+            C, L = np.meshgrid(c_vals, l_vals)
+            H = np.full_like(C, self._hue_rad)
+            if self._use_p3:
+                r, g, b = _oklch_to_p3_array(L, C, H)
+                gamut_str = "Display P3"
+            else:
+                r, g, b = _oklch_to_srgb_array(L, C, H)
+                gamut_str = "sRGB"
+            in_gamut = (r >= -0.001) & (r <= 1.001) & (g >= -0.001) & (g <= 1.001) & (b >= -0.001) & (b <= 1.001)
+            r, g, b = np.clip(r, 0, 1), np.clip(g, 0, 1), np.clip(b, 0, 1)
+            img = np.stack([(r*255).astype(np.uint8), (g*255).astype(np.uint8), (b*255).astype(np.uint8)], axis=2)
+            img[~in_gamut] = np.array([30, 35, 38], dtype=np.uint8)
+            try:
+                from PyQt6.QtGui import QImage
+                fmt = QImage.Format.Format_RGB888
+            except:
+                from PyQt5.QtGui import QImage
+                fmt = QImage.Format_RGB888
+            qimg = QImage(img.tobytes(), w, h, w * 3, fmt)
+            self._pixmap = QPixmap.fromImage(qimg)
+        except Exception:
+            self._pixmap = None
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        w, h = self.width(), self.height()
+        if self._pixmap:
+            painter.drawPixmap(2, 2, self._pixmap)
+        else:
+            painter.fillRect(2, 2, w-4, h-4, QColor(30, 35, 38))
+        for label, marker in self._markers.items():
+            L_norm, C_norm = marker[0], marker[1]
+            x = int(C_norm * (w-4)) + 2
+            y = int((1.0 - L_norm) * (h-4)) + 2
+            color = next((c for lbl, c in self.MARKER_INFO if lbl == label), (255, 255, 255))
+            r, g, b = color
+            painter.setPen(QColor(0, 0, 0, 200))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(x-8, y-8, 16, 16)
+            painter.setPen(QColor(r, g, b))
+            painter.setBrush(QColor(r, g, b, 220))
+            painter.drawEllipse(x-5, y-5, 10, 10)
+            painter.setPen(QColor(r, g, b))
+            font = QFont()
+            font.setPixelSize(9)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.drawText(x+10, y+4, label)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        try:
+            try:
+                is_left = event.button() == Qt.MouseButton.LeftButton
+            except:
+                is_left = event.button() == Qt.LeftButton
+            if is_left:
+                self._pick_from_pos(event.pos())
+        except Exception:
+            pass
+
+    def mouseMoveEvent(self, event):
+        try:
+            try:
+                is_dragging = event.buttons() & Qt.MouseButton.LeftButton
+            except:
+                is_dragging = event.buttons() & Qt.LeftButton
+            if is_dragging:
+                self._pick_from_pos(event.pos())
+        except Exception:
+            pass
+
+    def _pick_from_pos(self, pos):
+        w = self.width() - 4
+        h = self.height() - 4
+        x = max(0, min(w, pos.x() - 2))
+        y = max(0, min(h, pos.y() - 2))
+        C_norm = x / w
+        L_norm = 1.0 - (y / h)
+        self.clicked.emit(L_norm, C_norm)
+        self.update()
+
+
+class ColorBtn(QWidget, RippleMixin):
+    clicked = pyqtSignal()
+    ctrl_clicked = pyqtSignal()
+    right_clicked = pyqtSignal(QPoint)
+    WARN_THRESHOLD = 0.95
+
+    def __init__(self, color: QColor, label: str = "", parent=None):
+        super().__init__(parent)
+        RippleMixin.init_ripple(self)
+        self.__color = color
+        self.__label = label
+        self.__warning = False
+        self.__border_color = None
+        self.__border_width = 0
+        self._cluster_dot_color = None
+        self.setFixedHeight(28)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self._hovered = False
+        self._corner_inset = 4.0
+        self._wipe_t = 0.0
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(16)
+        self._anim_timer.timeout.connect(self._tick_anim)
+        self._anim_running = False
+
+    @property
+    def color(self):
+        return self.__color
+
+    @color.setter
+    def color(self, color_comps: list[float]):
+        r, g, b, _ = color_comps
+        self.__color.setRgbF(r, g, b)
+        self._update_tooltip()
+        self.update()
+
+    def set_warning(self, warn: bool):
+        if self.__warning != warn:
+            self.__warning = warn
+            self._update_tooltip()
+            self.update()
+
+    def set_border(self, color: str = None, width: int = 0):
+        self.__border_color = color
+        self.__border_width = width
+        self.update()
+
+    def clear_border(self):
+        self.__border_color = None
+        self.__border_width = 0
+        self.update()
+
+    def _update_tooltip(self):
+        r = int(self.__color.redF() * 255)
+        g = int(self.__color.greenF() * 255)
+        b = int(self.__color.blueF() * 255)
+        hex_val = _qcolor_to_hex(self.__color)
+        warn_line = "\n⚠️ Overexposed!" if self.__warning else ""
+        self.setToolTip(f"<b>{self.__label}</b><br><span style='color: {hex_val}'>{hex_val}</span><br>RGB: {r}, {g}, {b}{warn_line}<br><small>Click: set foreground<br>Ctrl+Click: add to palette<br>Right-click: more options</small>")
+
+    def enterEvent(self, event):
+        self._hovered = True
+        if not self._anim_running:
+            self._anim_running = True
+            self._anim_timer.start()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hovered = False
+        if not self._anim_running:
+            self._anim_running = True
+            self._anim_timer.start()
+        super().leaveEvent(event)
+
+    @staticmethod
+    def _cubic_bezier(t, p1x, p1y, p2x, p2y):
+        """Solve cubic bezier for x=t, return y. Newton's method."""
+        if t <= 0: return 0
+        if t >= 1: return 1
+        x = t
+        for _ in range(8):
+            t2 = t * t
+            t3 = t2 * t
+            mt = 1 - t
+            mt2 = mt * mt
+            mt3 = mt2 * mt
+            bx = 3 * mt2 * t * p1x + 3 * mt * t2 * p2x + t3
+            bxd = 3 * mt2 * p1x + 6 * mt * t * (p2x - p1x) + 3 * t2 * (1 - p2x)
+            if abs(bxd) < 1e-6:
+                break
+            t = t - (bx - x) / bxd
+            t = max(0, min(1, t))
+        mt = 1 - t
+        return 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t
+
+    def _tick_anim(self):
+        dt = 16
+
+        # Corner brackets: 250ms, inset 4→1 on hover, 1→4 on leave
+        corner_target = 1.0 if self._hovered else 4.0
+        diff_c = corner_target - self._corner_inset
+        if abs(diff_c) < 0.02:
+            self._corner_inset = corner_target
+        else:
+            step = dt / 250
+            eased = self._cubic_bezier(min(1.0, step * 4), 0.25, 0, 0, 1)
+            self._corner_inset += diff_c * eased
+
+        # Diagonal wipe: 600ms, 0→1 on hover, 1→0 on leave
+        wipe_target = 1.0 if self._hovered else 0.0
+        diff_w = wipe_target - self._wipe_t
+        if abs(diff_w) < 0.01:
+            self._wipe_t = wipe_target
+        else:
+            step = dt / 600
+            eased = self._cubic_bezier(min(1.0, step * 4), 0.25, 0, 0, 1)
+            self._wipe_t += diff_w * eased
+
+        still_animating = (
+            abs(corner_target - self._corner_inset) > 0.02 or
+            abs(wipe_target - self._wipe_t) > 0.01
+        )
+        if not still_animating:
+            self._anim_running = False
+            self._anim_timer.stop()
+        self.update()
+
+    def _draw_corner_bracket(self, painter, w, h, corner_len, thick, color, inset, pos):
+        painter.setBrush(color)
+        painter.setPen(Qt.NoPen)
+        ins = int(round(inset))
+        if pos == "tl":
+            painter.drawRect(ins, 1, corner_len, thick)
+            painter.drawRect(1, ins, thick, corner_len)
+        elif pos == "tr":
+            painter.drawRect(w - 1 - ins - corner_len, 1, corner_len, thick)
+            painter.drawRect(w - 1 - thick, ins, thick, corner_len)
+        elif pos == "bl":
+            painter.drawRect(ins, h - 1 - thick, corner_len, thick)
+            painter.drawRect(1, h - 1 - ins - corner_len, thick, corner_len)
+        elif pos == "br":
+            painter.drawRect(w - 1 - ins - corner_len, h - 1 - thick, corner_len, thick)
+            painter.drawRect(w - 1 - thick, h - 1 - ins - corner_len, thick, corner_len)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        w, h = self.width(), self.height()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 40))
+        painter.drawRect(1, 1, w-1, h-1)
+
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(self.__color)
+        painter.drawRect(1, 1, w-2, h-2)
+
+        inset = 0
+        if self.__border_color and self.__border_width > 0:
+            L = self.__color.lightnessF()
+            fg_c = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
+            try:
+                from PyQt6.QtGui import QPen
+            except:
+                from PyQt5.QtGui import QPen
+            painter.save()
+            painter.translate(w / 2, h / 2)
+            painter.rotate(29)
+            diag = int(math.sqrt(w * w + h * h)) + 10
+            half = diag // 2
+            stripe = QColor(fg_c)
+            stripe.setAlpha(int(0.2 * 255))
+            painter.setPen(QPen(stripe, 1))
+            for x in range(-half, half, 5):
+                painter.drawLine(x, -half, x, half)
+            painter.restore()
+            self._draw_corner_bracket(painter, w, h, 8, 1, fg_c, 2, "tl")
+            self._draw_corner_bracket(painter, w, h, 8, 1, fg_c, 2, "tr")
+            self._draw_corner_bracket(painter, w, h, 8, 1, fg_c, 2, "bl")
+            self._draw_corner_bracket(painter, w, h, 8, 1, fg_c, 2, "br")
+        # ── Cluster dot indicator ──
+        if self._cluster_dot_color:
+            painter.setBrush(QColor(self._cluster_dot_color))
+            painter.setPen(Qt.NoPen)
+            painter.drawEllipse(3, 3, 5, 5)
+        if self.__warning:
+            try:
+                from PyQt6.QtGui import QPen
+            except:
+                from PyQt5.QtGui import QPen
+            pen = QPen(QColor(255, 80, 0, 220), 3)
+            painter.setPen(pen)
+            for offset in [0, 6, 12]:
+                x1 = max(inset+2, w-6-offset)
+                y1 = inset+2
+                x2 = w-inset-2
+                y2 = min(h-inset-2, 6+offset)
+                painter.drawLine(x1, y1, x2, y2)
+        self.paint_ripples(painter)
+
+        # ── Foreground color (white/black based on chip lightness) ──
+        L = self.__color.lightnessF()
+        fg = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
+
+        # ── ::after — Diagonal wipe fill ──
+        wt = self._wipe_t
+        if wt > 0.01:
+            fg_w = QColor(fg)
+            fg_w.setAlpha(int(wt * 0.18 * 255))
+            path = QPainterPath()
+            # CSS clip-path: polygon(-1% 0%, -1% 0%, -100% 100%, -1% 100%)
+            #           → polygon(0% 0%, 200% 0%, 100% 100%, 0% 100%)
+            p1x = -0.01 * w + (0 + 0.01 * w) * wt
+            p2x = -0.01 * w + (2.0 * w + 0.01 * w) * wt
+            p3x = -1.0 * w + (w + 1.0 * w) * wt
+            p4x = -0.01 * w + (0 + 0.01 * w) * wt
+            path.moveTo(p1x, 0)
+            path.lineTo(p2x, 0)
+            path.lineTo(p3x, h)
+            path.lineTo(p4x, h)
+            path.closeSubpath()
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(fg_w)
+            painter.drawPath(path)
+
+        # ── ::before — Corner caps ──
+        if self._hovered or self._corner_inset < 4.0:
+            fg.setAlpha(255)
+            cl = 8
+            ct = 1
+            ins = int(round(self._corner_inset))
+            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "tl")
+            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "tr")
+            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "bl")
+            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "br")
+
+        painter.end()
+
+    def mouseReleaseEvent(self, event):
+        try:
+            from PyQt6.QtCore import Qt
+            is_left = event.button() == Qt.MouseButton.LeftButton
+            is_right = event.button() == Qt.MouseButton.RightButton
+            is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
+        except:
+            from PyQt5.QtCore import Qt
+            is_left = event.button() == Qt.LeftButton
+            is_right = event.button() == Qt.RightButton
+            is_ctrl = QApplication.keyboardModifiers() & Qt.ControlModifier
+        if is_left:
+            self.start_ripple(event.pos().x(), event.pos().y())
+            if is_ctrl:
+                self.ctrl_clicked.emit()
+            else:
+                self.clicked.emit()
+        elif is_right:
+            self.right_clicked.emit(self.mapToGlobal(event.pos()))
+
+class ColorManager(QWidget):
+    def __init__(self, app: App, name, parent=None):
+        super().__init__(parent)
+        self.app = app
+        self.name = name
+        self.color_lock = False
+        self.last_selected_btn = None
+        self.icons = IconManager(app.krita_instance)
+        self._chip_effect = ChipEffect(self)
+        self.main_light_color_btn = None
+        self.ambient_light_color_btn = None
+        self.color_lock_btn = None
+        self.key_intensity_slider = None
+        self.amb_intensity_slider = None
+        self.bounce_intensity_slider = None
+        self.key_intensity_label = None
+        self.amb_intensity_label = None
+        self.bounce_intensity_label = None
+        self.roughness_slider = None
+        self.roughness_label = None
+        self.metallic_slider = None
+        self.metallic_label = None
+        self.hueshift_amt_slider = None
+        self.hueshift_amt_label = None
+        self.hueshift_warm_slider = None
+        self.hueshift_warm_label = None
+        self.sss_slider = None
+        self.sss_label = None
+        self.ao_slider = None
+        self.ao_label = None
+        self.bind_capture_btn = None
+        self.bind_clear_btn = None
+        self.bind_status_lbl = None
+        self.color_btns = [ColorBtn(QColor.fromRgbF(1.0, 1.0, 1.0), SWATCH_LABELS[i], self) for i in range(4)]
+        self.oklch_box = OKLCHBox(self)
+        self.status_label = QLabel("")
+        self.status_label.setStyleSheet("font-size: 9px; color: #9DA9A0; font-style: italic;")
+        self.status_label.setAlignment(Qt.AlignCenter)
+        self.status_label.setMaximumHeight(18)
+
+        # ⚡ PERFORMANCE FIX #1: Debounce timers to prevent UI stalls
+        try:
+            from PyQt6.QtCore import QTimer
+        except:
+            from PyQt5.QtCore import QTimer
+        
+        self._update_colors_timer = QTimer()
+        self._update_colors_timer.setSingleShot(True)
+        self._update_colors_timer.setInterval(33)  # ~30fps debounce (33ms)
+        self._update_colors_timer.timeout.connect(self._debounce_update_colors_callback)
+        
+        self._save_settings_timer = QTimer()
+        self._save_settings_timer.setSingleShot(True)
+        self._save_settings_timer.setInterval(500)  # Save 500ms after last change
+        self._save_settings_timer.timeout.connect(self._debounce_save_settings_callback)
+        # Main container for local color chips (vertical layout for wrapping)
+        self.locals_chips_container = QWidget()
+        self.locals_chips_main_layout = QVBoxLayout()
+        self.locals_chips_main_layout.setSpacing(2)
+        self.locals_chips_main_layout.setContentsMargins(0, 0, 0, 0)
+        self.locals_chips_container.setLayout(self.locals_chips_main_layout)
+        self.balance_hint = BalanceHint(self)
+
+        self.palette_observer = PaletteObserver(self)
+        self.palette_observer.palette_selected.connect(self._on_palette_selected)
+        self.balance_hint.setVisible(True)
+
+        # Journey Strip
+        self.journey_light_chips = []
+        self.journey_shadow_chips = []
+        self._clusters: list = []
+        self._active_cluster_idx = 0
+        self.journey_container = None
+        self.hierarchy_hint_label = None
+        
+        # Light preset buttons (for exclusive selection)
+        self._light_preset_btns = []
+
+        self.setup_journey_strip_with_mood()
+        self.setup_ui()
+
+        # ⚡ Refresh UI to show persisted local colors
+        # This ensures colors loaded from load_settings() appear in the chips panel
+        self._rebuild_locals_row()
+        self.palette_observer.refresh(self.app.local_colors)
+
+    def setup_ui(self):
+        main_layout = QVBoxLayout()
+        main_layout.setSpacing(8)
+        main_layout.setContentsMargins(6, 6, 6, 6)
+        self.setLayout(main_layout)
+
+
+
+        # ═══════════════════════════════════════════════════════════════════════
+        # BUILD ALL SECTIONS
+        # ═══════════════════════════════════════════════════════════════════════
+
+        # ── LIGHTING ─────────────────────────────────────────────────────────
+        lighting_section = CollapsibleSection("LIGHTING")
+        top_row = QHBoxLayout()
+        self.color_lock_btn = ToggleSwitch()
+        self.color_lock_btn.setToolTip(f"Lock swatches [{self.app.shortcut_lock}]\n\nPrevent swatches from updating when changing foreground color")
+        self.color_lock_btn.toggled.connect(self._on_lock_toggled)
+
+        def _safe_color(mc, fallback):
+            try:
+                if self.app.canvas is not None:
+                    return managed_to_q_color(self.app.canvas, mc)
+            except:
+                pass
+            return fallback
+
+        self.main_light_color_btn = ColorBtn(_safe_color(self.app.main_light.color, QColor.fromRgbF(0.902, 0.804, 0.655)), "Key Light")
+        self.main_light_color_btn.setMinimumWidth(60)
+        self.main_light_color_btn.clicked.connect(lambda: self.app.try_set_foreground_color(self.app.main_light.color))
+        self.main_light_color_btn.ctrl_clicked.connect(self.slot_set_key_light)
+        self.ambient_light_color_btn = ColorBtn(_safe_color(self.app.ambient_light.color, QColor.fromRgbF(0.149, 0.471, 1.0)), "Ambient Light")
+        self.ambient_light_color_btn.setMinimumWidth(60)
+        self.ambient_light_color_btn.clicked.connect(lambda: self.app.try_set_foreground_color(self.app.ambient_light.color))
+        self.ambient_light_color_btn.ctrl_clicked.connect(self.slot_set_ambient_light)
+        top_row.addWidget(self.color_lock_btn)
+        top_row.addWidget(self.main_light_color_btn)
+        top_row.addWidget(self.ambient_light_color_btn)
+        top_row.addStretch()
+        lighting_section.add_layout(top_row)
+
+        preset_row = QHBoxLayout()
+        preset_lbl = QLabel("Preset:")
+        preset_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        preset_row.addWidget(preset_lbl)
+        self._light_preset_btns = []
+        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name in LIGHT_PRESETS:
+            btn = HoverIconBtn(self.icons, icon_name, 18)
+            btn.setFixedSize(29, 23)
+            btn.setCheckable(True)
+            btn.setToolTip(f"<b>{name}</b><br>Key: {int(key_i*100)}%<br>Ambient: {int(amb_i*100)}%")
+            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i: self._apply_light_preset(b, k, ki, a, ai))
+            btn.toggled.connect(lambda checked, b=btn: self._on_light_preset_toggled(b, checked))
+            self._chip_effect.apply(btn)
+            preset_row.addWidget(btn)
+            self._light_preset_btns.append(btn)
+            self._light_preset_btns.append(btn)
+        preset_row.addStretch()
+        reset_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_btn.setFixedSize(23, 23)
+        reset_btn.setToolTip("Reset to defaults")
+        reset_btn.clicked.connect(self.slot_reset_defaults)
+        self._chip_effect.apply(reset_btn)
+        preset_row.addWidget(reset_btn)
+        lighting_section.add_layout(preset_row)
+
+        key_row = self._make_slider_row_with_icon("bulb", "Key light intensity", int(self.app.main_light.intensity * 100), "key_intensity_slider", "key_intensity_label", self.slot_key_intensity_changed)
+        lighting_section.add_layout(key_row)
+        amb_row = self._make_slider_row_with_icon("moon", "Ambient light intensity", int(self.app.ambient_light.intensity * 100), "amb_intensity_slider", "amb_intensity_label", self.slot_amb_intensity_changed)
+        lighting_section.add_layout(amb_row)
+        bounce_row = self._make_slider_row("↗️", "Bounce light intensity", int(self.app.bounce_intensity * 100), "bounce_intensity_slider", "bounce_intensity_label", self.slot_bounce_intensity_changed, label_text="Bounce")
+        lighting_section.add_layout(bounce_row)
+
+        # ── MATERIAL PROPERTIES ──────────────────────────────────────────────
+        material_section = CollapsibleSection("MATERIAL PROPERTIES")
+        pbr_row = QHBoxLayout()
+        pbr_row.setSpacing(2)
+        self.pbr_buttons = {}
+        for icon_name, name, metallic, roughness, sss in PBR_PRESETS:
+            btn = HoverIconBtn(self.icons, icon_name, 18)
+            btn.setFixedSize(26, 21)
+            btn.setCheckable(True)
+            btn.setToolTip(f"<b>{name}</b><br>Metallic: {metallic}%<br>Roughness: {roughness}%<br>SSS: {sss}%")
+            btn.setStyleSheet("QPushButton { border: none; background: transparent; padding: 2px; } QPushButton:hover { border: none; background: transparent; } QPushButton:checked { border: none; background: transparent; }")
+            btn.clicked.connect(lambda checked, e=icon_name, m=metallic, r=roughness, s=sss: self.slot_pbr_preset(e, m, r, s, checked))
+            pbr_row.addWidget(btn)
+            self.pbr_buttons[icon_name] = btn
+        pbr_row.addStretch()
+        material_section.add_layout(pbr_row)
+
+        material_section.add_layout(self._make_slider_row_with_icon("roughness", "Roughness", int(self.app.surface_roughness * 100), "roughness_slider", "roughness_label", self.slot_roughness_changed))
+        material_section.add_layout(self._make_slider_row_with_icon("metal", "Metallic", int(self.app.metallic * 100), "metallic_slider", "metallic_label", self.slot_metallic_changed))
+        material_section.add_layout(self._make_slider_row_with_icon("sss", "Subsurface Scattering", int(self.app.subsurface_scattering * 100), "sss_slider", "sss_label", self.slot_sss_changed, label_text="SSS"))
+        material_section.add_layout(self._make_slider_row_with_icon("ao", "Ambient Occlusion", int(self.app.ao_factor * 100), "ao_slider", "ao_label", self.slot_ao_changed, label_text="AO"))
+
+        # ── HUE SHIFT (sliders) ──────────────────────────────────────────────
+        hueshift_section = CollapsibleSection("HUE SHIFT")
+        hueshift_section.add_layout(self._make_slider_row_with_icon("hue_shift", "Hue shift strength", int(self.app.hue_shift_amount * 100), "hueshift_amt_slider", "hueshift_amt_label", self.slot_hueshift_amt_changed, label_text="Shift"))
+        hueshift_warm_row = QHBoxLayout()
+        self.hueshift_warm_slider = ParameterSlider(label="Warm/Cool", min=-100, max=100, value=int(self.app.hue_shift_warmth * 100), decimals=0, suffix="%", signed=True)
+        self.hueshift_warm_slider.valueChanged.connect(self.slot_hueshift_warm_changed)
+        hueshift_warm_row.addWidget(self.hueshift_warm_slider)
+        self.hueshift_warm_label = self.hueshift_warm_slider.value_widget
+        hueshift_section.add_layout(hueshift_warm_row)
+
+        # ── COLOR PICKER (LEFT - 60%) ────────────────────────────────────────
+        picker_section = CollapsibleSection("COLOR PICKER")
+        oklch_header = QHBoxLayout()
+        oklch_lbl = QLabel("OKLCH Color Space")
+        oklch_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; font-weight: bold;")
+        info_btn = HoverIconBtn(self.icons, "info", 13)
+        info_btn.setFixedSize(16, 16)
+        info_btn.setToolTip("<b>OKLCH Color Space</b><br>Perceptually uniform color picker<br><br><b>L</b> (Lightness) ↕ vertical axis<br><b>C</b> (Chroma) → horizontal axis<br><b>H</b> (Hue) auto-tracked<br><br><b>sRGB</b> grey = out of sRGB gamut<br><b>Display P3</b> grey = out of P3 gamut")
+        oklch_header.addWidget(oklch_lbl)
+        oklch_header.addWidget(info_btn)
+        self._gamut_btn = QPushButton("P3")
+        self._gamut_btn.setCheckable(True)
+        self._gamut_btn.setFixedSize(32, 16)
+        self._gamut_btn.setStyleSheet("""
+            QPushButton {
+                font-size: 7px; font-weight: bold; padding: 0 4px;
+                border: 1px solid #4F585E; border-radius: 2px;
+                background: #343F44; color: #859289;
+            }
+            QPushButton:checked {
+                background: #4A444E; color: #D3C6AA; border-color: #4A444E;
+            }
+        """)
+        self._gamut_btn.toggled.connect(self._on_gamut_toggle)
+        self._chip_effect.apply(self._gamut_btn)
+        # Ensure initial state reflects default sRGB gamut
+        self._gamut_btn.setChecked(False)  # triggers _on_gamut_toggle(False)
+        oklch_header.addWidget(self._gamut_btn)
+        self._gpu_btn = QPushButton("GPU")
+        self._gpu_btn.setCheckable(True)
+        self._gpu_btn.setFixedSize(36, 16)
+        self._gpu_btn.setStyleSheet("""
+            QPushButton {
+                font-size: 7px; font-weight: bold; padding: 0 4px;
+                border: 1px solid #4F585E; border-radius: 2px;
+                background: #343F44; color: #859289;
+            }
+            QPushButton:checked {
+                background: #343F44; color: #D3C6AA; border-color: #A7C080;
+            }
+        """)
+        self._gpu_btn.toggled.connect(self._on_gpu_toggle)
+        self._chip_effect.apply(self._gpu_btn)
+        oklch_header.addWidget(self._gpu_btn)
+        oklch_header.addStretch()
+        picker_section.add_layout(oklch_header)
+        self.oklch_box.clicked.connect(self.slot_oklch_pick)
+        picker_section.add_widget(self.oklch_box)
+        self.oklch_wheel_box = OKLCHWheel()
+        self.oklch_wheel_box.setVisible(False)
+        self.oklch_wheel_box.clicked.connect(self.slot_oklch_pick)
+        # Initialise wheel hue from current foreground. Failures are ignored because the picker will still function
+        # with the default hue (0.0) if Krita cannot provide a foreground color at startup.
+        try:
+            initial = self.app.foregroundColor()
+            r, g, b, _ = get_managed_color_comps(initial)
+            _, hue, _ = _rgb_to_oklch(r, g, b)
+            self.oklch_wheel_box._hue_rad = hue
+        except Exception:
+            pass
+        picker_section.add_widget(self.oklch_wheel_box)
+        self.oklch_status = QLabel("Click/drag to pick color")
+        self.oklch_status.setStyleSheet("font-size: 8px; color: #7A8478; font-style: italic;")
+        self.oklch_status.setAlignment(Qt.AlignCenter)
+        picker_section.add_widget(self.oklch_status)
+
+        # ── LOCAL PALETTE (toolbar collapsible) ───────────────────────────
+        self.locals_row_layout = QHBoxLayout()
+        self.locals_row_layout.setSpacing(4)
+        locals_lbl = QLabel("Locals:")
+        locals_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        locals_lbl.setFixedWidth(45)
+        self.locals_row_layout.addWidget(locals_lbl)
+        add_local_btn = HoverIconBtn(self.icons, "pin", 14)
+        add_local_btn.setFixedSize(23, 23)
+        add_local_btn.setToolTip(f"Pin current foreground [{self.app.shortcut_add_local}]")
+        add_local_btn.clicked.connect(self.slot_add_local_color)
+        self._chip_effect.apply(add_local_btn)
+        self.locals_row_layout.addWidget(add_local_btn)
+        self.locals_row_layout.addWidget(self.locals_chips_container)
+        self.locals_row_layout.addStretch()
+
+        cluster_legend_row = QHBoxLayout()
+        cluster_legend_row.setSpacing(4)
+        cluster_legend_row.setContentsMargins(45, 0, 0, 0)
+        cluster_legend_row.addWidget(self.balance_hint)
+        cluster_legend_row.addStretch()
+
+        binding_row = QHBoxLayout()
+        binding_row.setSpacing(4)
+        self.bind_status_lbl = QLabel("○ Global")
+        self.bind_status_lbl.setStyleSheet("QLabel { font-size: 10px; font-weight: bold; color: #9DA9A0; padding: 2px 6px; background: #343F44; border-radius: 3px; border: 1px solid #475258; }")
+        self.bind_status_lbl.setFixedWidth(80)
+        self.bind_status_lbl.setAlignment(Qt.AlignCenter)
+        binding_row.addWidget(self.bind_status_lbl)
+        self.bind_capture_btn = HoverIconBtn(self.icons, "pin", 14)
+        self.bind_capture_btn.setCheckable(True)
+        self.bind_capture_btn.setFixedSize(23, 23)
+        self.bind_capture_btn.setToolTip(f"📌 Capture material binding [{self.app.shortcut_bind}]")
+        self.bind_capture_btn.clicked.connect(self.slot_bind_capture)
+        self._chip_effect.apply(self.bind_capture_btn)
+        binding_row.addWidget(self.bind_capture_btn)
+        self.bind_clear_btn = HoverIconBtn(self.icons, "reset", 14)
+        self.bind_clear_btn.setFixedSize(23, 23)
+        self.bind_clear_btn.setToolTip(f"🔄 Clear binding [{self.app.shortcut_clear_bind}]")
+        self.bind_clear_btn.clicked.connect(self.slot_bind_clear)
+        self._chip_effect.apply(self.bind_clear_btn)
+        binding_row.addWidget(self.bind_clear_btn)
+        self.clear_all_locals_btn = HoverIconBtn(self.icons, "reset", 14)
+        self.clear_all_locals_btn.setFixedSize(23, 23)
+        self.clear_all_locals_btn.setToolTip("🗑️ Clear all local colors")
+        self.clear_all_locals_btn.clicked.connect(self.slot_clear_all_locals)
+        self._chip_effect.apply(self.clear_all_locals_btn)
+        binding_row.addWidget(self.clear_all_locals_btn)
+        binding_row.addStretch()
+
+        self.local_palette_section = CollapsibleSection("LOCAL PALETTE")
+        self.local_palette_section.add_layout(self.locals_row_layout)
+        self.local_palette_section.add_layout(cluster_legend_row)
+        self.local_palette_section.add_layout(binding_row)
+
+        # ── COLOR SWATCHES (toolbar collapsible) ─────────────────────────
+        self.vrange_btns = [ColorBtn(QColor.fromRgbF(0.1*i, 0.1*i, 0.1*i), f"Step {i+1}", self) for i in range(7)]
+        for btn in self.vrange_btns:
+            btn.setFixedHeight(20)
+            btn.clicked.connect(lambda b=btn: self._set_fg(b))
+            btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
+
+        swatches_section = CollapsibleSection("COLOR SWATCHES")
+        swatches_row = QHBoxLayout()
+        swatches_row.setSpacing(6)
+        for i, (btn, lbl_text) in enumerate(zip(self.color_btns, SWATCH_LABELS)):
+            col = QVBoxLayout()
+            lbl = QLabel(lbl_text)
+            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; font-weight: bold;")
+            col.addWidget(lbl)
+            col.addWidget(btn)
+            swatches_row.addLayout(col)
+        swatches_section.add_layout(swatches_row)
+        vrange_lbl = QLabel("Value Range (7 steps)")
+        vrange_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; margin-top: 6px;")
+        swatches_section.add_widget(vrange_lbl)
+        vrange_row = QHBoxLayout()
+        vrange_row.setSpacing(3)
+        for btn in self.vrange_btns:
+            vrange_row.addWidget(btn)
+        swatches_section.add_layout(vrange_row)
+        swatches_section.add_widget(self.journey_container)
+        self.color_swatches_section = swatches_section
+
+        # ── HUE SHIFT GRID (RIGHT - 40%) ─────────────────────────────────────
+        self.grid_section = CollapsibleSection("HUE SHIFT GRID")
+        grid_header = QHBoxLayout()
+        grid_lbl = QLabel("Marco Bucci Style")
+        grid_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        help_btn = HoverIconBtn(self.icons, "help", 13)
+        help_btn.setFixedSize(16, 16)
+        help_btn.setToolTip("<b>Marco Bucci Hue Shifting</b><br><br>☀️ <b>Warm Light</b> → Shadows shift COOL<br>● <b>Neutral</b> → Pure value gradient<br>🌙 <b>Cool Light</b> → Shadows shift WARM")
+        grid_header.addWidget(grid_lbl)
+        grid_header.addWidget(help_btn)
+        grid_header.addStretch()
+        self.grid_section.add_layout(grid_header)
+        GRID_COLS, GRID_ROWS = 7, 3
+        self.grid_btns = []
+        grid_container = QHBoxLayout()
+        grid_container.setSpacing(4)
+        labels_layout = QVBoxLayout()
+        labels_layout.setSpacing(3)
+        labels_layout.setContentsMargins(0, 0, 0, 0)
+        for emoji, color in [("☀️", "#DBBC7F"), ("●", "#9DA9A0"), ("🌙", "#7FBBB3")]:
+            lbl = QLabel(emoji)
+            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setStyleSheet(f"font-size: 15px; color: {color};")
+            lbl.setFixedSize(28, 18)
+            labels_layout.addWidget(lbl)
+        grid_layout = QVBoxLayout()
+        grid_layout.setSpacing(3)
+        grid_layout.setContentsMargins(0, 0, 0, 0)
+        for row in range(GRID_ROWS):
+            row_layout = QHBoxLayout()
+            row_layout.setSpacing(3)
+            row_btns = []
+            for col in range(GRID_COLS):
+                btn = ColorBtn(QColor.fromRgbF(0.5, 0.5, 0.5), f"R{row+1}C{col+1}", self)
+                btn.setFixedHeight(18)
+                btn.clicked.connect(lambda b=btn: self._set_fg(b))
+                btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
+                row_layout.addWidget(btn)
+                row_btns.append(btn)
+            self.grid_btns.append(row_btns)
+            grid_layout.addLayout(row_layout)
+        grid_container.addLayout(labels_layout)
+        grid_container.addLayout(grid_layout)
+        self.grid_section.add_layout(grid_container)
+
+        # ── COLOR HEALTH (RIGHT - 40%) ───────────────────────────────────────
+        health_section = CollapsibleSection("COLOR HEALTH")
+        self.health_labels = []
+        health_layout = QVBoxLayout()
+        health_layout.setSpacing(3)
+        for _ in range(4):
+            lbl = QLabel("")
+            lbl.setStyleSheet("font-size: 9px; padding: 2px;")
+            lbl.setWordWrap(True)
+            lbl.setMaximumHeight(28)
+            health_layout.addWidget(lbl)
+            self.health_labels.append(lbl)
+        health_section.add_layout(health_layout)
+
+        # ── PALETTE OBSERVER (BOTTOM - 100%) ─────────────────────────────────
+        character_section = CollapsibleSection("PALETTE OBSERVER")
+        character_section._checked = False
+        character_section.content_area.setVisible(False)
+        character_section.add_widget(self.palette_observer)
+
+        # ═══════════════════════════════════════════════════════════════════════
+        # ARRANGE LAYOUT
+        # ═══════════════════════════════════════════════════════════════════════
+
+        # Top row: 60/40 split
+        split_layout = QHBoxLayout()
+        split_layout.setSpacing(8)
+
+        # ── LEFT (60%): COLOR PICKER ─────────────────────────────────────
+        left_side = QVBoxLayout()
+        left_side.setSpacing(0)
+        left_side.addWidget(picker_section)
+        self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
+        self._build_hue_journey_ui()
+        left_side.addWidget(self.hue_journey_section)
+        split_layout.addLayout(left_side, 60)
+
+        # ── RIGHT (40%): LIGHTING, MATERIAL, HUE SHIFT, HUE GRID, HEALTH ─────
+        right_side = QVBoxLayout()
+        right_side.setSpacing(0)
+        right_side.addWidget(lighting_section)
+        right_side.addWidget(create_divider())
+        right_side.addWidget(material_section)
+        right_side.addWidget(create_divider())
+        right_side.addWidget(hueshift_section)
+        right_side.addWidget(health_section)
+        right_side.addStretch()
+        self.right_container = QWidget()
+        self.right_container.setLayout(right_side)
+        split_layout.addWidget(self.right_container, 40)
+
+        main_layout.addLayout(split_layout)
+        main_layout.addWidget(create_divider())
+
+        # ── BOTTOM (100%): PALETTE OBSERVER, STATUS ───────────────────────────
+        main_layout.addWidget(character_section)
+        main_layout.addWidget(create_divider())
+        main_layout.addWidget(self.status_label)
+        self.render_row()
+
+    def _make_slider_row_with_icon(self, icon_name, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
+        row = QHBoxLayout()
+        if not label_text:
+            label_text = tooltip.split()[0]
+        ivs = ParameterSlider(label=label_text, min=0, max=100, value=init_val, decimals=0, suffix="%")
+        ivs.setToolTip(tooltip)
+        ivs.valueChanged.connect(slot)
+        setattr(self, slider_attr, ivs)
+        setattr(self, label_attr, ivs.value_widget)
+        row.addWidget(ivs, 1)
+        return row
+
+    def _make_slider_row(self, icon_text, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
+        row = QHBoxLayout()
+        if not label_text:
+            label_text = tooltip.split()[0]
+        ivs = ParameterSlider(label=label_text, min=0, max=100, value=init_val, decimals=0, suffix="%")
+        ivs.setToolTip(tooltip)
+        ivs.valueChanged.connect(slot)
+        setattr(self, slider_attr, ivs)
+        setattr(self, label_attr, ivs.value_widget)
+        row.addWidget(ivs, 1)
+        return row
+
+    def _on_gamut_toggle(self, checked):
+        """Toggle sRGB ↔ Display P3 gamut for OKLCH picker."""
+        self.oklch_box.set_gamut(checked)
+        self.oklch_wheel_box.set_gamut(checked)
+        self._gamut_btn.setText("P3" if checked else "sRGB")
+        mode = "Display P3" if checked else "sRGB"
+        self._show_status(f"OKLCH gamut: {mode}")
+
+    def _on_gpu_toggle(self, checked):
+        """Toggle CPU (OKLCHBox) ↔ GPU (OKLCHWheel) rendering."""
+        self.oklch_box.setVisible(not checked)
+        self.oklch_wheel_box.setVisible(checked)
+        mode = "GPU (OpenGL)" if checked else "CPU (QPainter)"
+        self._show_status(f"OKLCH renderer: {mode}")
+
+    def _build_hue_journey_ui(self):
+        container = QWidget()
+        layout = QVBoxLayout()
+        layout.setSpacing(4)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        # ── Row 1: Anchor swatch (display-only) + material badge ──
+        row1 = QHBoxLayout()
+        anchor_label = QLabel("Anchor")
+        anchor_label.setStyleSheet("font-size:9px; color:#859289;")
+        row1.addWidget(anchor_label)
+
+        self.hue_anchor_swatch = QLabel()
+        self.hue_anchor_swatch.setFixedSize(22, 22)
+        self.hue_anchor_swatch.setToolTip("Active local colour (auto-sync)")
+        self.hue_anchor_swatch.setStyleSheet(
+            "border: 2px solid #4F585E; border-radius: 3px; background: #3D484D;"
+        )
+        row1.addWidget(self.hue_anchor_swatch)
+
+        sync_label = QLabel("auto-sync")
+        sync_label.setStyleSheet("font-size:7px; color:#4F585E;")
+        row1.addWidget(sync_label)
+
+        self.hue_material_badge = QLabel()
+        self.hue_material_badge.setFixedSize(20, 20)
+        self.hue_material_badge.setStyleSheet("background:transparent;")
+        row1.addWidget(self.hue_material_badge)
+        row1.addStretch()
+        layout.addLayout(row1)
+
+        # ── Cluster tabs ──
+        self._cluster_row_layout = QHBoxLayout()
+        self._cluster_row_layout.setSpacing(3)
+        self._cluster_btns = []
+        self._cluster_row_layout.addStretch()
+        layout.addLayout(self._cluster_row_layout)
+
+        # ── Horizontal split: left=grid, right=sliders ──
+        hsplit = QHBoxLayout()
+        hsplit.setSpacing(6)
+
+        # ── LEFT: Light Direction 3x3 grid ──
+        left = QVBoxLayout()
+        left.setSpacing(2)
+        dir_label = QLabel("Light Direction")
+        dir_label.setStyleSheet("font-size:9px; color:#D3C6AA; margin-top:2px;")
+        left.addWidget(dir_label)
+        self._hue_dir_value = 0.5
+        self._dir_buttons = []
+        dir_grid = QGridLayout()
+        dir_grid.setSpacing(2)
+        dir_grid.setContentsMargins(0, 0, 0, 0)
+        dir_symbols = [
+            ["↖", "↑", "↗"],
+            ["←", "●", "→"],
+            ["↙", "↓", "↘"],
+        ]
+        dir_values = [
+            [0.70, 0.90, 0.70],
+            [0.55, 0.50, 0.55],
+            [0.25, 0.10, 0.25],
+        ]
+        for ri in range(3):
+            for ci in range(3):
+                btn = QPushButton(dir_symbols[ri][ci])
+                btn.setFixedSize(24, 24)
+                btn.setCheckable(True)
+                btn.setStyleSheet(
+                    "QPushButton { font-size:11px; color:#859289; background:#343F44; "
+                    "border:1px solid #475258; border-radius:3px; }"
+                    "QPushButton:hover { background:#3D484D; color:#D3C6AA; }"
+                    "QPushButton:checked { background:#4a6a8a; color:#D3C6AA; border-color:#6a8aaa; }"
+                )
+                d_val = dir_values[ri][ci]
+                btn.clicked.connect(lambda checked, v=d_val, b=btn: self._on_dir_pad(v, b))
+                if ri == 1 and ci == 1:
+                    btn.setChecked(True)
+                    btn.click()
+                self._dir_buttons.append(btn)
+                dir_grid.addWidget(btn, ri, ci)
+        left.addLayout(dir_grid)
+        hsplit.addLayout(left)
+
+        # ── RIGHT: Slider stack ──
+        right = QVBoxLayout()
+        right.setSpacing(2)
+        self.hue_warm_slider = self._add_hue_slider_row(right, "Warm/Cool", -100, 100)
+        self.hue_shadow_slider = self._add_hue_slider_row(right, "Shadow", 0, 100)
+        self.hue_bounce_slider = self._add_hue_slider_row(right, "Bounce", 0, 100)
+
+        self.hue_warm_slider.setValue(int(self.app.hue_shift_warmth * 100))
+        self.hue_shadow_slider.setValue(50)
+        self.hue_bounce_slider.setValue(30)
+
+        self.hue_warm_slider.valueChanged.connect(self._on_hue_warm_changed)
+        self.hue_shadow_slider.valueChanged.connect(self._regenerate_hue_journey)
+        self.hue_bounce_slider.valueChanged.connect(self._regenerate_hue_journey)
+        hsplit.addLayout(right, 1)
+
+        layout.addLayout(hsplit)
+
+        # Connect material property sliders
+        for attr in ('roughness_slider', 'metallic_slider', 'sss_slider'):
+            slider = getattr(self, attr, None)
+            if slider:
+                slider.valueChanged.connect(self._regenerate_hue_journey)
+
+        # ── Preview strip + zone labels ──
+        self.hue_preview_layout = QHBoxLayout()
+        self.hue_preview_layout.setSpacing(2)
+        layout.addLayout(self.hue_preview_layout)
+
+        self._zone_row = QHBoxLayout()
+        self._zone_row.setContentsMargins(0, 0, 0, 0)
+        for label, stretch in [("HL", 1), ("MT", 4), ("SH", 4), ("BO", 3)]:
+            lbl = QLabel(label)
+            lbl.setStyleSheet("font-size:7px; color:#7A8478;")
+            self._zone_row.addWidget(lbl)
+            self._zone_row.addSpacing(stretch)
+        layout.addLayout(self._zone_row)
+
+        container.setLayout(layout)
+        self.hue_journey_section.add_widget(container)
+        self._update_material_badge()
+
+    def _on_dir_pad(self, value, btn):
+        for b in self._dir_buttons:
+            b.setChecked(b is btn)
+        self._hue_dir_value = value
+        self._regenerate_hue_journey()
+
+    def _add_hue_slider_row(self, parent_layout, label, min_val, max_val,
+                            left_label=None, right_label=None):
+        row = QHBoxLayout()
+        row.setSpacing(4)
+
+        if left_label:
+            ll = QLabel(left_label)
+            ll.setStyleSheet("font-size:7px; color:#7A8478;")
+            row.addWidget(ll)
+
+        ivs = ParameterSlider(label=label, min=min_val, max=max_val,
+                                decimals=0, suffix="%", signed=(min_val < 0))
+
+        if right_label:
+            rl = QLabel(right_label)
+            rl.setStyleSheet("font-size:7px; color:#7A8478;")
+            row.addWidget(rl)
+
+        row.addWidget(ivs, 1)
+        parent_layout.addLayout(row)
+        return ivs
+
+    def _on_hue_warm_changed(self, value):
+        self.app.hue_shift_warmth = value / 100.0
+        self._regenerate_hue_journey()
+
+    def _update_material_badge(self):
+        r = self.app.surface_roughness
+        m = self.app.metallic
+        s = self.app.subsurface_scattering
+        label = self._derive_material_label(r, m, s)
+        icon_name = {n: ik for ik, n, *_ in PBR_PRESETS}.get(label, "help")
+        pm = self.icons.get_icon(icon_name, 16).pixmap(16, 16)
+        self.hue_material_badge.setPixmap(pm)
+
+    def _derive_material_label(self, roughness, metallic, subsurface):
+        best = "Custom"
+        best_dist = float("inf")
+        for _, name, pm, pr, ps in PBR_PRESETS:
+            dm = (metallic * 100 - pm) ** 2
+            dr = (roughness * 100 - pr) ** 2
+            ds = (subsurface * 100 - ps) ** 2
+            dist = dm + dr + ds
+            if dist < best_dist:
+                best_dist = dist
+                best = name
+        return best
+
+    def _update_cluster_tabs(self):
+        for btn in self._cluster_btns:
+            btn.deleteLater()
+        self._cluster_btns.clear()
+        if not hasattr(self, '_cluster_row_layout') or self._cluster_row_layout is None:
+            return
+        while self._cluster_row_layout.count():
+            item = self._cluster_row_layout.takeAt(0)
+            if item and item.widget():
+                item.widget().deleteLater()
+        if not self._clusters:
+            lbl = QLabel("No clusters")
+            lbl.setStyleSheet("font-size:8px; color:#4F585E; font-style:italic;")
+            self._cluster_row_layout.addWidget(lbl)
+            self._cluster_row_layout.addStretch()
+            return
+        for i, cluster in enumerate(self._clusters):
+            btn = QPushButton(f"{cluster.name} ({len(cluster.colors)})")
+            btn.setFixedHeight(20)
+            is_active = i == self._active_cluster_idx
+            if is_active:
+                btn.setStyleSheet(
+                    "QPushButton { font-size:8px; color:#D3C6AA; background:#4a6a8a; "
+                    "border:1px solid #6a8aaa; border-radius:3px; padding:0px 6px; }"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { font-size:8px; color:#859289; background:#343F44; "
+                    "border:1px solid #475258; border-radius:3px; padding:0px 6px; }"
+                    "QPushButton:hover { background:#3D484D; color:#D3C6AA; }"
+                )
+            btn.clicked.connect(lambda checked, idx=i: self._on_cluster_selected(idx))
+            self._cluster_btns.append(btn)
+            self._cluster_row_layout.addWidget(btn)
+        self._cluster_row_layout.addStretch()
+
+    def _on_cluster_selected(self, idx):
+        if idx < 0 or idx >= len(self._clusters):
+            return
+        self._active_cluster_idx = idx
+        self._update_cluster_tabs()
+        self._regenerate_hue_journey()
+
+    def _on_cluster_legend_clicked(self, idx):
+        """Handle cluster legend button click - switch active cluster."""
+        if hasattr(self, '_on_cluster_selected'):
+            self._on_cluster_selected(idx)
+
+    def _sync_anchor_from_local(self):
+        """Read active cluster anchor and update anchor swatch + OKLCH store."""
+        try:
+            if not self._clusters:
+                managed = self.app.active_local_color
+                if managed is None:
+                    return False
+                r, g, b, _ = get_managed_color_comps(managed)
+                L, hue, C = _rgb_to_oklch(r, g, b)
+                self._anchor_oklch = (L, C, hue)
+            else:
+                idx = min(self._active_cluster_idx, len(self._clusters) - 1)
+                cluster = self._clusters[idx]
+                anchor_managed = cluster.colors[cluster.anchor_idx]
+                r, g, b, _ = get_managed_color_comps(anchor_managed)
+                L, hue, C = _rgb_to_oklch(r, g, b)
+                self._anchor_oklch = (L, C, hue)
+            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
+            self.hue_anchor_swatch.setStyleSheet(
+                f"background-color: {hex_color}; border: 2px solid #D3C6AA; border-radius: 3px;"
+            )
+            self.hue_anchor_swatch.setToolTip(f"Cluster anchor: {hex_color}")
+            return True
+        except Exception:
+            self._anchor_oklch = None
+            return False
+
+    def _regenerate_hue_journey(self):
+        if not self.app.local_colors:
+            self._clusters = []
+            self._update_cluster_tabs()
+            return
+        self._clusters = cluster_colors(self.app.local_colors)
+        self._update_cluster_tabs()
+        if not self._sync_anchor_from_local():
+            return
+        try:
+            self._update_material_badge()
+            if self._clusters and self._active_cluster_idx < len(self._clusters):
+                cluster = self._clusters[self._active_cluster_idx]
+                if len(cluster.colors) > 1:
+                    self._update_cluster_preview(cluster)
+                    return
+            params = HueJourneyParams(
+                light_dir=self._hue_dir_value,
+                shadow_strength=self.hue_shadow_slider.value() / 100.0,
+                bounce_strength=self.hue_bounce_slider.value() / 100.0,
+                warm_cool_bias=self.hue_warm_slider.value() / 100.0,
+                roughness=self.app.surface_roughness,
+                metallic=self.app.metallic,
+                subsurface=self.app.subsurface_scattering,
+            )
+            journey = generate_hue_journey(self._anchor_oklch, params)
+            self._update_hue_preview(journey)
+        except Exception:
+            self._show_status("❌ Journey generation failed", 3000)
+
+    def _update_cluster_preview(self, cluster):
+        """Show actual member colors of a cluster in the preview strip."""
+        while self.hue_preview_layout.count():
+            item = self.hue_preview_layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
+        for i, managed in enumerate(cluster.colors):
+            try:
+                qc = managed_to_q_color(self.app.canvas, managed) if self.app.canvas else QColor.fromRgbF(0.5, 0.5, 0.5)
+            except Exception:
+                qc = QColor.fromRgbF(0.5, 0.5, 0.5)
+            chip = QPushButton()
+            chip.setFixedSize(20, 20)
+            is_anchor = i == cluster.anchor_idx
+            border = "#D3C6AA" if is_anchor else "#4F585E"
+            chip.setStyleSheet(
+                f"background-color: {_qcolor_to_hex(qc)}; "
+                f"border: {2 if is_anchor else 1}px solid {border}; "
+                f"border-radius: 3px;"
+            )
+            label = "anchor" if is_anchor else f"member {i+1}"
+            r, g, b, _ = get_managed_color_comps(managed)
+            hex_c = _qcolor_to_hex(qc)
+            chip.setToolTip(f"<b>Cluster {cluster.name}</b><br>{label}<br>{hex_c}<br>RGB: {int(r*255)}, {int(g*255)}, {int(b*255)}")
+            self.hue_preview_layout.addWidget(chip)
+        if hasattr(self, '_zone_row') and self._zone_row is not None:
+            while self._zone_row.count():
+                item = self._zone_row.takeAt(0)
+                if item and item.widget():
+                    item.widget().deleteLater()
+            lbl = QLabel(f"Cluster {cluster.name} · {len(cluster.colors)} colors  (★ anchor)")
+            lbl.setStyleSheet("font-size:7px; color:#D3C6AA;")
+            self._zone_row.addWidget(lbl)
+            self._zone_row.addStretch()
+
+    def _update_hue_preview(self, journey):
+        if hasattr(self, '_zone_row') and self._zone_row is not None:
+            while self._zone_row.count():
+                item = self._zone_row.takeAt(0)
+                if item and item.widget():
+                    item.widget().deleteLater()
+            for label, stretch in [("HL", 1), ("MT", 4), ("SH", 4), ("BO", 3)]:
+                lbl = QLabel(label)
+                lbl.setStyleSheet("font-size:7px; color:#7A8478;")
+                self._zone_row.addWidget(lbl)
+                self._zone_row.addSpacing(stretch)
+        while self.hue_preview_layout.count():
+            item = self.hue_preview_layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
+        for L, C, h in journey:
+            r, g, b = oklch_to_srgb(L, C, h)
+            chip = QPushButton()
+            chip.setFixedSize(16, 16)
+            chip.setStyleSheet(
+                f"background-color: {_qcolor_to_hex(QColor.fromRgbF(r, g, b))}; "
+                f"border: 1px solid #4F585E; border-radius: 3px;"
+            )
+            chip.setToolTip(f"L={L:.2f} C={C:.2f}")
+            self.hue_preview_layout.addWidget(chip)
+
+    @pyqtSlot(float, float)
+    def slot_oklch_pick(self, L_norm, C_norm):
+        try:
+            import numpy as np
+            active = self.oklch_wheel_box if self.oklch_wheel_box.isVisible() else self.oklch_box
+            C = C_norm * active.C_MAX
+            use_p3 = active._use_p3 if hasattr(active, '_use_p3') else False
+            hue = active._hue_rad if hasattr(active, '_hue_rad') else 0.0
+            if use_p3:
+                r, g, b = _oklch_to_p3_array(np.array([L_norm]), np.array([C]), np.array([hue]))
+            else:
+                r, g, b = _oklch_to_srgb_array(np.array([L_norm]), np.array([C]), np.array([hue]))
+            r, g, b = float(np.clip(r[0], 0, 1)), float(np.clip(g[0], 0, 1)), float(np.clip(b[0], 0, 1))
+            picked = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(picked)
+            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
+            self._show_status(f"✓ Picked: {hex_color}")
+            if hasattr(self, 'oklch_status'):
+                self.oklch_status.setText(f"L: {L_norm:.2f}  C: {C_norm:.2f}")
+        except Exception:
+            self._show_status("❌ Color pick failed", 3000)
+
+    def update_oklch_box(self, managed_colors):
+        try:
+            # Process primary color for lightness
+            lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
+            L0, hue_rad, _ = _rgb_to_oklch(lo_r, lo_g, lo_b)
+            self.oklch_box.update_hue(hue_rad)
+            
+            # Process all swatches for markers
+            markers = {}
+            for i, label in enumerate(SWATCH_LABELS):
+                cr, cg, cb, _ = get_managed_color_comps(managed_colors[i])
+                L, hue, C = _rgb_to_oklch(cr, cg, cb)
+                markers[label] = (max(0, min(1, L)), max(0, min(1, C / self.oklch_box.C_MAX)), hue)
+            
+            self.oklch_box.set_markers(markers)
+            self.oklch_wheel_box.set_markers(markers)
+        except Exception:
+            pass
+
+    @pyqtSlot()
+    def slot_set_key_light(self):
+        try:
+            new_color = self.app.try_update_main_light()
+            self.main_light_color_btn.color = get_managed_color_comps(new_color)
+            self.update_color_row()
+            self._show_status("✓ Key light updated")
+        except Exception:
+            pass
+
+    @pyqtSlot()
+    def slot_set_ambient_light(self):
+        try:
+            new_color = self.app.try_update_ambient_light()
+            self.ambient_light_color_btn.color = get_managed_color_comps(new_color)
+            self.update_color_row()
+            self._show_status("✓ Ambient light updated")
+        except Exception:
+            pass
+
+    @pyqtSlot()
+    def slot_lock_color(self):
+        self.color_lock = not self.color_lock
+        self.color_lock_btn.blockSignals(True)
+        self.color_lock_btn.setChecked(self.color_lock)
+        self.color_lock_btn.blockSignals(False)
+        status = "locked" if self.color_lock else "unlocked"
+        self._show_status(f"🔒 Swatches {status}")
+
+    def _on_lock_toggled(self, checked):
+        self.color_lock = checked
+        status = "locked" if self.color_lock else "unlocked"
+        self._show_status(f"🔒 Swatches {status}")
+
+    @pyqtSlot(float)
+    def slot_key_intensity_changed(self, value):
+        self.app.main_light.intensity = value / 100.0
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_amb_intensity_changed(self, value):
+        self.app.ambient_light.intensity = value / 100.0
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_bounce_intensity_changed(self, value):
+        self.app.bounce_intensity = value / 100.0
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    def slot_pbr_preset(self, icon_name, metallic, roughness, sss, checked):
+        for e, btn in self.pbr_buttons.items():
+            if e != icon_name:
+                btn.setChecked(False)
+        if not checked:
+            return
+        self.app.metallic = metallic / 100.0
+        self.metallic_slider.blockSignals(True)
+        self.metallic_slider.setValue(metallic)
+        self.metallic_slider.blockSignals(False)
+        self.app.surface_roughness = roughness / 100.0
+        self.roughness_slider.blockSignals(True)
+        self.roughness_slider.setValue(roughness)
+        self.roughness_slider.blockSignals(False)
+        self.app.subsurface_scattering = sss / 100.0
+        self.sss_slider.blockSignals(True)
+        self.sss_slider.setValue(sss)
+        self.sss_slider.blockSignals(False)
+        self.app.save_settings()
+        self.update_color_row()
+        self._show_status("✓ Material preset applied")
+        self._regenerate_hue_journey()
+
+    @pyqtSlot(float)
+    def slot_roughness_changed(self, value):
+        self.app.surface_roughness = value / 100.0
+        for btn in self.pbr_buttons.values():
+            btn.setChecked(False)
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_metallic_changed(self, value):
+        self.app.metallic = value / 100.0
+        for btn in self.pbr_buttons.values():
+            btn.setChecked(False)
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_sss_changed(self, value):
+        self.app.subsurface_scattering = value / 100.0
+        for btn in self.pbr_buttons.values():
+            btn.setChecked(False)
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_ao_changed(self, value):
+        self.app.ao_factor = value / 100.0
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_hueshift_amt_changed(self, value):
+        self.app.hue_shift_amount = value / 100.0
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_hueshift_warm_changed(self, value):
+        self.app.hue_shift_warmth = value / 100.0
+        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot()
+    def slot_reset_defaults(self):
+        self.apply_preset((0.902, 0.804, 0.655), 0.5, (0.149, 0.471, 1.0), 0.4)
+        self.bounce_intensity_slider.setValue(20)
+        self.roughness_slider.setValue(50)
+        self.metallic_slider.setValue(0)
+        self.sss_slider.setValue(0)
+        self.ao_slider.setValue(100)
+        self.hueshift_amt_slider.setValue(35)
+        self.hueshift_warm_slider.setValue(-20)
+        self._show_status("✓ Reset to defaults")
+        self._regenerate_hue_journey()
+
+
+    # ⚡ PERFORMANCE FIX #1: Debounce callback methods
+    def _debounce_update_colors(self):
+        """Queue color update instead of blocking. Coalesces multiple slider movements."""
+        self._update_colors_timer.stop()
+        self._update_colors_timer.start()
+
+    def _debounce_save_settings(self):
+        """Queue settings save. Prevents excessive disk I/O during slider drag."""
+        self._save_settings_timer.stop()
+        self._save_settings_timer.start()
+
+    def _debounce_update_colors_callback(self):
+        """Called when update timer fires (33ms after last change)."""
+        try:
+            self.update_color_row()
+        except Exception as e:
+            print(f"Error in debounced color update: {e}")
+
+    def _debounce_save_settings_callback(self):
+        """Called when save timer fires (500ms after last change)."""
+        try:
+            self.app.save_settings()
+        except Exception as e:
+            print(f"Error in debounced save: {e}")
+
+    def apply_preset(self, key_rgb, key_i, amb_rgb, amb_i):
+        if self.app.canvas is not None:
+            self.app.main_light.color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(*key_rgb))
+            self.app.ambient_light.color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(*amb_rgb))
+        self.app.main_light.intensity = key_i
+        self.app.ambient_light.intensity = amb_i
+        self.main_light_color_btn.color = [*key_rgb, 1.0]
+        self.ambient_light_color_btn.color = [*amb_rgb, 1.0]
+        self.key_intensity_slider.blockSignals(True)
+        self.amb_intensity_slider.blockSignals(True)
+        self.key_intensity_slider.setValue(int(key_i * 100))
+        self.amb_intensity_slider.setValue(int(amb_i * 100))
+        self.key_intensity_slider.blockSignals(False)
+        self.amb_intensity_slider.blockSignals(False)
+        self.main_light_color_btn.set_border("#A7C080", 3)
+        try:
+            from PyQt6.QtCore import QTimer
+        except:
+            from PyQt5.QtCore import QTimer
+        QTimer.singleShot(400, lambda: self.main_light_color_btn.clear_border())
+        self.update_color_row()
+        self.app.save_settings()
+        self._show_status("✓ Light preset applied")
+
+    def _apply_light_preset(self, btn, key_rgb, key_i, amb_rgb, amb_i):
+        self.apply_preset(key_rgb, key_i, amb_rgb, amb_i)
+
+    def _on_light_preset_toggled(self, btn, checked):
+        if checked:
+            for other in self._light_preset_btns:
+                if other != btn:
+                    other.setChecked(False)
+
+    @pyqtSlot()
+    def slot_clear_all_locals(self):
+        if not self.app.local_colors:
+            self._show_status("○ No local colors to clear")
+            return
+        reply = QMessageBox.question(self, "Clear All Locals", "Remove all local colors?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if reply == QMessageBox.StandardButton.Yes:
+            self.app.clear_all_local_colors()
+            self.app.save_settings()
+            self._rebuild_locals_row()
+            self._update_binding_status()
+            if hasattr(self, "palette_observer"):
+                self.palette_observer.refresh(self.app.local_colors)
+            self.update_color_row()
+            self._regenerate_hue_journey()
+            self._show_status("✓ All local colors cleared")
+
+    def slot_add_local_color(self):
+        if len(self.app.local_colors) >= 24:
+            self._show_status("⚠️ Max 24 local colors")
+            return
+        try:
+            color = self.app.foregroundColor()
+            self.app.add_local_color(color, binding=None)
+            self._rebuild_locals_row()
+            if hasattr(self, "palette_observer"):
+                self.palette_observer.refresh(self.app.local_colors)
+            self.update_color_row()
+            self._show_status("✓ Local color pinned")
+            self._regenerate_hue_journey()
+        except Exception:
+            pass
+
+    def slot_remove_local_color(self, idx):
+        self.app.remove_local_color(idx)
+        if self.app.active_local_idx >= len(self.app.local_colors):
+            self.app._App__active_local_idx = max(0, len(self.app.local_colors) - 1)
+        self._rebuild_locals_row()
+        if hasattr(self, "palette_observer"):
+            self.palette_observer.refresh(self.app.local_colors)
+        self.update_color_row()
+        self._update_binding_status()
+        self._regenerate_hue_journey()
+        self._show_status("✓ Local color removed")
+
+    def _on_palette_selected(self, hex_colors: list):
+        """Handle Palette Observer strip selection."""
+        try:
+            print(f"DEBUG: Palette selected with colors: {hex_colors}")
+            
+            if not hex_colors or len(hex_colors) == 0:
+                print("DEBUG: hex_colors is empty!")
+                self._show_status("⚠️ No colors in strip")
+                return
+            
+            if self.app.canvas is None:
+                print("DEBUG: app.canvas is None!")
+                self._show_status("⚠️ No active canvas")
+                return
+            
+            # Apply first color as main foreground
+            hex_color = hex_colors[0]
+            print(f"DEBUG: Applying color: {hex_color}")
+            
+            try:
+                from PyQt6.QtGui import QColor
+            except:
+                from PyQt5.QtGui import QColor
+            
+            first_color = QColor(hex_color)
+            print(f"DEBUG: QColor valid: {first_color.isValid()}")
+            
+            if first_color.isValid():
+                from .core.utils import q_to_managed_color
+                managed = q_to_managed_color(self.app.canvas, first_color)
+                print(f"DEBUG: Created managed color")
+                
+                self.app.set_current_color(managed)
+                print(f"DEBUG: Set app current color")
+                
+                try:
+                    self.app.try_set_foreground_color(managed)
+                    print(f"DEBUG: Set Krita foreground color")
+                except Exception as e:
+                    print(f"DEBUG: Could not set foreground: {e}")
+                
+                self.update_color_row()
+                print(f"DEBUG: Updated color row")
+                
+                self._show_status(f"✓ Applied: {hex_color}")
+            else:
+                print(f"DEBUG: QColor invalid for {hex_color}")
+                self._show_status(f"⚠️ Invalid color: {hex_color}")
+                
+        except Exception as e:
+            print(f"DEBUG: Exception in _on_palette_selected: {e}")
+            import traceback
+            traceback.print_exc()
+            self._show_status(f"⚠️ Failed: {str(e)[:40]}")
+
+
+    @pyqtSlot(int)
+    def slot_select_local_color(self, idx):
+        """Select local color and restore binding if attached."""
+        binding_restored = self.app.set_active_local(idx)
+        self.update_journey_strip()
+
+        try:
+            self.app.try_set_foreground_color(self.app.local_colors[idx].color)
+        except Exception:
+            pass
+
+        self._rebuild_locals_row()
+
+        if binding_restored:
+            self._sync_ui_from_app()
+
+        self._refresh_pbr_preset_indicators()
+        self.update_color_row()
+        self._update_binding_status()
+        self._regenerate_hue_journey()
+
+        if binding_restored:
+            self._show_status("✓ Material binding restored")
+
+    @pyqtSlot()
+    def slot_bind_capture(self):
+        try:
+            binding = MaterialProfile(roughness=self.app.surface_roughness, metallic=self.app.metallic, subsurface_scattering=self.app.subsurface_scattering, ao_factor=self.app.ao_factor, hue_shift_amount=self.app.hue_shift_amount, hue_shift_warmth=self.app.hue_shift_warmth)
+            self.app.bind_active_local(binding)
+            self.app.save_settings()
+            self._update_binding_status()
+            self._show_status("✓ Material binding captured")
+        except ValueError:
+            self._show_status("✗ No active local selected")
+
+    @pyqtSlot()
+    def slot_bind_clear(self):
+        try:
+            reply = QMessageBox.question(self, "Clear Binding", "Are you sure?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if reply == QMessageBox.StandardButton.Yes:
+                self.app.unbind_active_local()
+                self.app.save_settings()
+                self._update_binding_status()
+                self._refresh_pbr_preset_indicators()
+                self._show_status("✓ Binding cleared")
+        except ValueError:
+            self._show_status("✗ No active local selected")
+
+    def _bind_to_local(self, idx):
+        try:
+            binding = MaterialProfile(roughness=self.app.surface_roughness, metallic=self.app.metallic, subsurface_scattering=self.app.subsurface_scattering, ao_factor=self.app.ao_factor, hue_shift_amount=self.app.hue_shift_amount, hue_shift_warmth=self.app.hue_shift_warmth)
+            self.app.set_active_local(idx)
+            self.update_journey_strip()
+            self.app.bind_active_local(binding)
+            self.app.save_settings()
+            self._rebuild_locals_row()
+            self._update_binding_status()
+            self._show_status("✓ Material binding captured")
+        except Exception as e:
+            self._show_status(f"✗ Error: {str(e)}")
+
+    def _clear_binding_from_local(self, idx):
+        try:
+            reply = QMessageBox.question(self, "Clear Binding", "Are you sure?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if reply == QMessageBox.StandardButton.Yes:
+                self.update_journey_strip()
+                self.app.set_active_local(idx)
+                self.app.unbind_active_local()
+                self.app.save_settings()
+                self._rebuild_locals_row()
+                self._update_binding_status()
+                self._show_status("✓ Binding cleared")
+        except Exception:
+            pass
+
+    def _sync_ui_from_app(self):
+        sliders_to_sync = [
+            self.roughness_slider, self.metallic_slider, self.sss_slider,
+            self.ao_slider, self.hueshift_amt_slider, self.hueshift_warm_slider,
+        ]
+        values = [
+            self.app.surface_roughness, self.app.metallic, self.app.subsurface_scattering,
+            self.app.ao_factor, self.app.hue_shift_amount, self.app.hue_shift_warmth,
+        ]
+        for slider, val in zip(sliders_to_sync, values):
+            slider.blockSignals(True)
+            slider.setValue(int(val * 100))
+            slider.blockSignals(False)
+        self._regenerate_hue_journey()
+
+    def _update_binding_status(self):
+        """Update binding status indicator."""
+        binding = self.app.get_active_local_binding()
+
+        if binding is not None:
+            self.bind_capture_btn.setChecked(True)
+            self.bind_status_lbl.setText("● Bound")
+            self.bind_status_lbl.setToolTip("Material binding active\nClick local to restore settings")
+            self.bind_status_lbl.setStyleSheet("""
+                QLabel {
+                    font-size: 10px;
+                    font-weight: bold;
+                    color: #D699B6;
+                    padding: 2px 6px;
+                    background: #4A444E;
+                    border-radius: 3px;
+                    border: 1px solid #D699B6;
+                }
+            """)
+        else:
+            self.bind_capture_btn.setChecked(False)
+            self.bind_status_lbl.setText("○ Global")
+            self.bind_status_lbl.setToolTip("Using global material settings")
+            self.bind_status_lbl.setStyleSheet("""
+                QLabel {
+                    font-size: 10px;
+                    font-weight: bold;
+                    color: #9DA9A0;
+                    padding: 2px 6px;
+                    background: #343F44;
+                    border-radius: 3px;
+                    border: 1px solid #475258;
+                }
+            """)
+
+        self._refresh_pbr_preset_indicators()
+
+    def _refresh_pbr_preset_indicators(self):
+        """Highlight PBR preset that matches active binding using weighted distance."""
+        binding = self.app.get_active_local_binding()
+
+        if binding is None:
+            for btn in self.pbr_buttons.values():
+                btn.setChecked(False)
+            return
+
+        best_match = None
+        best_distance = float('inf')
+
+        for icon_name, name, metallic, roughness, sss in PBR_PRESETS:
+            m_dist = abs(metallic - binding.metallic * 100) / 100.0
+            r_dist = abs(roughness - binding.roughness * 100) / 100.0
+            s_dist = abs(sss - binding.subsurface_scattering * 100) / 100.0
+            distance = (m_dist * 3.0) + (r_dist * 1.5) + (s_dist * 1.0)
+
+            if distance < best_distance:
+                best_distance = distance
+                best_match = icon_name
+
+        if best_distance > 1.5:
+            best_match = None
+
+        for icon_name, btn in self.pbr_buttons.items():
+            btn.setChecked(icon_name == best_match)
+
+    def _refresh_chip_borders(self):
+        active_idx = self.app.active_local_idx
+        chip_index = 0
+        for row_idx in range(self.locals_chips_main_layout.count()):
+            row_layout = self.locals_chips_main_layout.itemAt(row_idx)
+            if row_layout:
+                for col_idx in range(row_layout.count()):
+                    item = row_layout.itemAt(col_idx)
+                    if item and item.widget() and isinstance(item.widget(), ColorBtn):
+                        chip = item.widget()
+                        if chip_index == active_idx:
+                            chip.set_border("#D699B6", 2)
+                        else:
+                            chip.clear_border()
+                        chip_index += 1
+
+    def _rebuild_locals_row(self):
+        """Rebuild local color chip buttons with wrapping."""
+        while self.locals_chips_main_layout.count():
+            row_layout = self.locals_chips_main_layout.takeAt(0)
+            if row_layout:
+                while row_layout.count():
+                    item = row_layout.takeAt(0)
+                    if item and item.widget():
+                        item.widget().deleteLater()
+                row_layout.deleteLater()
+
+        active_idx = self.app.active_local_idx
+        CHIPS_PER_ROW = 8
+        current_row_layout = None
+
+        for i, slot in enumerate(self.app.local_colors):
+            if i % CHIPS_PER_ROW == 0:
+                current_row_layout = QHBoxLayout()
+                current_row_layout.setSpacing(3)
+                current_row_layout.setContentsMargins(0, 0, 0, 0)
+                self.locals_chips_main_layout.addLayout(current_row_layout)
+
+            try:
+                qc = managed_to_q_color(self.app.canvas, slot.color) if self.app.canvas else QColor.fromRgbF(0.5, 0.5, 0.5)
+            except Exception:
+                qc = QColor.fromRgbF(0.5, 0.5, 0.5)
+
+            chip = ColorBtn(qc, "", self)
+            chip.setFixedSize(22, 22)
+
+            if slot.has_binding():
+                chip.setToolTip(f"<b>Color {i+1}</b> 🔗<br><span style='color: #D699B6'>Material bound</span>")
+            else:
+                chip.setToolTip(f"<b>Color {i+1}</b><br><span style='color: #9DA9A0'>Global material</span>")
+
+            if i == active_idx:
+                chip.set_border("#D699B6", 2)
+            else:
+                chip.clear_border()
+
+            chip.clicked.connect(lambda checked=False, idx=i: self.slot_select_local_color(idx))
+            chip.right_clicked.connect(lambda pos, idx=i: self._show_local_context_menu(pos, idx))
+
+            current_row_layout.addWidget(chip)
+
+            if slot.has_binding():
+                badge = QLabel("M", chip)
+                badge.setStyleSheet("QLabel { color: #E67E80; font-size: 7px; font-weight: bold; background: #4A444E; border-radius: 2px; padding: 1px 2px; }")
+                badge.move(11, 11)
+                badge.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+            # Cluster dot indicator
+            if hasattr(self, '_clusters') and self._clusters:
+                for ci, cluster in enumerate(self._clusters):
+                    managed_colors = [s.color for s in self.app.local_colors]
+                    if i < len(managed_colors) and managed_colors[i] in cluster.colors:
+                        try:
+                            idx_in_cluster = cluster.colors.index(managed_colors[i])
+                        except ValueError:
+                            idx_in_cluster = -1
+                        if idx_in_cluster >= 0:
+                            dot_colors = ["#DBBC7F", "#7FBBB3", "#E67E80", "#859289"]
+                            chip._cluster_dot_color = dot_colors[ci % len(dot_colors)]
+                        break
+
+        self._refresh_chip_borders()
+
+    def _show_local_context_menu(self, pos, idx):
+        """Show context menu for local color chip."""
+        try:
+            from PyQt6.QtWidgets import QMenu
+        except:
+            from PyQt5.QtWidgets import QMenu
+
+        menu = QMenu(self)
+
+        select_action = menu.addAction("Select")
+        menu.addSeparator()
+
+        slot = self.app.local_colors[idx]
+        bind_action = None
+        clear_binding_action = None
+        if slot.has_binding():
+            clear_binding_action = menu.addAction("🔄 Clear Binding")
+        else:
+            bind_action = menu.addAction("📌 Bind Current Material")
+
+        menu.addSeparator()
+        remove_action = menu.addAction("🗑️ Remove")
+
+        action = menu.exec_(pos)
+
+        if action == select_action:
+            self.slot_select_local_color(idx)
+        elif bind_action is not None and action == bind_action:
+            self._bind_to_local(idx)
+        elif clear_binding_action is not None and action == clear_binding_action:
+            self._clear_binding_from_local(idx)
+        elif action == remove_action:
+            self.slot_remove_local_color(idx)
+
+    def update_color_row(self):
+        if self.color_lock:
+            return
+        try:
+            managed_colors = self.app.current_color_mix
+            for i, btn in enumerate(self.color_btns):
+                r, g, b, a = get_managed_color_comps(managed_colors[i])
+                L, hue, C = _rgb_to_oklch(r, g, b)
+                a_ok = C * math.cos(hue)
+                b_ok = C * math.sin(hue)
+                l_ = L + 0.3963377774 * a_ok + 0.2158037573 * b_ok
+                m_ = L - 0.1055613458 * a_ok - 0.0638541728 * b_ok
+                s_ = L - 0.0894841775 * a_ok - 1.2914855480 * b_ok
+                l = l_**3; m = m_**3; s = s_**3
+                or_ = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+                og = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+                ob = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+                def _g(x): return 12.92 * x if x <= 0.0031308 else 1.055 * (x ** (1 / 2.4)) - 0.055
+                btn.color = (
+                    _g(max(0, min(1, or_))),
+                    _g(max(0, min(1, og))),
+                    _g(max(0, min(1, ob))),
+                    a,
+                )
+
+            ill_comps = get_managed_color_comps(managed_colors[1])
+            ill_r, ill_g, ill_b, _ = ill_comps
+            ill_v = to_hsluv((ill_r, ill_g, ill_b))[2]
+            self.color_btns[1].set_warning(ill_v >= ColorBtn.WARN_THRESHOLD)
+
+            self._refresh_chip_borders()
+            if hasattr(self, "balance_hint"):
+                self.balance_hint.refresh(
+                    self.app.local_colors,
+                    clusters=self._clusters if hasattr(self, '_clusters') else None,
+                    active_cluster_idx=self._active_cluster_idx if hasattr(self, '_active_cluster_idx') else -1,
+                    on_select=self._on_cluster_legend_clicked if hasattr(self, '_on_cluster_legend_clicked') else None,
+                )
+            self.update_oklch_box(managed_colors)
+            self.update_value_range(managed_colors)
+            self.update_halftone_grid(managed_colors)
+            self.update_health_checker(managed_colors)
+
+            # Only update journey strip if no chip is selected
+            # This prevents the indicator from being cleared
+            if JourneyChip._selected_chip is None:
+                self.update_journey_strip()
+            else:
+                # Just update the selected chip's style
+                JourneyChip._selected_chip.update_style()
+
+        except Exception:
+            pass
+
+    def update_health_checker(self, managed_colors):
+        try:
+            lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
+            sh_r, sh_g, sh_b, _ = get_managed_color_comps(managed_colors[2])
+            il_r, il_g, il_b, _ = get_managed_color_comps(managed_colors[1])
+            lo_h, lo_s, lo_v = to_hsluv((lo_r, lo_g, lo_b))
+            sh_h, sh_s, sh_v = to_hsluv((sh_r, sh_g, sh_b))
+            il_h, il_s, il_v = to_hsluv((il_r, il_g, il_b))
+            checks = []
+            v_spread = il_v - sh_v
+            if v_spread < 0.25:
+                checks.append(("⚠️", "#E69875", "Value range narrow"))
+            elif v_spread > 0.80:
+                checks.append(("⚠️", "#E69875", "Value range very wide"))
+            else:
+                checks.append(("✅", "#A7C080", "Value range good"))
+            if sh_v < 0.05:
+                checks.append(("ℹ️", "#9DA9A0", "Shadow very dark"))
+            elif sh_s < 0.08:
+                checks.append(("⚠️", "#E69875", "Shadow too grey"))
+            else:
+                checks.append(("✅", "#A7C080", "Shadow chromatic"))
+            if lo_s < 0.05 or sh_v < 0.05:
+                checks.append(("ℹ️", "#9DA9A0", "Hue shift N/A"))
+            else:
+                hue_diff = abs(lo_h - sh_h)
+                hue_diff = min(hue_diff, 1.0 - hue_diff)
+                if hue_diff < 0.022:
+                    checks.append(("⚠️", "#E69875", "Shadow same hue"))
+                else:
+                    checks.append(("✅", "#A7C080", "Hue shift present"))
+            if il_v >= 0.95:
+                checks.append(("⚠️", "#E67E80", "Overexposed"))
+            else:
+                checks.append(("✅", "#A7C080", "No overexposure"))
+            for i, lbl in enumerate(self.health_labels):
+                if i < len(checks):
+                    icon, color, msg = checks[i]
+                    lbl.setText(f"{icon} {msg}")
+                    lbl.setStyleSheet(f"font-size: 9px; color: {color}; padding: 2px;")
+                else:
+                    lbl.setText("")
+        except Exception:
+            pass
+
+    def update_halftone_grid(self, managed_colors):
+        try:
+            lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
+            sh_r, sh_g, sh_b, _ = get_managed_color_comps(managed_colors[2])
+            il_r, il_g, il_b, _ = get_managed_color_comps(managed_colors[1])
+            lo_h, lo_s, lo_v = to_hsluv((lo_r, lo_g, lo_b))
+            sh_v = to_hsluv((sh_r, sh_g, sh_b))[2]
+            il_v = to_hsluv((il_r, il_g, il_b))[2]
+            cool_shifts = [-15, -30, -45, -60, -75, -90, -105]
+            for col in range(7):
+                t = (1.0 - math.cos(math.pi * col / 6.0)) / 2.0
+                v = sh_v + (il_v - sh_v) * t
+                if lo_s < 0.05:
+                    r, g, b = value_shift((lo_r, lo_g, lo_b), v)
+                else:
+                    shift_amount = cool_shifts[col] * (1.0 - t * 0.7)
+                    r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), shift_amount)
+                    r, g, b = value_shift((r, g, b), v)
+                    if 0.3 < v < 0.7:
+                        sat_boost = lo_s + (1.0 - lo_s) * 0.15
+                        r, g, b = saturation_shift((r, g, b), sat_boost)
+                self.grid_btns[0][col].color = [r, g, b, 1.0]
+            for col in range(7):
+                t = (1.0 - math.cos(math.pi * col / 6.0)) / 2.0
+                v = sh_v + (il_v - sh_v) * t
+                r, g, b = value_shift((lo_r, lo_g, lo_b), v)
+                self.grid_btns[1][col].color = [r, g, b, 1.0]
+            warm_shifts = [15, 30, 45, 60, 75, 90, 105]
+            for col in range(7):
+                t = (1.0 - math.cos(math.pi * col / 6.0)) / 2.0
+                v = sh_v + (il_v - sh_v) * t
+                if lo_s < 0.05:
+                    r, g, b = value_shift((lo_r, lo_g, lo_b), v)
+                else:
+                    shift_amount = warm_shifts[col] * (1.0 - t * 0.7)
+                    r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), shift_amount)
+                    r, g, b = value_shift((r, g, b), v)
+                    if 0.3 < v < 0.7:
+                        sat_boost = lo_s + (1.0 - lo_s) * 0.15
+                        r, g, b = saturation_shift((r, g, b), sat_boost)
+                self.grid_btns[2][col].color = [r, g, b, 1.0]
+        except Exception:
+            pass
+
+    def update_value_range(self, managed_colors):
+        try:
+            sh_r, sh_g, sh_b, _ = get_managed_color_comps(managed_colors[2])
+            lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
+            il_r, il_g, il_b, _ = get_managed_color_comps(managed_colors[1])
+            sh_v = to_hsluv((sh_r, sh_g, sh_b))[2]
+            il_v = to_hsluv((il_r, il_g, il_b))[2]
+            steps = []
+            for i in range(7):
+                t = (1.0 - math.cos(math.pi * i / 6.0)) / 2.0
+                v = sh_v + (il_v - sh_v) * t
+                r, g, b = value_shift((lo_r, lo_g, lo_b), v)
+                steps.append([r, g, b, 1.0])
+            for btn, comps in zip(self.vrange_btns, steps):
+                btn.color = comps
+        except Exception:
+            pass
+
+    def update_journey_strip(self):
+        """Journey strip no-op (removed in favor of visual-only Palette Observer)."""
+        pass
+
+
+    def render_row(self):
+        for btn in self.color_btns:
+            btn.clicked.connect(lambda b=btn: self._set_fg(b))
+            btn.ctrl_clicked.connect(lambda b=btn: self._add_to_palette(b))
+            btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
+
+    def _set_fg(self, btn: ColorBtn):
+        if self.last_selected_btn and self.last_selected_btn != btn:
+            self.last_selected_btn.clear_border()
+        for row in self.grid_btns:
+            for grid_btn in row:
+                if grid_btn != btn:
+                    grid_btn.clear_border()
+        for vr_btn in self.vrange_btns:
+            if vr_btn != btn:
+                vr_btn.clear_border()
+        for swatch_btn in self.color_btns:
+            if swatch_btn != btn:
+                swatch_btn.clear_border()
+        btn.set_border("#DBBC7F", 3)
+        self.last_selected_btn = btn
+        try:
+            self.app.try_set_foreground_color(q_to_managed_color(self.app.canvas, btn.color))
+            self._show_status(f"✓ {_qcolor_to_hex(btn.color)}")
+        except Exception:
+            pass
+
+    def _show_status(self, message: str, duration_ms: int = 2000):
+        if not hasattr(self, 'status_label') or self.status_label is None:
+            return
+        self.status_label.setText(message)
+        try:
+            from PyQt6.QtCore import QTimer
+        except:
+            from PyQt5.QtCore import QTimer
+
+        def clear_status():
+            if hasattr(self, 'status_label') and self.status_label is not None:
+                try:
+                    self.status_label.setText("")
+                except RuntimeError:
+                    pass
+
+        QTimer.singleShot(duration_ms, clear_status)
+
+    def _set_bg(self, btn: ColorBtn):
+        try:
+            canvas = self.app.canvas
+            if canvas:
+                canvas.view().setBackGroundColor(q_to_managed_color(canvas, btn.color))
+                self._show_status("✓ Background color set")
+        except Exception:
+            pass
+
+    def _copy_hex(self, btn: ColorBtn):
+        QApplication.clipboard().setText(_qcolor_to_hex(btn.color))
+        self._show_status(f"✓ Copied {_qcolor_to_hex(btn.color)}")
+
+    def _add_to_palette(self, btn: ColorBtn):
+        try:
+            ki = self.app.krita_instance
+            res = ki.resources("palette")
+            if not res:
+                self._copy_hex(btn)
+                return
+            from krita import Palette, Swatch
+            palette = Palette(ki.resource("palette", list(res.keys())[0]))
+            swatch = Swatch()
+            swatch.setColor(q_to_managed_color(self.app.canvas, btn.color))
+            palette.addSwatch(swatch)
+            self._show_status("✓ Added to palette")
+        except Exception:
+            self._copy_hex(btn)
+
+    def _show_context_menu(self, btn: ColorBtn, pos):
+        menu = QMenu(self)
+        menu.addAction("Set as foreground", lambda: self._set_fg(btn))
+        menu.addAction("Set as background", lambda: self._set_bg(btn))
+        menu.addSeparator()
+        menu.addAction(f"Copy {_qcolor_to_hex(btn.color)}", lambda: self._copy_hex(btn))
+        menu.addAction("Add to palette", lambda: self._add_to_palette(btn))
+        menu.exec(pos)
+
+    # ════════════════════════════════════════════════════════════════════════
+    # PHASE 1 + 2 + 3: HUE JOURNEY STRIP - Mood-Aware UI with Hierarchy Hints
+    # ════════════════════════════════════════════════════════════════════════
+
+    def setup_journey_strip_with_mood(self):
+        """Journey strip - removed in favor of visual-only Palette Observer."""
+        # Empty stub for backward compatibility
+        self.journey_container = QWidget()
+        layout = QVBoxLayout()
+        self.journey_container.setLayout(layout)
+
+    def on_mood_changed(self, mood):
+        """Deprecated: Mood system removed."""
+        pass

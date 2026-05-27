@@ -1,0 +1,135 @@
+from typing import List
+
+try:
+    from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
+    from PyQt6.QtGui import QPainter, QColor
+except:
+    from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
+    from PyQt5.QtGui import QPainter, QColor
+
+from ...core.models import LocalColorSlot
+from ...core.utils import get_managed_color_comps
+from ...lib_xen import to_hsluv
+
+
+class BalanceStrip(QWidget):
+    """Visual color ratio strip showing actual colors from palette."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(16)
+        self.setMinimumWidth(120)
+        self._colors = []
+        self._weights = []
+
+    def set_colors(self, colors, weights=None):
+        self._colors = colors
+        self._weights = weights or [1.0] * len(colors)
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        w, h = self.width(), self.height()
+
+        if not self._colors:
+            painter.fillRect(0, 0, w, h, QColor(50, 50, 50))
+            painter.end()
+            return
+
+        # Draw dark background
+        painter.fillRect(0, 0, w, h, QColor(30, 30, 30))
+
+        # Calculate total weight
+        total = sum(self._weights) or 1
+
+        # Draw each color segment proportional to visual weight
+        x = 0
+        for i, (color, weight) in enumerate(zip(self._colors, self._weights)):
+            portion = weight / total
+            seg_w = max(2, int(portion * w))
+
+            # Get actual color
+            r, g, b = color
+            qcolor = QColor(int(r * 255), int(g * 255), int(b * 255))
+
+            # Draw color segment
+            painter.fillRect(x, 0, seg_w, h, qcolor)
+
+            # Draw subtle separator between segments
+            if i < len(self._colors) - 1:
+                painter.setPen(QColor(0, 0, 0, 40))
+                painter.drawLine(x + seg_w - 1, 0, x + seg_w - 1, h)
+
+            x += seg_w
+
+        # Fill remaining space
+        if x < w:
+            painter.fillRect(x, 0, w - x, h, QColor(50, 50, 50))
+
+        # Draw border
+        painter.setPen(QColor(70, 70, 70))
+        painter.drawRect(0, 0, w - 1, h - 1)
+
+        painter.end()
+
+
+class BalanceHint(QWidget):
+    """Visual balance hint with color ratio strip."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._visible = False
+        self._label = QLabel("")
+        self._label.setStyleSheet("QLabel{font-size:7px;color:#555;font-style:italic;}")
+        layout = QVBoxLayout(self)
+        layout.setSpacing(2)
+        layout.setContentsMargins(4, 2, 4, 2)
+        self._strip = BalanceStrip()
+        layout.addWidget(self._strip)
+        layout.addWidget(self._label)
+
+    def setVisible(self, visible):
+        self._visible = visible
+        super().setVisible(visible)
+
+    def refresh(self, slots):
+        """Update balance from local color slots."""
+        if not self._visible or len(slots) < 2:
+            self._label.setText("")
+            self._strip.set_colors([])
+            return
+
+        colors = []
+        weights = []
+        for slot in slots:
+            r, g, b, a = get_managed_color_comps(slot.color)
+            h, s, v = to_hsluv((r, g, b))
+            # Visual weight: saturation * brightness
+            weight = s * 0.7 + v * 0.3
+            colors.append((r, g, b))
+            weights.append(weight)
+
+        self._strip.set_colors(colors, weights)
+
+        # Generate hint text based on distribution
+        sorted_weights = sorted(weights, reverse=True)
+        total = sum(sorted_weights) or 1
+        d = sorted_weights[0] / total
+        s = sorted_weights[1] / total if len(sorted_weights) > 1 else 0
+        a = sorted_weights[2] / total if len(sorted_weights) > 2 else 0
+
+        parts = []
+        if d > 0.5:
+            parts.append("◉ Dominant")
+        elif d > 0.3:
+            parts.append("○ Dominant")
+        else:
+            parts.append("• Even")
+        if s > 0.2:
+            parts.append("○ Support")
+        elif s > 0.1:
+            parts.append("• Support")
+        if a > 0.15:
+            parts.append("• Accent")
+
+        self._label.setText("  ".join(parts) if parts else "")

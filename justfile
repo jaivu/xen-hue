@@ -1,0 +1,21 @@
+build:
+    cd xen_lib && cargo build
+
+release:
+    cd xen_lib && cargo build -r
+
+release_win:
+    cd xen_lib; cargo build -r
+
+update: build
+    cp ./xen_lib/target/debug/lib_xen.so ./lib_xen.so
+
+distribute: release
+    cp ./xen_lib/target/release/lib_xen.so ./lib_xen.so
+
+distribute_win: release_win
+    copy ./xen_lib/target/release/_zen.dll ./lib_xen.pyd
+
+#replace path to your krita executable
+start:
+    ~/AppImages/krita.appimage ./testing.kra
