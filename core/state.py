@@ -254,7 +254,14 @@ class ApplicationState:
     def add_local_color(self, color: ManagedColor = None, binding: MaterialProfile = None) -> int:
         if color is None:
             color = copy_managed_color(self.__current_color)
-        slot = LocalColorSlot(color, binding)
+        raw_rgba = None
+        if self.canvas is not None:
+            try:
+                qc = managed_to_q_color(self.canvas, color)
+                raw_rgba = (qc.redF(), qc.greenF(), qc.blueF(), 1.0)
+            except Exception:
+                pass
+        slot = LocalColorSlot(color, binding, raw_rgba=raw_rgba)
         self.__local_colors.append(slot)
         self.__active_local_idx = len(self.__local_colors) - 1
         return self.__active_local_idx
@@ -374,10 +381,13 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "local_colors_count", str(len(self.__local_colors)))
             for idx, slot in enumerate(self.__local_colors):
                 try:
-                    if slot.color is not None:
-                        r, g, b, a = get_managed_color_comps(slot.color)
-                    elif slot._raw_rgba is not None:
+                    if slot._raw_rgba is not None:
                         r, g, b, a = slot._raw_rgba
+                    elif slot.color is not None and self.canvas is not None:
+                        qc = managed_to_q_color(self.canvas, slot.color)
+                        r, g, b, a = qc.redF(), qc.greenF(), qc.blueF(), 1.0
+                    elif slot.color is not None:
+                        r, g, b, a = get_managed_color_comps(slot.color)
                     else:
                         continue
                     key_r = f"local_color_{idx}_r"
@@ -492,10 +502,13 @@ class ApplicationState:
             local_data = []
             for slot in self.__local_colors:
                 try:
-                    if slot.color is not None:
-                        r, g, b, a = get_managed_color_comps(slot.color)
-                    elif slot._raw_rgba is not None:
+                    if slot._raw_rgba is not None:
                         r, g, b, a = slot._raw_rgba
+                    elif slot.color is not None and self.canvas is not None:
+                        qc = managed_to_q_color(self.canvas, slot.color)
+                        r, g, b, a = qc.redF(), qc.greenF(), qc.blueF(), 1.0
+                    elif slot.color is not None:
+                        r, g, b, a = get_managed_color_comps(slot.color)
                     else:
                         continue
                     color_dict = {"r": r, "g": g, "b": b, "a": a}
