@@ -93,14 +93,15 @@ class LocalColorSlot:
     - Clearer code: slot.color, slot.material (vs tuple[0], tuple[1])
     """
 
-    __slots__ = ('color', 'material', 'role', 'name')
+    __slots__ = ('color', 'material', 'role', 'name', '_raw_rgba')
 
     def __init__(
         self,
         color,
         material: Optional[MaterialProfile] = None,
         role: ColorRole = ColorRole.PRIMARY,
-        name: str = ""
+        name: str = "",
+        raw_rgba: Optional[tuple] = None,
     ):
         """
         Args:
@@ -108,11 +109,13 @@ class LocalColorSlot:
             material: Optional MaterialProfile for this local
             role: Semantic role for palette organization
             name: Optional display name
+            raw_rgba: Fallback (r,g,b,a) floats in case color is invalid
         """
         self.color = color
         self.material = material
         self.role = role
         self.name = name
+        self._raw_rgba = raw_rgba
 
     def has_binding(self) -> bool:
         """True if this local has a material binding attached."""

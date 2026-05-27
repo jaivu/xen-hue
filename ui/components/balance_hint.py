@@ -102,7 +102,12 @@ class BalanceHint(QWidget):
         colors = []
         weights = []
         for slot in slots:
-            r, g, b, a = get_managed_color_comps(slot.color)
+            if slot.color is not None:
+                r, g, b, a = get_managed_color_comps(slot.color)
+            elif slot._raw_rgba is not None:
+                r, g, b, a = slot._raw_rgba
+            else:
+                r, g, b, a = (0.5, 0.5, 0.5, 1.0)
             h, s, v = to_hsluv((r, g, b))
             # Visual weight: saturation * brightness
             weight = s * 0.7 + v * 0.3

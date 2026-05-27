@@ -134,7 +134,11 @@ class ZenDocker(DockWidget):
     # ══════════════════════════════════════════════════════════════════════════
 
     def canvasChanged(self, canvas):
-        pass
+        if canvas is not None:
+            self.app._state.reify_local_colors()
+            if self.color_manager:
+                self.color_manager._rebuild_locals_row()
+                self.color_manager.palette_observer.refresh(self.app.local_colors)
 
     def setup_ui(self):
         top_layout = QVBoxLayout()

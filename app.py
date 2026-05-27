@@ -263,7 +263,12 @@ class App:
         if self._state.active_local_idx >= 0:
             try:
                 local_slot = self._state.local_colors[self._state.active_local_idx]
-                lr, lg, lb, _ = get_managed_color_comps(local_slot.color)
+                if local_slot.color is not None:
+                    lr, lg, lb, _ = get_managed_color_comps(local_slot.color)
+                elif local_slot._raw_rgba is not None:
+                    lr, lg, lb, _ = local_slot._raw_rgba
+                else:
+                    lr, lg, lb, _ = (0.5, 0.5, 0.5, 1.0)
                 nr, ng, nb, _ = get_managed_color_comps(new_color)
                 changed = (
                     abs(lr - nr) > 0.004 or

@@ -90,7 +90,7 @@ def cluster_colors(
         return []
     if n <= min_clusters:
         # One cluster with everything
-        oklch_list = [_managed_to_oklch(s.color) for s in local_colors]
+        oklch_list = [_managed_to_oklch(s) for s in local_colors]
         centroid = _compute_centroid(oklch_list)
         anchor = _closest_to_centroid(local_colors, oklch_list, centroid)
         return [ColorCluster(
@@ -104,8 +104,7 @@ def cluster_colors(
     # Convert all to OKLCH
     oklch_data = []
     for slot in local_colors:
-        managed = slot.color
-        r, g, b, a = _get_managed_color_comps(managed)
+        r, g, b, a = _get_slot_rgba(slot)
         L, C, h = _rgb_to_oklch(r, g, b)
         oklch_data.append((L, C, h, slot))
 
@@ -157,12 +156,24 @@ def cluster_colors(
     return result
 
 
+def _get_slot_rgba(slot) -> Tuple[float, float, float, float]:
+    """Extract (r, g, b, a) from a slot, falling back to raw_rgba if color is None."""
+    if slot.color is not None:
+        return _get_managed_color_comps(slot.color)
+    if slot._raw_rgba is not None:
+        return slot._raw_rgba
+    return (0.5, 0.5, 0.5, 1.0)
+
+
 def _get_managed_color_comps(managed):
     """Extract (r, g, b, a) from a ManagedColor."""
     return (managed.components()[0], managed.components()[1],
             managed.components()[2], managed.components()[3] if len(managed.components()) > 3 else 1.0)
 
 
-def _managed_to_oklch(managed) -> Tuple[float, float, float]:
-    r, g, b, _ = _get_managed_color_comps(managed)
+def _managed_to_oklch(slot_or_managed) -> Tuple[float, float, float]:
+    if hasattr(slot_or_managed, '_raw_rgba'):
+        r, g, b, _ = _get_slot_rgba(slot_or_managed)
+    else:
+        r, g, b, _ = _get_managed_color_comps(slot_or_managed)
     return _rgb_to_oklch(r, g, b)

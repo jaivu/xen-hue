@@ -374,7 +374,12 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "local_colors_count", str(len(self.__local_colors)))
             for idx, slot in enumerate(self.__local_colors):
                 try:
-                    r, g, b, a = get_managed_color_comps(slot.color)
+                    if slot.color is not None:
+                        r, g, b, a = get_managed_color_comps(slot.color)
+                    elif slot._raw_rgba is not None:
+                        r, g, b, a = slot._raw_rgba
+                    else:
+                        continue
                     key_r = f"local_color_{idx}_r"
                     key_g = f"local_color_{idx}_g"
                     key_b = f"local_color_{idx}_b"
@@ -453,9 +458,16 @@ class ApplicationState:
                     g = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_g", "0.5"))
                     b = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_b", "0.5"))
                     a = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_a", "1.0"))
-                    managed_color = q_to_managed_color(
-                        self.canvas, QColor.fromRgbF(r, g, b, a)
-                    )
+                    raw_rgba = (r, g, b, a)
+                    managed_color = None
+                    canvas = self.canvas
+                    if canvas is not None:
+                        try:
+                            managed_color = q_to_managed_color(
+                                canvas, QColor.fromRgbF(r, g, b, a)
+                            )
+                        except Exception:
+                            pass
                     binding = None
                     binding_str = k.readSetting(SETTINGS_KEY, f"local_color_{idx}_binding", "")
                     if binding_str and binding_str.strip():
@@ -464,7 +476,7 @@ class ApplicationState:
                             binding = MaterialProfile.from_dict(binding_dict)
                         except Exception:
                             pass
-                    slot = LocalColorSlot(managed_color, binding)
+                    slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba)
                     self.__local_colors.append(slot)
                 except Exception:
                     pass
@@ -480,7 +492,12 @@ class ApplicationState:
             local_data = []
             for slot in self.__local_colors:
                 try:
-                    r, g, b, a = get_managed_color_comps(slot.color)
+                    if slot.color is not None:
+                        r, g, b, a = get_managed_color_comps(slot.color)
+                    elif slot._raw_rgba is not None:
+                        r, g, b, a = slot._raw_rgba
+                    else:
+                        continue
                     color_dict = {"r": r, "g": g, "b": b, "a": a}
                     binding_dict = None
                     if slot.has_binding():
@@ -545,6 +562,22 @@ class ApplicationState:
             return True, imported_count, f"Imported {imported_count} local colors"
         except Exception as e:
             return False, 0, f"Error: {str(e)}"
+
+    def reify_local_colors(self):
+        """Re-create ManagedColor for slots that have raw_rgba but no valid ManagedColor.
+        Called when canvas becomes available after a deferred load."""
+        canvas = self.canvas
+        if canvas is None:
+            return
+        for slot in self.__local_colors:
+            if slot.color is not None:
+                continue
+            if slot._raw_rgba is not None:
+                try:
+                    r, g, b, a = slot._raw_rgba
+                    slot.color = q_to_managed_color(canvas, QColor.fromRgbF(r, g, b, a))
+                except Exception:
+                    pass
 
     # ── Color access ────────────────────────────────────────────────────────────
 

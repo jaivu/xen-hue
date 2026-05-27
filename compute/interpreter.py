@@ -59,7 +59,12 @@ def _extract(slots: List[LocalColorSlot]) -> List[Tuple[ColorRole, float, float,
     """Extract (role, hue, sat, val) from slots."""
     colors = []
     for slot in slots:
-        r, g, b, a = get_managed_color_comps(slot.color)
+        if slot.color is not None:
+            r, g, b, a = get_managed_color_comps(slot.color)
+        elif slot._raw_rgba is not None:
+            r, g, b, a = slot._raw_rgba
+        else:
+            r, g, b, a = (0.5, 0.5, 0.5, 1.0)
         h, s, v = to_hsv((r, g, b))
         colors.append((slot.role, h, s, v))
     return colors

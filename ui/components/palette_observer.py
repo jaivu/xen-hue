@@ -573,10 +573,15 @@ class PaletteObserver(QWidget):
         
         # Parse palette
         profile = describe_palette(slots)
-        base_colors = [
-            self._rgb_to_hex(*get_managed_color_comps(slot.color)[:3])
-            for slot in slots
-        ]
+        base_colors = []
+        for slot in slots:
+            if slot.color is not None:
+                comps = get_managed_color_comps(slot.color)[:3]
+            elif slot._raw_rgba is not None:
+                comps = slot._raw_rgba[:3]
+            else:
+                comps = (0.5, 0.5, 0.5)
+            base_colors.append(self._rgb_to_hex(*comps))
         
         # Generate harmony strips
         self._current_strips = self._harmony_generator.generate(profile, base_colors)
@@ -610,12 +615,18 @@ class PaletteObserver(QWidget):
     @staticmethod
     def _make_cache_key(slots: List[LocalColorSlot]) -> int:
         """Build hash key from palette."""
+        comps_list = []
+        for s in slots:
+            if s.color is not None:
+                comps = get_managed_color_comps(s.color)
+            elif s._raw_rgba is not None:
+                comps = s._raw_rgba
+            else:
+                comps = (0.5, 0.5, 0.5, 1.0)
+            comps_list.append(tuple(round(c, 4) for c in comps))
         return hash((
             len(slots),
-            tuple(
-                tuple(round(c, 4) for c in get_managed_color_comps(s.color))
-                for s in slots
-            ),
+            tuple(comps_list),
         ))
     
     @staticmethod
