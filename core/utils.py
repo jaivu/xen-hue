@@ -1,6 +1,6 @@
 try:
     from PyQt6.QtGui import QColor
-    from PyQt5.QtWidgets import QLayout
+    from PyQt6.QtWidgets import QLayout
 except:
     from PyQt5.QtGui import QColor
     from PyQt5.QtWidgets import QLayout

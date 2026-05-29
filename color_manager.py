@@ -1330,7 +1330,6 @@ class ColorManager(QWidget):
             self._chip_effect.apply(btn)
             preset_row.addWidget(btn)
             self._light_preset_btns.append(btn)
-            self._light_preset_btns.append(btn)
         preset_row.addStretch()
         reset_btn = HoverIconBtn(self.icons, "reset", 16)
         reset_btn.setFixedSize(23, 23)
@@ -1519,9 +1518,28 @@ class ColorManager(QWidget):
             col.addWidget(btn)
             swatches_row.addLayout(col)
         swatches_section.add_layout(swatches_row)
+        vrange_header = QHBoxLayout()
+        vrange_header.setSpacing(4)
         vrange_lbl = QLabel("Value Range (7 steps)")
         vrange_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; margin-top: 6px;")
-        swatches_section.add_widget(vrange_lbl)
+        vrange_header.addWidget(vrange_lbl)
+        _vr_btn_style = "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #232A2E; color: #7A8478; } QPushButton:checked { background: #475258; color: #D3C6AA; border-color: #A7C080; }"
+        self._vr_off_btn = QPushButton("OFF")
+        self._vr_off_btn.setCheckable(True)
+        self._vr_off_btn.setChecked(self.app.value_range_mode != "auto")
+        self._vr_off_btn.setFixedHeight(18)
+        self._vr_off_btn.setStyleSheet(_vr_btn_style)
+        self._vr_off_btn.clicked.connect(lambda: self._set_value_range_mode("off"))
+        self._vr_auto_btn = QPushButton("AUTO")
+        self._vr_auto_btn.setCheckable(True)
+        self._vr_auto_btn.setChecked(self.app.value_range_mode == "auto")
+        self._vr_auto_btn.setFixedHeight(18)
+        self._vr_auto_btn.setStyleSheet(_vr_btn_style)
+        self._vr_auto_btn.clicked.connect(lambda: self._set_value_range_mode("auto"))
+        vrange_header.addWidget(self._vr_off_btn)
+        vrange_header.addWidget(self._vr_auto_btn)
+        vrange_header.addStretch()
+        swatches_section.add_layout(vrange_header)
         vrange_row = QHBoxLayout()
         vrange_row.setSpacing(3)
         for btn in self.vrange_btns:
@@ -2200,6 +2218,7 @@ class ColorManager(QWidget):
             lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
             L0, hue_rad, _ = _rgb_to_oklch(lo_r, lo_g, lo_b)
             self.oklch_box.update_hue(hue_rad)
+            self.oklch_wheel_box.update_hue(hue_rad)
             
             # Process all swatches for markers
             markers = {}
@@ -2246,6 +2265,13 @@ class ColorManager(QWidget):
         self.color_lock = checked
         status = "locked" if self.color_lock else "unlocked"
         self._show_status(f"🔒 Swatches {status}")
+
+    def _set_value_range_mode(self, mode):
+        self.app.value_range_mode = mode
+        self._vr_off_btn.setChecked(mode != "auto")
+        self._vr_auto_btn.setChecked(mode == "auto")
+        self.update_color_row()
+        self._debounce_save_settings()
 
     @pyqtSlot(float)
     def slot_key_intensity_changed(self, value):
@@ -2441,13 +2467,11 @@ class ColorManager(QWidget):
             self.update_color_row()
             self._show_status("✓ Local color pinned")
             self._regenerate_hue_journey()
-        except Exception:
-            pass
+        except Exception as e:
+            self._show_status(f"✗ Failed to pin: {str(e)[:40]}")
 
     def slot_remove_local_color(self, idx):
         self.app.remove_local_color(idx)
-        if self.app.active_local_idx >= len(self.app.local_colors):
-            self.app._App__active_local_idx = max(0, len(self.app.local_colors) - 1)
         self._rebuild_locals_row()
         if hasattr(self, "palette_observer"):
             self.palette_observer.refresh(self.app.local_colors)
@@ -2556,15 +2580,17 @@ class ColorManager(QWidget):
             self._show_status("✗ No active local selected")
 
     @pyqtSlot()
-    def slot_bind_clear(self):
+    def slot_bind_clear(self, force=False):
         try:
-            reply = QMessageBox.question(self, "Clear Binding", "Are you sure?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if reply == QMessageBox.StandardButton.Yes:
-                self.app.unbind_active_local()
-                self.app.save_settings()
-                self._update_binding_status()
-                self._refresh_pbr_preset_indicators()
-                self._show_status("✓ Binding cleared")
+            if not force:
+                reply = QMessageBox.question(self, "Clear Binding", "Are you sure?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+            self.app.unbind_active_local()
+            self.app.save_settings()
+            self._update_binding_status()
+            self._refresh_pbr_preset_indicators()
+            self._show_status("✓ Binding cleared")
         except ValueError:
             self._show_status("✗ No active local selected")
 
@@ -2805,6 +2831,7 @@ class ColorManager(QWidget):
             return
         try:
             managed_colors = self.app.current_color_mix
+
             for i, btn in enumerate(self.color_btns):
                 r, g, b, a = get_managed_color_comps(managed_colors[i])
                 L, hue, C = _rgb_to_oklch(r, g, b)
@@ -2950,11 +2977,51 @@ class ColorManager(QWidget):
             il_r, il_g, il_b, _ = get_managed_color_comps(managed_colors[1])
             sh_v = to_hsluv((sh_r, sh_g, sh_b))[2]
             il_v = to_hsluv((il_r, il_g, il_b))[2]
+            lo_h, lo_s, lo_v = to_hsluv((lo_r, lo_g, lo_b))
+
+            auto = self.app.value_range_mode == "auto"
+
+            if auto:
+                if lo_v < 0.35:
+                    sh_v *= 0.85
+                    il_v *= 0.72
+                elif lo_v > 0.70:
+                    sh_v = min(1.0, sh_v + 0.12)
+                    il_v = min(1.0, il_v + 0.08)
+                else:
+                    sh_v *= 0.97
+                sh_v = max(0.0, min(1.0, sh_v))
+                il_v = max(0.0, min(1.0, il_v))
+
+            amount = self.app.hue_shift_amount if auto else 0.0
+            warmth = self.app.hue_shift_warmth
+            roughness = self.app.surface_roughness
+            metallic = self.app.metallic
+            sss = self.app.subsurface_scattering
+
             steps = []
             for i in range(7):
                 t = (1.0 - math.cos(math.pi * i / 6.0)) / 2.0
                 v = sh_v + (il_v - sh_v) * t
-                r, g, b = value_shift((lo_r, lo_g, lo_b), v)
+
+                if amount > 0.01 and lo_s > 0.05:
+                    shadow_warm = 12.0 * warmth * (1.0 - t) * amount
+                    highlight_cool = -2.0 * warmth * t * amount
+                    hue_deg = shadow_warm + highlight_cool
+                    hue_deg *= (1.0 - metallic * 0.5)
+                    hue_deg += sss * 3.0 * (1.0 - t)
+                    r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), hue_deg)
+                    r, g, b = value_shift((r, g, b), v)
+                    chroma_mod = 1.0 + 0.08 * (1.0 - (2.0 * t - 1.0) ** 2)
+                    shadow_compress = 1.0 - 0.05 * (1.0 - t) * (1.0 - roughness * 0.3)
+                    s_scale = lo_s * chroma_mod * shadow_compress
+                    s_scale = max(0.0, min(1.0, s_scale))
+                    if 0.3 < v < 0.7:
+                        s_scale = max(s_scale, lo_s + (1.0 - lo_s) * 0.06)
+                    r, g, b = saturation_shift((r, g, b), s_scale)
+                else:
+                    r, g, b = value_shift((lo_r, lo_g, lo_b), v)
+
                 steps.append([r, g, b, 1.0])
             for btn, comps in zip(self.vrange_btns, steps):
                 btn.color = comps

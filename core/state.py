@@ -80,6 +80,9 @@ class ApplicationState:
         self.__subsurface_scattering = 0.0
         self.__ao_factor = 1.0
 
+        # Value range mode: "off" or "auto"
+        self.__value_range_mode = "off"
+
         # Feature toggle for bindings
         self.__material_bindings_enabled = True
 
@@ -164,6 +167,14 @@ class ApplicationState:
     @ao_factor.setter
     def ao_factor(self, value: float):
         self.__ao_factor = max(0.0, min(1.0, value))
+
+    @property
+    def value_range_mode(self) -> str:
+        return self.__value_range_mode
+
+    @value_range_mode.setter
+    def value_range_mode(self, v: str):
+        self.__value_range_mode = "auto" if v == "auto" else "off"
 
     @property
     def saved_colors(self):
@@ -278,6 +289,10 @@ class ApplicationState:
         self.__local_colors.clear()
         self.__active_local_idx = -1
 
+    def clear_active_local(self):
+        """Reset active local index to -1 (no selection)."""
+        self.__active_local_idx = -1
+
     def set_active_local(self, idx: int) -> bool:
         if idx < 0 or idx >= len(self.__local_colors):
             self.__active_local_idx = -1
@@ -364,6 +379,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "hue_shift_warm", str(self.__hue_shift_warmth))
             k.writeSetting(SETTINGS_KEY, "sss", str(self.__subsurface_scattering))
             k.writeSetting(SETTINGS_KEY, "ao", str(self.__ao_factor))
+            k.writeSetting(SETTINGS_KEY, "value_range_mode", self.__value_range_mode)
 
             # Save shortcuts
             k.writeSetting(SETTINGS_KEY, "shortcut_lock", self.__shortcut_lock)
@@ -429,6 +445,9 @@ class ApplicationState:
             self.__hue_shift_warmth = float(k.readSetting(SETTINGS_KEY, "hue_shift_warm", "-0.2"))
             self.__subsurface_scattering = float(k.readSetting(SETTINGS_KEY, "sss", "0.0"))
             self.__ao_factor = float(k.readSetting(SETTINGS_KEY, "ao", "1.0"))
+            self.__value_range_mode = k.readSetting(SETTINGS_KEY, "value_range_mode", "off")
+            if self.__value_range_mode not in ("off", "auto"):
+                self.__value_range_mode = "off"
 
             self.__main_light = Light(
                 q_to_managed_color(self.canvas, QColor.fromRgbF(kr, kg, kb)), key_i

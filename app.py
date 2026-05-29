@@ -111,7 +111,15 @@ class App:
     @ao_factor.setter
     def ao_factor(self, value: float):
         self._state.ao_factor = value
-    
+
+    @property
+    def value_range_mode(self) -> str:
+        return self._state.value_range_mode
+
+    @value_range_mode.setter
+    def value_range_mode(self, v: str):
+        self._state.value_range_mode = v
+
     @property
     def saved_colors(self):
         return self._state.saved_colors
@@ -204,7 +212,10 @@ class App:
 
     def clear_all_local_colors(self):
         self._state.clear_all_local_colors()
-    
+
+    def clear_active_local(self):
+        self._state.clear_active_local()
+
     def set_active_local(self, idx: int) -> bool:
         return self._state.set_active_local(idx)
     
@@ -276,7 +287,7 @@ class App:
                     abs(lb - nb) > 0.004
                 )
                 if changed:
-                    self._state._ApplicationState__active_local_idx = -1
+                    self._state.clear_active_local()
             except Exception:
                 pass
 

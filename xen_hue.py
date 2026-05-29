@@ -166,13 +166,9 @@ class ZenDocker(DockWidget):
     def _toggle_clear_bind(self):
         """Clear material binding via shortcut."""
         if self.color_manager:
-            # Only clear if there's a binding
             binding = self.color_manager.app.get_active_local_binding()
             if binding is not None:
-                try:
-                    self.color_manager.slot_bind_clear()
-                except ValueError:
-                    self.color_manager._show_status("✗ No active local selected")
+                self.color_manager.slot_bind_clear(force=True)
             else:
                 self.color_manager._show_status("⚠️ No binding to clear")
 
@@ -290,7 +286,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                             is_release = t == release and event.button() == left
 
                             if is_press or is_drag:
-                                self._box._pick_from_event_pos(local_pos)
+                                self._box._pick_from_pos(local_pos)
                                 return True
                             elif is_release:
                                 return True
