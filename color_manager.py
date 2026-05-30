@@ -2175,10 +2175,7 @@ class ColorManager(QWidget):
         """Read active cluster anchor and update anchor swatch + OKLCH store."""
         try:
             if not self._clusters:
-                managed = self.app.active_local_color
-                if managed is None:
-                    return False
-                r, g, b, _ = get_managed_color_comps(managed)
+                r, g, b, _ = self.app.active_local_srgb
                 L, hue, C = _rgb_to_oklch(r, g, b)
                 self._anchor_oklch = (L, C, hue)
             else:
