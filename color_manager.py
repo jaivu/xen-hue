@@ -795,8 +795,8 @@ class OKLCHSlider(QWidget):
     when the user drags the handle. Top = L 1.0, bottom = L 0.0.
     """
     valueChanged = pyqtSignal(float)
-    SLIDER_W = 22
-    HANDLE_R = 5
+    SLIDER_W = 3
+    HANDLE_R = 4
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -806,7 +806,7 @@ class OKLCHSlider(QWidget):
         self._use_p3 = False
         self._dragging = False
         self._gradient_pix = None
-        self.setFixedWidth(self.SLIDER_W + 8)
+        self.setFixedWidth(self.SLIDER_W + 4)
         self.setMouseTracking(True)
         self.setMinimumHeight(200)
 
@@ -986,8 +986,10 @@ class OKLCHWheelContainer(QWidget):
         super().resizeEvent(event)
 
 class OKLCHBox(QWidget):
-    """Rectangular OKLCH slice: fixed Hue, vertical = Lightness, horizontal = Chroma.
+    """Rectangular OKLCH slice with vertical hue strip.
 
+    Left strip: vertical hue gradient (click/drag to change hue).
+    Main area: fixed Hue, vertical = Lightness, horizontal = Chroma.
     CPU-rendered wedge for precise color editing. Out-of-gamut areas are
     drawn as a neutral dark tone. Markers use a dark+white double-stroke
     for readability.
@@ -1001,6 +1003,9 @@ class OKLCHBox(QWidget):
     C_MAX_SRGB = 0.37
     C_MAX_P3 = 0.50
     clicked = pyqtSignal(float, float)
+    hueChanged = pyqtSignal(float)
+
+    HUE_STRIP_W = 3
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1008,10 +1013,12 @@ class OKLCHBox(QWidget):
         self.setMinimumWidth(260)
         self.setMouseTracking(True)
         self._pixmap = None
+        self._hue_pix = None
         self._hue_rad = 0.0
         self._markers = {}
         self._use_p3 = False
         self.C_MAX = self.C_MAX_SRGB
+        self._dragging_hue = False
         self.setFocusPolicy(Qt.StrongFocus)
         self.setStyleSheet("QWidget { border: 2px solid #475258; border-radius: 4px; background: #1E2326; }")
 
@@ -1039,9 +1046,17 @@ class OKLCHBox(QWidget):
         self._rebuild()
         self.update()
 
+    def _hue_rect(self):
+        """(x, y, w, h) of the hue strip on the left."""
+        return 2, 2, self.HUE_STRIP_W, self.height() - 4
+
+    def _wedge_rect(self):
+        """(x, y, w, h) of the main L/C wedge."""
+        hx = self._hue_rect()[0] + self._hue_rect()[2] + 2
+        return hx, 2, self.width() - hx - 2, self.height() - 4
+
     def _rebuild(self):
-        w = self.width() - 4
-        h = self.height() - 4
+        w, h = self._wedge_rect()[2], self._wedge_rect()[3]
         if w < 10 or h < 10:
             return
         try:
@@ -1068,18 +1083,69 @@ class OKLCHBox(QWidget):
             self._pixmap = QPixmap.fromImage(qimg)
         except Exception:
             self._pixmap = None
+        self._rebuild_hue_strip()
+
+    def _rebuild_hue_strip(self):
+        """Render vertical hue strip: top=0, bottom=2π, full saturation at C_MAX."""
+        import numpy as np
+        _, _, hw, hh = self._hue_rect()
+        if hw < 1 or hh < 4:
+            return
+        ys = np.arange(hh, dtype=np.float64)
+        hue_vals = (ys / max(hh - 1, 1)) * 2 * np.pi
+        C_val = self.C_MAX * 0.8
+        L_val = 0.65
+        L_arr = np.full(hh, L_val)
+        C_arr = np.full(hh, C_val)
+        if self._use_p3:
+            r, g, b = _oklch_to_p3_array(L_arr, C_arr, hue_vals)
+        else:
+            r, g, b = _oklch_to_srgb_array(L_arr, C_arr, hue_vals)
+        r = np.clip(r, 0, 1)
+        g = np.clip(g, 0, 1)
+        b = np.clip(b, 0, 1)
+        r_col = (r * 255).astype(np.uint8)[:, np.newaxis].repeat(hw, axis=1)
+        g_col = (g * 255).astype(np.uint8)[:, np.newaxis].repeat(hw, axis=1)
+        b_col = (b * 255).astype(np.uint8)[:, np.newaxis].repeat(hw, axis=1)
+        pixels = np.stack([r_col, g_col, b_col], axis=2)
+        try:
+            from PyQt6.QtGui import QImage
+            fmt = QImage.Format.Format_RGB888
+        except Exception:
+            from PyQt5.QtGui import QImage
+            fmt = QImage.Format_RGB888
+        qimg = QImage(pixels.tobytes(), hw, hh, hw * 3, fmt)
+        self._hue_pix = QPixmap.fromImage(qimg)
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        w, h = self.width(), self.height()
+
+        # ── Hue strip ──
+        hx, hy, hw, hh = self._hue_rect()
+        if self._hue_pix and self._hue_pix.height() > 0:
+            scaled = self._hue_pix.scaled(hw, hh, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            painter.drawPixmap(hx, hy, scaled)
+        painter.setPen(QPen(QColor(71, 82, 88), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(hx, hy, hw, hh)
+        # Hue indicator
+        hue_indicator_y = hy + int((self._hue_rad / (2 * math.pi)) * hh)
+        hue_indicator_y = max(hy, min(hy + hh, hue_indicator_y))
+        painter.setPen(QPen(QColor(255, 255, 255, 200), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawLine(hx - 1, hue_indicator_y, hx + hw + 1, hue_indicator_y)
+
+        # ── Wedge ──
+        wx, wy, ww, wh = self._wedge_rect()
         if self._pixmap:
-            painter.drawPixmap(2, 2, self._pixmap)
+            painter.drawPixmap(wx, wy, self._pixmap)
         else:
-            painter.fillRect(2, 2, w - 4, h - 4, QColor(30, 35, 38))
+            painter.fillRect(wx, wy, ww, wh, QColor(30, 35, 38))
+
         for label, marker in self._markers.items():
             L_norm, C_norm = marker[0], marker[1]
-            x = int(C_norm * (w - 4)) + 2
-            y = int((1.0 - L_norm) * (h - 4)) + 2
+            x = wx + int(C_norm * ww)
+            y = wy + int((1.0 - L_norm) * wh)
             color = next((c for lbl, c in self.MARKER_INFO if lbl == label), (255, 255, 255))
             r, g, b = color
             is_active = label == "Local"
@@ -1110,7 +1176,12 @@ class OKLCHBox(QWidget):
         except AttributeError:
             is_left = event.button() == Qt.LeftButton
         if is_left:
-            self._pick_from_pos(event.pos())
+            hx, hy, hw, hh = self._hue_rect()
+            if hx <= event.pos().x() <= hx + hw:
+                self._dragging_hue = True
+                self._pick_hue(event.pos().y())
+            else:
+                self._pick_from_pos(event.pos())
 
     def mouseMoveEvent(self, event):
         try:
@@ -1118,15 +1189,28 @@ class OKLCHBox(QWidget):
         except AttributeError:
             is_dragging = event.buttons() & Qt.LeftButton
         if is_dragging:
-            self._pick_from_pos(event.pos())
+            if self._dragging_hue:
+                self._pick_hue(event.pos().y())
+            else:
+                self._pick_from_pos(event.pos())
+
+    def mouseReleaseEvent(self, event):
+        self._dragging_hue = False
+
+    def _pick_hue(self, y):
+        _, hy, _, hh = self._hue_rect()
+        t = max(0.0, min(1.0, (y - hy) / max(hh, 1)))
+        self._hue_rad = t * 2 * math.pi
+        self._rebuild()
+        self.hueChanged.emit(self._hue_rad)
+        self.update()
 
     def _pick_from_pos(self, pos):
-        w = self.width() - 4
-        h = self.height() - 4
-        x = max(0, min(w, pos.x() - 2))
-        y = max(0, min(h, pos.y() - 2))
-        C_norm = x / w
-        L_norm = 1.0 - (y / h)
+        wx, wy, ww, wh = self._wedge_rect()
+        x = max(0, min(ww, pos.x() - wx))
+        y = max(0, min(wh, pos.y() - wy))
+        C_norm = x / max(ww, 1)
+        L_norm = 1.0 - (y / max(wh, 1))
         self.clicked.emit(L_norm, C_norm)
         self.update()
 
@@ -1627,6 +1711,7 @@ class ColorManager(QWidget):
         oklch_header.addStretch()
         picker_section.add_layout(oklch_header)
         self.oklch_box.clicked.connect(self.slot_oklch_pick)
+        self.oklch_box.hueChanged.connect(self._on_box_hue_changed)
         picker_section.add_widget(self.oklch_box)
         self.oklch_wheel_box = OKLCHWheelContainer()
         self.oklch_wheel_box.setVisible(False)
@@ -2464,6 +2549,27 @@ class ColorManager(QWidget):
         self.color_lock = checked
         status = "locked" if self.color_lock else "unlocked"
         self._show_status(f"🔒 Swatches {status}")
+
+    def _on_box_hue_changed(self, hue_rad):
+        """Handle hue strip drag on OKLCHBox — emit picked color with new hue."""
+        try:
+            import numpy as np
+            C_norm = self.oklch_box._markers.get("Local", (0, 0))[1] if "Local" in self.oklch_box._markers else 0.0
+            if C_norm <= 0.01:
+                C_norm = 0.0
+            C = C_norm * self.oklch_box.C_MAX
+            L = 0.65
+            if "Local" in self.oklch_box._markers:
+                L = self.oklch_box._markers["Local"][0]
+            if self.oklch_box._use_p3:
+                r, g, b = _oklch_to_p3_array(np.array([L]), np.array([C]), np.array([hue_rad]))
+            else:
+                r, g, b = _oklch_to_srgb_array(np.array([L]), np.array([C]), np.array([hue_rad]))
+            r, g, b = float(np.clip(r[0], 0, 1)), float(np.clip(g[0], 0, 1)), float(np.clip(b[0], 0, 1))
+            picked = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(picked)
+        except Exception:
+            pass
 
     def _set_value_range_mode(self, mode):
         self.app.value_range_mode = mode
