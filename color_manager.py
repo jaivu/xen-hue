@@ -795,7 +795,7 @@ class OKLCHSlider(QWidget):
     when the user drags the handle. Top = L 1.0, bottom = L 0.0.
     """
     valueChanged = pyqtSignal(float)
-    SLIDER_W = 3
+    SLIDER_W = 6
     HANDLE_R = 4
 
     def __init__(self, parent=None):
@@ -1005,7 +1005,7 @@ class OKLCHBox(QWidget):
     clicked = pyqtSignal(float, float)
     hueChanged = pyqtSignal(float)
 
-    HUE_STRIP_W = 3
+    HUE_STRIP_W = 6
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1047,13 +1047,13 @@ class OKLCHBox(QWidget):
         self.update()
 
     def _hue_rect(self):
-        """(x, y, w, h) of the hue strip on the left."""
-        return 2, 2, self.HUE_STRIP_W, self.height() - 4
+        """(x, y, w, h) of the hue strip on the right."""
+        return self.width() - 2 - self.HUE_STRIP_W, 2, self.HUE_STRIP_W, self.height() - 4
 
     def _wedge_rect(self):
         """(x, y, w, h) of the main L/C wedge."""
-        hx = self._hue_rect()[0] + self._hue_rect()[2] + 2
-        return hx, 2, self.width() - hx - 2, self.height() - 4
+        hx, _, hw, _ = self._hue_rect()
+        return 2, 2, hx - 4, self.height() - 4
 
     def _rebuild(self):
         w, h = self._wedge_rect()[2], self._wedge_rect()[3]
