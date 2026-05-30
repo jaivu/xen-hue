@@ -2644,7 +2644,7 @@ class ColorManager(QWidget):
         reply = QMessageBox.question(self, "Clear All Locals", "Remove all local colors?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply == QMessageBox.StandardButton.Yes:
             self.app.clear_all_local_colors()
-            self.app.save_settings()
+            self.app.save_local_colors()
             self._rebuild_locals_row()
             self._update_binding_status()
             if hasattr(self, "palette_observer"):
@@ -2772,7 +2772,7 @@ class ColorManager(QWidget):
         try:
             binding = MaterialProfile(roughness=self.app.surface_roughness, metallic=self.app.metallic, subsurface_scattering=self.app.subsurface_scattering, ao_factor=self.app.ao_factor, hue_shift_amount=self.app.hue_shift_amount, hue_shift_warmth=self.app.hue_shift_warmth)
             self.app.bind_active_local(binding)
-            self.app.save_settings()
+            self.app.save_local_colors()
             self._update_binding_status()
             self._show_status("✓ Material binding captured")
         except ValueError:
@@ -2786,7 +2786,7 @@ class ColorManager(QWidget):
                 if reply != QMessageBox.StandardButton.Yes:
                     return
             self.app.unbind_active_local()
-            self.app.save_settings()
+            self.app.save_local_colors()
             self._update_binding_status()
             self._refresh_pbr_preset_indicators()
             self._show_status("✓ Binding cleared")
@@ -2799,7 +2799,7 @@ class ColorManager(QWidget):
             self.app.set_active_local(idx)
             self.update_journey_strip()
             self.app.bind_active_local(binding)
-            self.app.save_settings()
+            self.app.save_local_colors()
             self._rebuild_locals_row()
             self._update_binding_status()
             self._show_status("✓ Material binding captured")
@@ -2813,7 +2813,7 @@ class ColorManager(QWidget):
                 self.update_journey_strip()
                 self.app.set_active_local(idx)
                 self.app.unbind_active_local()
-                self.app.save_settings()
+                self.app.save_local_colors()
                 self._rebuild_locals_row()
                 self._update_binding_status()
                 self._show_status("✓ Binding cleared")

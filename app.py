@@ -236,6 +236,9 @@ class App:
     
     def save_settings(self):
         self._state.save_settings()
+
+    def save_local_colors(self):
+        self._state.save_local_colors()
     
     def load_settings(self):
         self._state.load_settings()

@@ -411,7 +411,13 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "value_range_max", str(self.__value_range[1]))
             k.writeSetting(SETTINGS_KEY, "active_local_idx", str(self.__active_local_idx))
 
-            # Save local colors using Krita's settings API (Flatpak-safe)
+        except Exception:
+            pass
+
+    def save_local_colors(self):
+        """Save local colors + bindings only when they actually change."""
+        k = self.__krita_instance
+        try:
             k.writeSetting(SETTINGS_KEY, "local_colors_count", str(len(self.__local_colors)))
             for idx, slot in enumerate(self.__local_colors):
                 try:
@@ -424,22 +430,16 @@ class ApplicationState:
                         r, g, b, a = get_managed_color_comps(slot.color)
                     else:
                         continue
-                    key_r = f"local_color_{idx}_r"
-                    key_g = f"local_color_{idx}_g"
-                    key_b = f"local_color_{idx}_b"
-                    key_a = f"local_color_{idx}_a"
-                    k.writeSetting(SETTINGS_KEY, key_r, str(r))
-                    k.writeSetting(SETTINGS_KEY, key_g, str(g))
-                    k.writeSetting(SETTINGS_KEY, key_b, str(b))
-                    k.writeSetting(SETTINGS_KEY, key_a, str(a))
+                    k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_r", str(r))
+                    k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_g", str(g))
+                    k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_b", str(b))
+                    k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_a", str(a))
                     if slot.has_binding():
-                        binding_dict = slot.material.to_dict()
-                        k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_binding", json.dumps(binding_dict))
+                        k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_binding", json.dumps(slot.material.to_dict()))
                     else:
                         k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_binding", "")
                 except Exception:
                     pass
-
         except Exception:
             pass
 
