@@ -1031,6 +1031,8 @@ class OKLCHBox(QWidget):
         self.update()
 
     def update_hue(self, hue_rad: float):
+        if self._dragging_hue:
+            return
         if self._pixmap is not None and abs(hue_rad - self._hue_rad) < 0.01:
             return
         self._hue_rad = hue_rad
@@ -1044,6 +1046,7 @@ class OKLCHBox(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._rebuild()
+        self._rebuild_hue_strip()
         self.update()
 
     def _hue_rect(self):
@@ -1083,10 +1086,10 @@ class OKLCHBox(QWidget):
             self._pixmap = QPixmap.fromImage(qimg)
         except Exception:
             self._pixmap = None
-        self._rebuild_hue_strip()
 
     def _rebuild_hue_strip(self):
-        """Render vertical hue strip: top=0, bottom=2π, full saturation at C_MAX."""
+        """Render vertical hue strip: top=0, bottom=2π, full saturation at C_MAX.
+        Only called on resize/gamut change — NOT on hue change."""
         import numpy as np
         _, _, hw, hh = self._hue_rect()
         if hw < 1 or hh < 4:
@@ -1195,14 +1198,18 @@ class OKLCHBox(QWidget):
                 self._pick_from_pos(event.pos())
 
     def mouseReleaseEvent(self, event):
+        if self._dragging_hue:
+            self._dragging_hue = False
+            self._rebuild()
+            self.update()
+            self.hueChanged.emit(self._hue_rad)
+            return
         self._dragging_hue = False
 
     def _pick_hue(self, y):
         _, hy, _, hh = self._hue_rect()
         t = max(0.0, min(1.0, (y - hy) / max(hh, 1)))
         self._hue_rad = t * 2 * math.pi
-        self._rebuild()
-        self.hueChanged.emit(self._hue_rad)
         self.update()
 
     def _pick_from_pos(self, pos):
@@ -2551,16 +2558,15 @@ class ColorManager(QWidget):
         self._show_status(f"🔒 Swatches {status}")
 
     def _on_box_hue_changed(self, hue_rad):
-        """Handle hue strip drag on OKLCHBox — emit picked color with new hue."""
+        """Set foreground after hue strip drag release."""
         try:
             import numpy as np
-            C_norm = self.oklch_box._markers.get("Local", (0, 0))[1] if "Local" in self.oklch_box._markers else 0.0
-            if C_norm <= 0.01:
-                C_norm = 0.0
-            C = C_norm * self.oklch_box.C_MAX
-            L = 0.65
+            C_norm = 0.0
+            L = 0.5
             if "Local" in self.oklch_box._markers:
                 L = self.oklch_box._markers["Local"][0]
+                C_norm = self.oklch_box._markers["Local"][1]
+            C = C_norm * self.oklch_box.C_MAX
             if self.oklch_box._use_p3:
                 r, g, b = _oklch_to_p3_array(np.array([L]), np.array([C]), np.array([hue_rad]))
             else:
