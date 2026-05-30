@@ -605,21 +605,12 @@ class ApplicationState:
                     g = float(color_dict.get("g", 0.5))
                     b = float(color_dict.get("b", 0.5))
                     a = float(color_dict.get("a", 1.0))
-                    managed_color = None
                     raw_rgba = (r, g, b, a)
-                    canvas = self.canvas
-                    if canvas is not None:
-                        try:
-                            managed_color = q_to_managed_color(
-                                canvas, QColor.fromRgbF(r, g, b, a)
-                            )
-                        except Exception:
-                            pass
                     binding = None
                     binding_dict = item.get("binding")
                     if binding_dict:
                         binding = MaterialProfile.from_dict(binding_dict)
-                    slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba)
+                    slot = LocalColorSlot(None, binding, raw_rgba=raw_rgba)
                     self.__local_colors.append(slot)
                     imported_count += 1
                 except Exception:
