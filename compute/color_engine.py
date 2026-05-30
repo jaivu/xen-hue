@@ -9,6 +9,7 @@ from ..core.utils import (
     set_managed_color_comps,
     copy_managed_color,
     get_mixed_colors,
+    managed_to_q_color,
 )
 
 
@@ -143,9 +144,21 @@ class ColorEngine:
         bounce_color = copy_managed_color(managed_color)
         set_managed_color_comps(bounce_color, [bo_r, bo_g, bo_b, a])
 
-        result = (managed_color, illuminated_color, shadow_color, bounce_color)
-        
-        # ⚡ Cache result for next frame
+        raw = (managed_color, illuminated_color, shadow_color, bounce_color)
+
+        canvas = self.state.canvas
+        if canvas is not None:
+            srgb = []
+            for mc in raw:
+                try:
+                    qc = managed_to_q_color(canvas, mc)
+                    srgb.append((qc.redF(), qc.greenF(), qc.blueF(), 1.0))
+                except Exception:
+                    srgb.append(tuple(get_managed_color_comps(mc)))
+            result = tuple(srgb)
+        else:
+            result = tuple(tuple(get_managed_color_comps(mc)) for mc in raw)
+
         self.state.set_color_mix_cache(cache_key, result)
-        
+
         return result

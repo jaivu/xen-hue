@@ -135,6 +135,10 @@ class App:
     @property
     def active_local_color(self) -> ManagedColor:
         return self._state.active_local_color
+
+    @property
+    def active_local_srgb(self) -> tuple:
+        return self._state.active_local_srgb
     
     @property
     def dock_widget(self) -> DockWidget:

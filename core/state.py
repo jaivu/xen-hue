@@ -191,8 +191,35 @@ class ApplicationState:
     @property
     def active_local_color(self) -> ManagedColor:
         if self.__active_local_idx >= 0 and self.__active_local_idx < len(self.__local_colors):
-            return self.__local_colors[self.__active_local_idx].color
+            slot = self.__local_colors[self.__active_local_idx]
+            if slot.color is None and slot._raw_rgba is not None and self.canvas is not None:
+                r, g, b, a = slot._raw_rgba
+                try:
+                    slot.color = q_to_managed_color(
+                        self.canvas, QColor.fromRgbF(r, g, b, a)
+                    )
+                except Exception:
+                    pass
+            return slot.color if slot.color is not None else self.__current_color
         return self.__current_color
+
+    @property
+    def active_local_srgb(self) -> tuple:
+        """Return (r, g, b, a) in sRGB from _raw_rgba, avoiding ManagedColor
+        round-trip through canvas color space that causes drift on restart."""
+        if self.__active_local_idx >= 0 and self.__active_local_idx < len(self.__local_colors):
+            slot = self.__local_colors[self.__active_local_idx]
+            if slot._raw_rgba is not None:
+                return slot._raw_rgba
+            if slot.color is not None and self.canvas is not None:
+                try:
+                    qc = managed_to_q_color(self.canvas, slot.color)
+                    return (qc.redF(), qc.greenF(), qc.blueF(), 1.0)
+                except Exception:
+                    pass
+            if slot.color is not None:
+                return tuple(get_managed_color_comps(slot.color))
+        return get_managed_color_comps(self.__current_color)
 
     @property
     def dock_widget(self) -> DockWidget:
@@ -578,14 +605,21 @@ class ApplicationState:
                     g = float(color_dict.get("g", 0.5))
                     b = float(color_dict.get("b", 0.5))
                     a = float(color_dict.get("a", 1.0))
-                    managed_color = q_to_managed_color(
-                        self.canvas, QColor.fromRgbF(r, g, b, a)
-                    )
+                    managed_color = None
+                    raw_rgba = (r, g, b, a)
+                    canvas = self.canvas
+                    if canvas is not None:
+                        try:
+                            managed_color = q_to_managed_color(
+                                canvas, QColor.fromRgbF(r, g, b, a)
+                            )
+                        except Exception:
+                            pass
                     binding = None
                     binding_dict = item.get("binding")
                     if binding_dict:
                         binding = MaterialProfile.from_dict(binding_dict)
-                    slot = LocalColorSlot(managed_color, binding)
+                    slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba)
                     self.__local_colors.append(slot)
                     imported_count += 1
                 except Exception:

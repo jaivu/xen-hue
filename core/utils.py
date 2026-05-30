@@ -75,7 +75,9 @@ def copy_managed_color(color: ManagedColor) -> ManagedColor:
     new = set_managed_color_comps(new, comps)
     return new
 
-def get_managed_color_comps(color: ManagedColor) -> list[float]:
+def get_managed_color_comps(color) -> list[float]:
+    if isinstance(color, (list, tuple)):
+        return list(color)
     color_comps = color.componentsOrdered()
 
     if len(color_comps) > 2:

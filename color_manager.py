@@ -788,7 +788,210 @@ def create_divider():
     line.setMaximumHeight(2)
     return line
 
+class OKLCHSlider(QWidget):
+    """Vertical lightness slider for OKLCHWheel.
+
+    Renders a gradient for the current hue/chroma. Emits ``valueChanged(L)``
+    when the user drags the handle. Top = L 1.0, bottom = L 0.0.
+    """
+    valueChanged = pyqtSignal(float)
+    SLIDER_W = 22
+    HANDLE_R = 5
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._L = 0.65
+        self._hue_rad = 0.0
+        self._C_norm = 0.0
+        self._use_p3 = False
+        self._dragging = False
+        self._gradient_pix = None
+        self.setFixedWidth(self.SLIDER_W + 8)
+        self.setMouseTracking(True)
+        self.setMinimumHeight(200)
+
+    def set_params(self, L, hue_rad, C_norm, use_p3):
+        changed = (abs(L - self._L) > 0.005 or
+                   abs(hue_rad - self._hue_rad) > 0.01 or
+                   abs(C_norm - self._C_norm) > 0.005 or
+                   use_p3 != self._use_p3)
+        self._L = L
+        self._hue_rad = hue_rad
+        self._C_norm = C_norm
+        self._use_p3 = use_p3
+        if changed:
+            self._rebuild_gradient()
+        self.update()
+
+    def _rebuild_gradient(self):
+        h = self.height() - 8
+        if h < 4:
+            return
+        import numpy as np
+        sw = self.SLIDER_W
+        C_val = min(self._C_norm, 1.0) * (0.50 if self._use_p3 else 0.37)
+        ys = np.arange(h, dtype=np.float64)
+        L_vals = 1.0 - ys / max(h - 1, 1)
+        H_vals = np.full(h, self._hue_rad)
+        C_vals = np.full(h, C_val)
+        if self._use_p3:
+            r, g, b = _oklch_to_p3_array(L_vals, C_vals, H_vals)
+        else:
+            r, g, b = _oklch_to_srgb_array(L_vals, C_vals, H_vals)
+        r = np.clip(r, 0, 1)
+        g = np.clip(g, 0, 1)
+        b = np.clip(b, 0, 1)
+        r_col = (r * 255).astype(np.uint8)[:, np.newaxis].repeat(sw, axis=1)
+        g_col = (g * 255).astype(np.uint8)[:, np.newaxis].repeat(sw, axis=1)
+        b_col = (b * 255).astype(np.uint8)[:, np.newaxis].repeat(sw, axis=1)
+        pixels = np.stack([r_col, g_col, b_col], axis=2)
+        try:
+            from PyQt6.QtGui import QImage
+            fmt = QImage.Format.Format_RGB888
+        except Exception:
+            from PyQt5.QtGui import QImage
+            fmt = QImage.Format_RGB888
+        qimg = QImage(pixels.tobytes(), sw, h, sw * 3, fmt)
+        self._gradient_pix = QPixmap.fromImage(qimg)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._rebuild_gradient()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        w, h = self.width(), self.height()
+        pad = 4
+        gx, gy = pad, pad
+        gh = h - pad * 2
+        gw = self.SLIDER_W
+
+        if self._gradient_pix and self._gradient_pix.height() > 0:
+            scaled = self._gradient_pix.scaled(gw, gh, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            painter.drawPixmap(gx, gy, scaled)
+
+        painter.setPen(QPen(QColor(71, 82, 88), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(gx, gy, gw, gh)
+
+        handle_y = gy + (1.0 - self._L) * gh
+        handle_x = gx + gw // 2
+        if self._dragging:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(167, 192, 128, 40))
+            painter.drawEllipse(int(handle_x) - 10, int(handle_y) - 10, 20, 20)
+        painter.setPen(QPen(QColor(0, 0, 0, 200), 2))
+        painter.setBrush(QColor(255, 255, 255))
+        painter.drawEllipse(int(handle_x) - self.HANDLE_R, int(handle_y) - self.HANDLE_R,
+                            self.HANDLE_R * 2, self.HANDLE_R * 2)
+        painter.setPen(QPen(QColor(255, 255, 255), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawEllipse(int(handle_x) - self.HANDLE_R + 1, int(handle_y) - self.HANDLE_R + 1,
+                            (self.HANDLE_R - 1) * 2, (self.HANDLE_R - 1) * 2)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        try:
+            left = event.button() == Qt.MouseButton.LeftButton
+        except AttributeError:
+            left = event.button() == Qt.LeftButton
+        if left:
+            self._dragging = True
+            self._pick_from_y(event.pos().y())
+
+    def mouseMoveEvent(self, event):
+        if self._dragging:
+            self._pick_from_y(event.pos().y())
+
+    def mouseReleaseEvent(self, event):
+        self._dragging = False
+        self.update()
+
+    def _pick_from_y(self, y):
+        pad = 4
+        gh = self.height() - pad * 2
+        t = max(0.0, min(1.0, (y - pad) / max(gh, 1)))
+        self._L = 1.0 - t
+        self.valueChanged.emit(self._L)
+        self.update()
+
+
+class OKLCHWheelContainer(QWidget):
+    """Container wrapping OKLCHWheel + vertical L slider.
+
+    Layout: [ OKLCHWheel | OKLCHSlider ]
+    Emits ``clicked(L, C)`` combining wheel's H/C with slider's L.
+    """
+    clicked = pyqtSignal(float, float)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from .ui.components.oklch_wheel import OKLCHWheel
+        self._wheel = OKLCHWheel()
+        self._slider = OKLCHSlider()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        layout.addWidget(self._wheel, 1)
+        layout.addWidget(self._slider, 0)
+        self._wheel.clicked.connect(self._on_wheel_pick)
+        self._slider.valueChanged.connect(self._on_slider_change)
+
+    @property
+    def _hue_rad(self):
+        return self._wheel._hue_rad
+
+    @_hue_rad.setter
+    def _hue_rad(self, v):
+        self._wheel._hue_rad = v
+
+    @property
+    def C_MAX(self):
+        return self._wheel.C_MAX
+
+    @property
+    def _use_p3(self):
+        return self._wheel._use_p3
+
+    @property
+    def _markers(self):
+        return self._wheel._markers
+
+    def _on_wheel_pick(self, L, C):
+        self._slider.set_params(L, self._wheel._hue_rad, C, self._wheel._use_p3)
+        self.clicked.emit(L, C)
+
+    def _on_slider_change(self, L):
+        C = self._wheel._last_C
+        self._wheel._last_L = L
+        self.clicked.emit(L, C)
+
+    def set_gamut(self, use_p3):
+        self._wheel.set_gamut(use_p3)
+        self._slider._use_p3 = use_p3
+        self._slider._rebuild_gradient()
+        self._slider.update()
+
+    def update_hue(self, hue_rad):
+        self._wheel.update_hue(hue_rad)
+        self._slider.set_params(self._slider._L, hue_rad, self._slider._C_norm, self._slider._use_p3)
+
+    def set_markers(self, markers):
+        self._wheel.set_markers(markers)
+
+    def setVisible(self, visible):
+        super().setVisible(visible)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+
 class OKLCHBox(QWidget):
+    """Rectangular OKLCH slice: fixed Hue, vertical = Lightness, horizontal = Chroma.
+
+    CPU-rendered wedge for precise color editing. Out-of-gamut areas are
+    drawn as a neutral dark tone. Markers use a dark+white double-stroke
+    for readability.
+    """
     MARKER_INFO = [
         ("Local", (255, 255, 255)),
         ("Key", (255, 215, 60)),
@@ -813,7 +1016,6 @@ class OKLCHBox(QWidget):
         self.setStyleSheet("QWidget { border: 2px solid #475258; border-radius: 4px; background: #1E2326; }")
 
     def set_gamut(self, use_p3: bool):
-        """Toggle between sRGB and Display P3 gamut."""
         if use_p3 == self._use_p3:
             return
         self._use_p3 = use_p3
@@ -850,18 +1052,16 @@ class OKLCHBox(QWidget):
             H = np.full_like(C, self._hue_rad)
             if self._use_p3:
                 r, g, b = _oklch_to_p3_array(L, C, H)
-                gamut_str = "Display P3"
             else:
                 r, g, b = _oklch_to_srgb_array(L, C, H)
-                gamut_str = "sRGB"
             in_gamut = (r >= -0.001) & (r <= 1.001) & (g >= -0.001) & (g <= 1.001) & (b >= -0.001) & (b <= 1.001)
             r, g, b = np.clip(r, 0, 1), np.clip(g, 0, 1), np.clip(b, 0, 1)
-            img = np.stack([(r*255).astype(np.uint8), (g*255).astype(np.uint8), (b*255).astype(np.uint8)], axis=2)
+            img = np.stack([(r * 255).astype(np.uint8), (g * 255).astype(np.uint8), (b * 255).astype(np.uint8)], axis=2)
             img[~in_gamut] = np.array([30, 35, 38], dtype=np.uint8)
             try:
                 from PyQt6.QtGui import QImage
                 fmt = QImage.Format.Format_RGB888
-            except:
+            except Exception:
                 from PyQt5.QtGui import QImage
                 fmt = QImage.Format_RGB888
             qimg = QImage(img.tobytes(), w, h, w * 3, fmt)
@@ -875,48 +1075,50 @@ class OKLCHBox(QWidget):
         if self._pixmap:
             painter.drawPixmap(2, 2, self._pixmap)
         else:
-            painter.fillRect(2, 2, w-4, h-4, QColor(30, 35, 38))
+            painter.fillRect(2, 2, w - 4, h - 4, QColor(30, 35, 38))
         for label, marker in self._markers.items():
             L_norm, C_norm = marker[0], marker[1]
-            x = int(C_norm * (w-4)) + 2
-            y = int((1.0 - L_norm) * (h-4)) + 2
+            x = int(C_norm * (w - 4)) + 2
+            y = int((1.0 - L_norm) * (h - 4)) + 2
             color = next((c for lbl, c in self.MARKER_INFO if lbl == label), (255, 255, 255))
             r, g, b = color
-            painter.setPen(QColor(0, 0, 0, 200))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawEllipse(x-8, y-8, 16, 16)
-            painter.setPen(QColor(r, g, b))
+            is_active = label == "Local"
+            dot_r = 7 if is_active else 5
+            if is_active:
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(r, g, b, 40))
+                painter.drawEllipse(x - 12, y - 12, 24, 24)
+            painter.setPen(QPen(QColor(0, 0, 0, 200), 2))
             painter.setBrush(QColor(r, g, b, 220))
-            painter.drawEllipse(x-5, y-5, 10, 10)
-            painter.setPen(QColor(r, g, b))
+            painter.drawEllipse(x - dot_r - 1, y - dot_r - 1,
+                                (dot_r + 1) * 2, (dot_r + 1) * 2)
+            painter.setPen(QPen(QColor(255, 255, 255, 180), 1))
+            painter.setBrush(QColor(r, g, b, 220))
+            painter.drawEllipse(x - dot_r, y - dot_r,
+                                dot_r * 2, dot_r * 2)
             font = QFont()
             font.setPixelSize(9)
             font.setBold(True)
             painter.setFont(font)
-            painter.drawText(x+10, y+4, label)
+            painter.setPen(QColor(255, 255, 255))
+            painter.drawText(x + dot_r + 4, y + 4, label)
         painter.end()
 
     def mousePressEvent(self, event):
         try:
-            try:
-                is_left = event.button() == Qt.MouseButton.LeftButton
-            except:
-                is_left = event.button() == Qt.LeftButton
-            if is_left:
-                self._pick_from_pos(event.pos())
-        except Exception:
-            pass
+            is_left = event.button() == Qt.MouseButton.LeftButton
+        except AttributeError:
+            is_left = event.button() == Qt.LeftButton
+        if is_left:
+            self._pick_from_pos(event.pos())
 
     def mouseMoveEvent(self, event):
         try:
-            try:
-                is_dragging = event.buttons() & Qt.MouseButton.LeftButton
-            except:
-                is_dragging = event.buttons() & Qt.LeftButton
-            if is_dragging:
-                self._pick_from_pos(event.pos())
-        except Exception:
-            pass
+            is_dragging = event.buttons() & Qt.MouseButton.LeftButton
+        except AttributeError:
+            is_dragging = event.buttons() & Qt.LeftButton
+        if is_dragging:
+            self._pick_from_pos(event.pos())
 
     def _pick_from_pos(self, pos):
         w = self.width() - 4
@@ -1426,7 +1628,7 @@ class ColorManager(QWidget):
         picker_section.add_layout(oklch_header)
         self.oklch_box.clicked.connect(self.slot_oklch_pick)
         picker_section.add_widget(self.oklch_box)
-        self.oklch_wheel_box = OKLCHWheel()
+        self.oklch_wheel_box = OKLCHWheelContainer()
         self.oklch_wheel_box.setVisible(False)
         self.oklch_wheel_box.clicked.connect(self.slot_oklch_pick)
         # Initialise wheel hue from current foreground. Failures are ignored because the picker will still function

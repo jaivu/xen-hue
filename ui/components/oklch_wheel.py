@@ -1,6 +1,7 @@
 import ctypes
 import ctypes.util
 import math
+import time
 import numpy as np
 
 try:
@@ -155,6 +156,7 @@ class OKLCHWheel(QOpenGLWidget):
         self._last_hue = None
         self._last_L = 0.5
         self._last_C = 0.5
+        self._ring_ts = 0.0
         # point currently under mouse when dragging inside the inner circle
         self._drag_point: QPoint | None = None
         self._bg_color = self.palette().color(QPalette.Window)
@@ -180,9 +182,16 @@ class OKLCHWheel(QOpenGLWidget):
     def update_hue(self, hue_rad):
         """Set wheel hue (in radians) without affecting lightness/chroma.
 
-        Resets the temporary ``_last_hue`` used for angle un‑wrapping so that
-        a new drag starts from a clean state.
+        Skips update if the user recently interacted with the ring (300 ms
+        cooldown) or is currently dragging it, preventing the sync timer
+        from snapping the indicator back to the local color's hue.
         """
+        if self._drag_target == 'ring':
+            return
+        if time.monotonic() - self._ring_ts < 0.3:
+            return
+        if abs(hue_rad - self._hue_rad) < 0.01:
+            return
         self._hue_rad = hue_rad
         self._last_hue = None
         self.update()
@@ -416,11 +425,9 @@ class OKLCHWheel(QOpenGLWidget):
         except AttributeError:
             left = event.button() == Qt.LeftButton
         if left:
-            # When releasing after a ring drag, emit the most recent L/C
-            # values (which may be the defaults if inner never moved).
             if self._drag_target == 'ring':
+                self._ring_ts = time.monotonic()
                 self.clicked.emit(float(self._last_L), float(self._last_C))
-            # Clear visual drag point for inner area
             self._drag_point = None
             self._drag_target = None
             self._last_hue = None
