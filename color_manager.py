@@ -1019,6 +1019,7 @@ class OKLCHBox(QWidget):
         self._use_p3 = False
         self.C_MAX = self.C_MAX_SRGB
         self._dragging_hue = False
+        self._hue_drag_ts = 0.0
         self.setFocusPolicy(Qt.StrongFocus)
         self.setStyleSheet("QWidget { border: 2px solid #475258; border-radius: 4px; background: #1E2326; }")
 
@@ -1031,7 +1032,10 @@ class OKLCHBox(QWidget):
         self.update()
 
     def update_hue(self, hue_rad: float):
+        import time
         if self._dragging_hue:
+            return
+        if time.monotonic() - self._hue_drag_ts < 0.3:
             return
         if self._pixmap is not None and abs(hue_rad - self._hue_rad) < 0.01:
             return
@@ -1199,6 +1203,8 @@ class OKLCHBox(QWidget):
 
     def mouseReleaseEvent(self, event):
         if self._dragging_hue:
+            import time
+            self._hue_drag_ts = time.monotonic()
             self._dragging_hue = False
             self._rebuild()
             self.update()
