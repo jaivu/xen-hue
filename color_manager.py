@@ -22,6 +22,8 @@ from krita import ManagedColor, Krita
 from .app import App
 from .lib_xen import mix_pigment, to_hsluv, value_shift, saturation_shift, hue_shift_uv
 import math
+import time
+import numpy as np
 from .core.utils import (
     q_to_managed_color,
     managed_to_q_color,
