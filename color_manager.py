@@ -71,7 +71,6 @@ def _qcolor_to_hex(qcolor: QColor) -> str:
 
 
 def _oklch_to_srgb_array(L, C, h_rad):
-    import numpy as np
     a = C * np.cos(h_rad)
     b_ = C * np.sin(h_rad)
     l_ = L + 0.3963377774 * a + 0.2158037573 * b_
@@ -96,7 +95,6 @@ def _oklch_to_p3_array(L, C, h_rad):
     Steps: OKLCH → OKLab → linear LMS → linear sRGB → linear P3 → gamma P3
     Note: P3 gamut CONTAINS sRGB, so in-gamut sRGB = in-gamut P3.
     """
-    import numpy as np
     a = C * np.cos(h_rad)
     b_ = C * np.sin(h_rad)
     l_ = L + 0.3963377774 * a + 0.2158037573 * b_
@@ -130,7 +128,9 @@ def _to_lin(c):
 
 def _rgb_to_oklch(r, g, b):
     """Convert sRGB to OKLCH. Returns (L, hue_rad, chroma)."""
-    import math
+import math
+import time
+import numpy as np
     rl, gl, bl = _to_lin(r), _to_lin(g), _to_lin(b)
     l_ = (0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl) ** (1 / 3)
     m_ = (0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl) ** (1 / 3)
@@ -827,7 +827,6 @@ class OKLCHSlider(QWidget):
         h = self.height() - 8
         if h < 4:
             return
-        import numpy as np
         sw = self.SLIDER_W
         C_val = min(self._C_norm, 1.0) * (0.50 if self._use_p3 else 0.37)
         ys = np.arange(h, dtype=np.float64)
@@ -1032,7 +1031,6 @@ class OKLCHBox(QWidget):
         self.update()
 
     def update_hue(self, hue_rad: float):
-        import time
         if self._dragging_hue:
             return
         if time.monotonic() - self._hue_drag_ts < 0.3:
@@ -1067,7 +1065,6 @@ class OKLCHBox(QWidget):
         if w < 10 or h < 10:
             return
         try:
-            import numpy as np
             c_vals = np.linspace(0.0, self.C_MAX, w)
             l_vals = np.linspace(1.0, 0.0, h)
             C, L = np.meshgrid(c_vals, l_vals)
@@ -1094,7 +1091,6 @@ class OKLCHBox(QWidget):
     def _rebuild_hue_strip(self):
         """Render vertical hue strip: top=0, bottom=2π, full saturation at C_MAX.
         Only called on resize/gamut change — NOT on hue change."""
-        import numpy as np
         _, _, hw, hh = self._hue_rect()
         if hw < 1 or hh < 4:
             return
@@ -1203,7 +1199,6 @@ class OKLCHBox(QWidget):
 
     def mouseReleaseEvent(self, event):
         if self._dragging_hue:
-            import time
             self._hue_drag_ts = time.monotonic()
             self._dragging_hue = False
             self._rebuild()
@@ -2490,7 +2485,6 @@ class ColorManager(QWidget):
     @pyqtSlot(float, float)
     def slot_oklch_pick(self, L_norm, C_norm):
         try:
-            import numpy as np
             active = self.oklch_wheel_box if self.oklch_wheel_box.isVisible() else self.oklch_box
             C = C_norm * active.C_MAX
             use_p3 = active._use_p3 if hasattr(active, '_use_p3') else False
@@ -2566,7 +2560,6 @@ class ColorManager(QWidget):
     def _on_box_hue_changed(self, hue_rad):
         """Set foreground after hue strip drag release."""
         try:
-            import numpy as np
             C_norm = 0.0
             L = 0.5
             if "Local" in self.oklch_box._markers:

@@ -27,6 +27,8 @@ for _lib_name in ['libGLESv2.so.2', 'libGLESv2.so', 'libGL.so.1', 'libGL.so']:
     except Exception:
         _GL_LIB = None
 
+_QUAD_VERTS = np.array([[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]], dtype=np.float32)
+
 if _GL_LIB is not None:
     _GL_LIB.glClearColor.argtypes = [ctypes.c_float] * 4
     _GL_LIB.glClear.argtypes = [ctypes.c_uint]
@@ -244,9 +246,8 @@ class OKLCHWheel(QOpenGLWidget):
         p.setUniformValue("u_cmax", float(self.C_MAX))
         p.setUniformValue("u_p3", 1.0 if self._use_p3 else 0.0)
         p.setUniformValue("u_bg", bg.redF(), bg.greenF(), bg.blueF())
-        verts = np.array([[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]], dtype=np.float32)
         p.enableAttributeArray("a_pos")
-        p.setAttributeArray("a_pos", verts)
+        p.setAttributeArray("a_pos", _QUAD_VERTS)
         _GL_LIB.glDrawArrays(_GL_TRIANGLE_STRIP, 0, 4)
         p.disableAttributeArray("a_pos")
         p.release()

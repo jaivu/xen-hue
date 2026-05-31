@@ -3,7 +3,7 @@ Color computation engine Layer.
 Handles the color rendering pipeline and color mix computation.
 """
 
-from ..lib_xen import mix, value_shift, saturation_shift, match_value, mix_pigment, hue_shift_uv
+from ..lib_xen import mix, value_shift, saturation_shift, match_value, mix_pigment, hue_shift_uv, to_hsv
 from ..core.utils import (
     get_managed_color_comps,
     set_managed_color_comps,
@@ -60,7 +60,6 @@ class ColorEngine:
         
         managed_color = self.state.active_local_color
         r, g, b, a = get_managed_color_comps(managed_color)
-        from ..lib_xen import to_hsv
         local_h, local_s, local_v = to_hsv((r, g, b))
 
         key_i = self.state.main_light.intensity
