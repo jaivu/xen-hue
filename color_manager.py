@@ -128,9 +128,6 @@ def _to_lin(c):
 
 def _rgb_to_oklch(r, g, b):
     """Convert sRGB to OKLCH. Returns (L, hue_rad, chroma)."""
-import math
-import time
-import numpy as np
     rl, gl, bl = _to_lin(r), _to_lin(g), _to_lin(b)
     l_ = (0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl) ** (1 / 3)
     m_ = (0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl) ** (1 / 3)
