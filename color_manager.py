@@ -561,14 +561,48 @@ class IconManager:
             <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
         </svg>''',
         "plastic": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7FBBB3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/>
-            <path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/>
-            <path d="m7.5 4.27 9 5.15"/>
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>
         </svg>''',
         "glass": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#83C092" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M8 22h8"/><path d="M7 10h10"/>
             <path d="M12 15v7"/>
             <path d="M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5Z"/>
+        </svg>''',
+        "tree": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#A7C080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 22v-2"/><path d="M9 18h6"/>
+            <path d="M12 18H7a2 2 0 0 1-2-2V7l5-5 5 5v9a2 2 0 0 1-2 2Z"/>
+            <path d="M12 5v-2"/>
+        </svg>''',
+        "mountain": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#9DA9A0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m8 3 4 8 5-5 5 15H2L8 3z"/>
+        </svg>''',
+        "snowflake": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7FBBB3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="2" x2="22" y1="12" y2="12"/>
+            <path d="M12 2v20"/><path d="m20 16-4-4 4-4"/>
+            <path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/>
+            <path d="m8 20 4-4 4 4"/>
+        </svg>''',
+        "droplet": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7FBBB3" stroke-width="1.5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>
+        </svg>''',
+        "waves": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#DBBC7F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>
+            <path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>
+            <path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>
+        </svg>''',
+        "gem": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#DBBC7F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 3h12l4 6-10 13L2 9Z"/>
+            <path d="M11 3 8 9l4 13 4-13-3-6"/>
+            <path d="M2 9h20"/>
+        </svg>''',
+        "sparkles": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#9DA9A0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
+            <path d="M20 3v4"/><path d="M22 5h-4"/>
+        </svg>''',
+        "hard": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#7FBBB3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>
         </svg>''',
         "roughness": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#859289" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <rect width="18" height="18" x="3" y="3" rx="2"/>
@@ -829,17 +863,24 @@ class MaterialCycler(QWidget):
 
         if self._index > 0:
             painter.setPen(QPen(QColor("#859289")))
-            painter.setFont(QFont("Arial", 9))
+            f = QFont("Arial")
+            f.setPixelSize(9)
+            painter.setFont(f)
             painter.drawText(QRect(4, 0, 14, self.height()), align, "\u25c0")
 
         painter.setPen(QPen(QColor("#D0D5D8") if self._hover else QColor("#A0A8B0")))
-        painter.setFont(QFont("Arial", 9, QFont.Weight.DemiBold))
+        f = QFont("Arial")
+        f.setPixelSize(9)
+        f.setBold(True)
+        painter.setFont(f)
         name_rect = QRect(20, 0, self.width() - 40, self.height())
         painter.drawText(name_rect, align, self.current_name())
 
         if self._index < len(self._materials) - 1:
             painter.setPen(QPen(QColor("#859289")))
-            painter.setFont(QFont("Arial", 9))
+            f = QFont("Arial")
+            f.setPixelSize(9)
+            painter.setFont(f)
             painter.drawText(QRect(self.width() - 18, 0, 14, self.height()),
                              align, "\u25b6")
 
@@ -853,7 +894,9 @@ class MaterialCycler(QWidget):
         key = self.current_key()
         if key in self._favorites:
             painter.setPen(QPen(QColor("#D4A843")))
-            painter.setFont(QFont("Arial", 8))
+            f = QFont("Arial")
+            f.setPixelSize(8)
+            painter.setFont(f)
             painter.drawText(QRect(self.width() - 22, 0, 14, self.height()),
                              align, "\u2605")
 
@@ -974,7 +1017,13 @@ class MaterialCycler(QWidget):
         if action:
             data = action.data()
             if data and isinstance(data, tuple) and data[0] == "material":
-                self.material_changed.emit(data[1])
+                selected_key = data[1]
+                for i, (key, name) in enumerate(self._materials):
+                    if key == selected_key:
+                        self._index = i
+                        break
+                self.update()
+                self.material_changed.emit(selected_key)
 
     def _key_to_name(self, key: str) -> str:
         for k, name in self._materials:
@@ -2488,7 +2537,7 @@ class ColorManager(QWidget):
     def _update_material_badge(self):
         icon_map = {
             "metals": "metal", "skin": "skin", "cloth": "cloth",
-            "wood": "cloth", "hard": "plastic", "organic": "leaf", "env": "rock",
+            "wood": "tree", "hard": "hard", "organic": "leaf", "env": "mountain",
         }
         cat = self.app.active_category
         icon_name = icon_map.get(cat, "help")
