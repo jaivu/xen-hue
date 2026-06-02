@@ -948,6 +948,15 @@ class MaterialCycler(QWidget):
         self.update()
         self.material_changed.emit(self.current_key())
 
+    def select_by_key(self, key: str) -> bool:
+        """Select a material by its key. Returns True if found in current materials."""
+        for i, (k, name) in enumerate(self._materials):
+            if k == key:
+                self._index = i
+                self.update()
+                return True
+        return False
+
     def _blend_toward(self, direction: int, amount: float):
         """Blend current material toward adjacent material by `amount` (0..1)."""
         if not self._materials or len(self._materials) < 2:
@@ -1021,7 +1030,9 @@ class MaterialCycler(QWidget):
                 for i, (key, name) in enumerate(self._materials):
                     if key == selected_key:
                         self._index = i
-                        break
+                        self.update()
+                        self.material_changed.emit(selected_key)
+                        return
                 self.update()
                 self.material_changed.emit(selected_key)
 
@@ -2953,7 +2964,22 @@ class ColorManager(QWidget):
         self.app.save_settings()
 
     def _on_material_changed(self, material_key: str):
-        self.app.active_material_index = self.material_cycler._index
+        # Check if the material belongs to the current category
+        if self.material_cycler.select_by_key(material_key):
+            self.app.active_material_index = self.material_cycler._index
+        else:
+            # Material is from a different category — find and switch
+            for cat, mats in MATERIAL_LIBRARY.items():
+                for i, (k, name) in enumerate(mats):
+                    if k == material_key:
+                        self.app.active_category = cat
+                        self.app.active_material_index = i
+                        self.material_cycler.set_category(cat, mats, i)
+                        self.category_btn.set_category(cat)
+                        break
+                else:
+                    continue
+                break
         self._apply_material_preset(material_key)
         self.app.push_recent(material_key)
         self.material_cycler.set_recent_keys(self.app.recent_materials[:10])
