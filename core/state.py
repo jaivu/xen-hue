@@ -38,8 +38,8 @@ class ApplicationState:
     - Session import/export (.zpk files)
     """
     
-    default_light_color   = QColor.fromRgb(230, 205, 167)
-    default_ambient_color = QColor.fromRgb(73,  120, 234)
+    default_light_color   = QColor.fromRgb(255, 243, 225)
+    default_ambient_color = QColor.fromRgb(184, 220, 255)
     
     def __init__(self, dock_widget: DockWidget, current_color: ManagedColor = None, settings=None):
         krita_instance = Krita.instance()

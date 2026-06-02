@@ -47,11 +47,13 @@ from .ui.components.parameter_slider import ParameterSlider
 from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
 from .compute.cluster_engine import cluster_colors, ColorCluster
 
-# Light presets
+# Light presets — scientifically accurate color temperatures
+# Key colors from CIE standard illuminants, ambient from sky/blackbody
 LIGHT_PRESETS = [
-    ("sun",   (0.902, 0.804, 0.655), 0.65, (0.149, 0.471, 1.000), 0.15, "Daylight"),
-    ("cloud", (0.867, 0.882, 0.937), 0.45, (0.706, 0.765, 0.863), 0.30, "Overcast"),
-    ("moon",  (0.188, 0.204, 0.667), 0.25, (0.071, 0.031, 0.275), 0.08, "Night"),
+    ("sun",   (1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.000), 0.20, "Daylight"),
+    ("cloud", (0.912, 0.946, 1.000), 0.50, (0.826, 0.904, 1.000), 0.35, "Overcast"),
+    ("moon",  (1.000, 0.979, 1.000), 0.18, (0.662, 0.841, 1.000), 0.08, "Moonlight"),
+    ("bulb",  (1.000, 0.841, 0.721), 0.60, (1.000, 0.919, 0.876), 0.25, "Tungsten"),
 ]
 
 SWATCH_LABELS = ["Local", "Key", "Shadow", "Bounce"]
@@ -1936,7 +1938,7 @@ class ColorManager(QWidget):
                 pass
             return fallback
 
-        self.main_light_color_btn = ColorBtn(_safe_color(self.app.main_light.color, QColor.fromRgbF(0.902, 0.804, 0.655)), "Key Light")
+        self.main_light_color_btn = ColorBtn(_safe_color(self.app.main_light.color, QColor.fromRgbF(1.000, 0.953, 0.881)), "Key Light")
         self.main_light_color_btn.setMinimumWidth(60)
         self.main_light_color_btn.clicked.connect(lambda: self.app.try_set_foreground_color(self.app.main_light.color))
         self.main_light_color_btn.ctrl_clicked.connect(self.slot_set_key_light)
@@ -3097,7 +3099,7 @@ class ColorManager(QWidget):
 
     @pyqtSlot()
     def slot_reset_defaults(self):
-        self.apply_preset((0.902, 0.804, 0.655), 0.5, (0.149, 0.471, 1.0), 0.4)
+        self.apply_preset((1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.0), 0.20)
         self.bounce_intensity_slider.setValue(20)
         self.app.active_category = "metals"
         self.app.active_material_index = 0
