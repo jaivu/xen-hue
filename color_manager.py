@@ -2970,7 +2970,7 @@ class ColorManager(QWidget):
         else:
             # Material is from a different category — find and switch
             for cat, mats in MATERIAL_LIBRARY.items():
-                for i, (k, name) in enumerate(mats):
+                for i, (k, name, _p) in enumerate(mats):
                     if k == material_key:
                         self.app.active_category = cat
                         self.app.active_material_index = i
