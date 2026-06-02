@@ -113,6 +113,77 @@ class App:
         self._state.ao_factor = value
 
     @property
+    def shadow_chroma_compression(self) -> float:
+        return self._state.shadow_chroma_compression
+
+    @shadow_chroma_compression.setter
+    def shadow_chroma_compression(self, value: float):
+        self._state.shadow_chroma_compression = value
+
+    @property
+    def highlight_expansion(self) -> float:
+        return self._state.highlight_expansion
+
+    @highlight_expansion.setter
+    def highlight_expansion(self, value: float):
+        self._state.highlight_expansion = value
+
+    @property
+    def active_category(self) -> str:
+        return self._state.active_category
+
+    @active_category.setter
+    def active_category(self, value: str):
+        self._state.active_category = value
+
+    @property
+    def active_material_index(self) -> int:
+        return self._state.active_material_index
+
+    @active_material_index.setter
+    def active_material_index(self, value: int):
+        self._state.active_material_index = value
+
+    def apply_material_preset(self, key: str):
+        self._state.apply_material_preset(key)
+
+    # ── Material v2 delegations ───────────────────────────────────────────────
+
+    @property
+    def material_is_dirty(self) -> bool:
+        return self._state.material_is_dirty
+
+    def mark_dirty(self):
+        self._state.mark_dirty()
+
+    def clear_dirty(self):
+        self._state.clear_dirty()
+
+    @property
+    def favorite_materials(self) -> set:
+        return self._state.favorite_materials
+
+    def toggle_favorite(self, key: str):
+        self._state.toggle_favorite(key)
+
+    @property
+    def recent_materials(self) -> list:
+        return self._state.recent_materials
+
+    def push_recent(self, key: str):
+        self._state.push_recent(key)
+
+    @property
+    def last_material_per_category(self) -> dict:
+        return self._state.last_material_per_category
+
+    def set_last_material(self, category: str, key: str):
+        self._state.set_last_material(category, key)
+
+    def get_last_material(self, category: str) -> str:
+        return self._state.get_last_material(category)
+
+    @property
     def value_range_mode(self) -> str:
         return self._state.value_range_mode
 

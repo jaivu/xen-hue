@@ -33,7 +33,10 @@ from .core.utils import (
     get_managed_color_comps,
     set_managed_color_comps
 )
-from .core.models import MaterialProfile
+from .core.models import (
+    MaterialProfile, MATERIAL_LIBRARY, MATERIAL_FLAT,
+    CATEGORY_LABELS, get_material_profile, get_category_materials,
+)
 from .ui.components.palette_observer import PaletteObserver, RippleMixin
 from .ui.components.oklch_wheel import OKLCHWheel
 from .core.models import PaletteDescription
@@ -52,17 +55,6 @@ LIGHT_PRESETS = [
 ]
 
 SWATCH_LABELS = ["Local", "Key", "Shadow", "Bounce"]
-
-# PBR Material presets
-PBR_PRESETS = [
-    ("cloth",   "Cloth",   0,   80,  0),
-    ("skin",    "Skin",    0,   60, 35),
-    ("plastic", "Plastic", 0,   45,  0),
-    ("metal",   "Metal",  100,  35,  0),
-    ("glass",   "Glass",   0,    5,  0),
-    ("wax",     "Wax",     0,   40, 60),
-    ("leaf",    "Leaf",    0,   70, 45),
-]
 
 
 def _qcolor_to_hex(qcolor: QColor) -> str:
@@ -703,6 +695,296 @@ class HoverIconBtn(QPushButton):
             p.drawRect(w - 1 - ins - cl, h - 1 - bw, cl, bw)
             p.drawRect(w - 1 - bw, h - 1 - ins - cl, bw, cl)
             p.end()
+
+
+class CategoryButton(QPushButton):
+    """Small button showing current material category with dropdown menu."""
+
+    category_changed = pyqtSignal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(70)
+        self.setFixedHeight(22)
+        self._category = "metals"
+        self._update_text()
+        self.clicked.connect(self._show_menu)
+        self.setStyleSheet("""
+            QPushButton {
+                background: #2A2F33; border: 1px solid #505860;
+                border-radius: 3px; color: #A0A8B0;
+                font-size: 9px; font-weight: bold;
+                padding: 0 6px;
+            }
+            QPushButton:hover { background: #343A3F; color: #D0D5D8; }
+        """)
+
+    def set_category(self, key: str):
+        self._category = key
+        self._update_text()
+
+    def _update_text(self):
+        label = CATEGORY_LABELS.get(self._category, "?")
+        self.setText(f"{label} \u25be")
+
+    def _show_menu(self):
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu { background: #1E2326; border: 1px solid #505860;
+                   color: #D0D5D8; padding: 4px; }
+            QMenu::item { padding: 4px 12px; border-radius: 3px; }
+            QMenu::item:selected { background: #3D4550; }
+        """)
+        for key in MATERIAL_LIBRARY:
+            label = CATEGORY_LABELS.get(key, key)
+            action = menu.addAction(label)
+            action.setData(key)
+            if key == self._category:
+                action.setCheckable(True)
+                action.setChecked(True)
+        try:
+            from PyQt6.QtCore import QPoint
+        except:
+            from PyQt5.QtCore import QPoint
+        action = menu.exec_(self.mapToGlobal(QPoint(0, self.height())))
+        if action:
+            new_cat = action.data()
+            if new_cat and new_cat != self._category:
+                self._category = new_cat
+                self._update_text()
+                self.category_changed.emit(new_cat)
+
+
+class MaterialCycler(QWidget):
+    """Cycling material selector: click to advance, shift+click to go back,
+    wheel to cycle, ctrl+wheel to blend, right-click for structured menu.
+    Shows dirty dot when sliders have been tweaked away from a preset."""
+
+    material_changed = pyqtSignal(str)
+    material_blended = pyqtSignal(str, float)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        try:
+            from PyQt6.QtCore import Qt
+            from PyQt6.QtWidgets import QSizePolicy
+        except:
+            from PyQt5.QtCore import Qt
+            from PyQt5.QtWidgets import QSizePolicy
+        self.setFixedHeight(22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+        self._category = "metals"
+        self._index = 0
+        self._materials = []
+        self._hover = False
+        self._dirty = False
+        self._favorites = set()
+
+    def set_category(self, category: str, materials: list, index: int = 0):
+        self._category = category
+        self._materials = materials
+        self._index = max(0, min(index, len(materials) - 1)) if materials else 0
+        self.update()
+
+    def set_index(self, index: int):
+        if self._materials:
+            self._index = max(0, min(index, len(self._materials) - 1))
+            self.update()
+
+    def set_dirty(self, dirty: bool):
+        self._dirty = dirty
+        self.update()
+
+    def set_favorites(self, favorites: set):
+        self._favorites = favorites
+        self.update()
+
+    def current_key(self) -> str:
+        if self._materials:
+            return self._materials[self._index][0]
+        return ""
+
+    def current_name(self) -> str:
+        if self._materials:
+            return self._materials[self._index][1]
+        return ""
+
+    def paintEvent(self, event):
+        try:
+            from PyQt6.QtCore import QRect, Qt
+        except:
+            from PyQt5.QtCore import QRect, Qt
+        align = Qt.AlignmentFlag.AlignCenter if hasattr(Qt, 'AlignmentFlag') else Qt.AlignCenter
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        bg = QColor("#2A2F33") if not self._hover else QColor("#343A3F")
+        painter.fillRect(self.rect(), bg)
+
+        painter.setPen(QPen(QColor("#505860"), 1))
+        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 3, 3)
+
+        if self._index > 0:
+            painter.setPen(QPen(QColor("#859289")))
+            painter.setFont(QFont("Arial", 9))
+            painter.drawText(QRect(4, 0, 14, self.height()), align, "\u25c0")
+
+        painter.setPen(QPen(QColor("#D0D5D8") if self._hover else QColor("#A0A8B0")))
+        painter.setFont(QFont("Arial", 9, QFont.Weight.DemiBold))
+        name_rect = QRect(20, 0, self.width() - 40, self.height())
+        painter.drawText(name_rect, align, self.current_name())
+
+        if self._index < len(self._materials) - 1:
+            painter.setPen(QPen(QColor("#859289")))
+            painter.setFont(QFont("Arial", 9))
+            painter.drawText(QRect(self.width() - 18, 0, 14, self.height()),
+                             align, "\u25b6")
+
+        # Dirty indicator: small amber dot top-right
+        if self._dirty:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#E5A54A"))
+            painter.drawEllipse(self.width() - 10, 2, 6, 6)
+
+        # Favorite star: small gold star top-left (overlaps prev arrow area)
+        key = self.current_key()
+        if key in self._favorites:
+            painter.setPen(QPen(QColor("#D4A843")))
+            painter.setFont(QFont("Arial", 8))
+            painter.drawText(QRect(self.width() - 22, 0, 14, self.height()),
+                             align, "\u2605")
+
+        painter.end()
+
+    def enterEvent(self, event):
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, event):
+        try:
+            from PyQt6.QtCore import Qt
+        except:
+            from PyQt5.QtCore import Qt
+        left = Qt.MouseButton.LeftButton if hasattr(Qt.MouseButton, 'LeftButton') else Qt.LeftButton
+        right = Qt.MouseButton.RightButton if hasattr(Qt.MouseButton, 'RightButton') else Qt.RightButton
+        shift = Qt.KeyboardModifier.ShiftModifier if hasattr(Qt.KeyboardModifier, 'ShiftModifier') else Qt.ShiftModifier
+        if event.button() == left:
+            if event.modifiers() & shift:
+                self._cycle(-1)
+            else:
+                self._cycle(1)
+        elif event.button() == right:
+            self._show_menu()
+
+    def wheelEvent(self, event):
+        try:
+            from PyQt6.QtCore import Qt
+        except:
+            from PyQt5.QtCore import Qt
+        ctrl = Qt.KeyboardModifier.ControlModifier if hasattr(Qt.KeyboardModifier, 'ControlModifier') else Qt.ControlModifier
+        if event.modifiers() & ctrl:
+            # Ctrl+wheel: blend 10% toward next/prev material
+            delta = event.angleDelta().y()
+            direction = 1 if delta > 0 else -1
+            self._blend_toward(direction, 0.1)
+        else:
+            delta = event.angleDelta().y()
+            self._cycle(1 if delta > 0 else -1)
+
+    def _cycle(self, direction: int):
+        if not self._materials:
+            return
+        self._index = (self._index + direction) % len(self._materials)
+        self.update()
+        self.material_changed.emit(self.current_key())
+
+    def _blend_toward(self, direction: int, amount: float):
+        """Blend current material toward adjacent material by `amount` (0..1)."""
+        if not self._materials or len(self._materials) < 2:
+            return
+        cur_key = self.current_key()
+        nxt_idx = (self._index + direction) % len(self._materials)
+        nxt_key = self._materials[nxt_idx][0]
+        self.material_blended.emit(cur_key, amount if direction > 0 else -amount)
+
+    def _show_menu(self):
+        """Structured menu: Favorites, Recent, Category submenus."""
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu { background: #1E2326; border: 1px solid #505860;
+                   color: #D0D5D8; padding: 4px; }
+            QMenu::item { padding: 4px 16px; border-radius: 3px; }
+            QMenu::item:selected { background: #3D4550; }
+            QMenu::separator { height: 1px; background: #505860; margin: 2px 6px; }
+        """)
+
+        # ── Favorites section ──────────────────────────────────────────────────
+        if self._favorites:
+            fav_items = []
+            for key, name in self._materials:
+                if key in self._favorites:
+                    fav_items.append((key, name))
+            if fav_items:
+                star_menu = menu.addMenu("\u2605 Favorites")
+                star_menu.setStyleSheet(menu.styleSheet())
+                for key, name in fav_items:
+                    action = star_menu.addAction(name)
+                    action.setData(("material", key))
+                    if key == self.current_key():
+                        action.setCheckable(True)
+                        action.setChecked(True)
+                menu.addSeparator()
+
+        # ── Recent section ─────────────────────────────────────────────────────
+        recent_keys = []
+        if hasattr(self, '_recent_keys'):
+            recent_keys = self._recent_keys
+        if recent_keys:
+            recent_menu = menu.addMenu("\u23F0 Recent")
+            recent_menu.setStyleSheet(menu.styleSheet())
+            for key in recent_keys[:5]:
+                name = self._key_to_name(key)
+                action = recent_menu.addAction(name)
+                action.setData(("material", key))
+                if key == self.current_key():
+                    action.setCheckable(True)
+                    action.setChecked(True)
+            menu.addSeparator()
+
+        # ── Current category materials ─────────────────────────────────────────
+        for i, (key, name) in enumerate(self._materials):
+            action = menu.addAction(name)
+            action.setData(("material", key))
+            if i == self._index:
+                action.setCheckable(True)
+                action.setChecked(True)
+
+        try:
+            from PyQt6.QtCore import QPoint
+        except:
+            from PyQt5.QtCore import QPoint
+        action = menu.exec_(self.mapToGlobal(QPoint(0, self.height())))
+        if action:
+            data = action.data()
+            if data and isinstance(data, tuple) and data[0] == "material":
+                self.material_changed.emit(data[1])
+
+    def _key_to_name(self, key: str) -> str:
+        for k, name in self._materials:
+            if k == key:
+                return name
+        return key
+
+    def set_recent_keys(self, keys: list):
+        """Set the recent material keys for display in the menu."""
+        self._recent_keys = keys
 
 
 class CollapsibleSection(QWidget):
@@ -1641,20 +1923,30 @@ class ColorManager(QWidget):
 
         # ── MATERIAL PROPERTIES ──────────────────────────────────────────────
         material_section = CollapsibleSection("MATERIAL PROPERTIES")
-        pbr_row = QHBoxLayout()
-        pbr_row.setSpacing(2)
-        self.pbr_buttons = {}
-        for icon_name, name, metallic, roughness, sss in PBR_PRESETS:
-            btn = HoverIconBtn(self.icons, icon_name, 18)
-            btn.setFixedSize(26, 21)
-            btn.setCheckable(True)
-            btn.setToolTip(f"<b>{name}</b><br>Metallic: {metallic}%<br>Roughness: {roughness}%<br>SSS: {sss}%")
-            btn.setStyleSheet("QPushButton { border: none; background: transparent; padding: 2px; } QPushButton:hover { border: none; background: transparent; } QPushButton:checked { border: none; background: transparent; }")
-            btn.clicked.connect(lambda checked, e=icon_name, m=metallic, r=roughness, s=sss: self.slot_pbr_preset(e, m, r, s, checked))
-            pbr_row.addWidget(btn)
-            self.pbr_buttons[icon_name] = btn
-        pbr_row.addStretch()
-        material_section.add_layout(pbr_row)
+
+        material_header_row = QHBoxLayout()
+        material_header_row.setSpacing(4)
+
+        self.category_btn = CategoryButton()
+        self.category_btn.category_changed.connect(self._on_category_changed)
+        material_header_row.addWidget(self.category_btn)
+
+        self.material_cycler = MaterialCycler()
+        self.material_cycler.material_changed.connect(self._on_material_changed)
+        self.material_cycler.material_blended.connect(self._on_material_blended)
+        material_header_row.addWidget(self.material_cycler, 1)
+
+        material_section.add_layout(material_header_row)
+
+        # Initialize from state
+        self.category_btn.set_category(self.app.active_category)
+        cat_materials = get_category_materials(self.app.active_category)
+        self.material_cycler.set_category(
+            self.app.active_category, cat_materials, self.app.active_material_index
+        )
+        self.material_cycler.set_dirty(self.app.material_is_dirty)
+        self.material_cycler.set_favorites(self.app.favorite_materials)
+        self.material_cycler.set_recent_keys(self.app.recent_materials[:10])
 
         material_section.add_layout(self._make_slider_row_with_icon("roughness", "Roughness", int(self.app.surface_roughness * 100), "roughness_slider", "roughness_label", self.slot_roughness_changed))
         material_section.add_layout(self._make_slider_row_with_icon("metal", "Metallic", int(self.app.metallic * 100), "metallic_slider", "metallic_label", self.slot_metallic_changed))
@@ -2194,26 +2486,14 @@ class ColorManager(QWidget):
         self._regenerate_hue_journey()
 
     def _update_material_badge(self):
-        r = self.app.surface_roughness
-        m = self.app.metallic
-        s = self.app.subsurface_scattering
-        label = self._derive_material_label(r, m, s)
-        icon_name = {n: ik for ik, n, *_ in PBR_PRESETS}.get(label, "help")
+        icon_map = {
+            "metals": "metal", "skin": "skin", "cloth": "cloth",
+            "wood": "cloth", "hard": "plastic", "organic": "leaf", "env": "rock",
+        }
+        cat = self.app.active_category
+        icon_name = icon_map.get(cat, "help")
         pm = self.icons.get_icon(icon_name, 16).pixmap(16, 16)
         self.hue_material_badge.setPixmap(pm)
-
-    def _derive_material_label(self, roughness, metallic, subsurface):
-        best = "Custom"
-        best_dist = float("inf")
-        for _, name, pm, pr, ps in PBR_PRESETS:
-            dm = (metallic * 100 - pm) ** 2
-            dr = (roughness * 100 - pr) ** 2
-            ds = (subsurface * 100 - ps) ** 2
-            dist = dm + dr + ds
-            if dist < best_dist:
-                best_dist = dist
-                best = name
-        return best
 
     def _update_cluster_tabs(self):
         for btn in self._cluster_btns:
@@ -2353,6 +2633,9 @@ class ColorManager(QWidget):
                 roughness=self.app.surface_roughness,
                 metallic=self.app.metallic,
                 subsurface=self.app.subsurface_scattering,
+                shadow_chroma_compression=self.app.shadow_chroma_compression,
+                highlight_expansion=self.app.highlight_expansion,
+                hue_shift_amount=self.app.hue_shift_amount,
             )
             journey = generate_hue_journey(self._anchor_oklch, params)
             self._update_hue_preview(journey)
@@ -2603,74 +2886,137 @@ class ColorManager(QWidget):
         self._debounce_update_colors()
         self._debounce_save_settings()
 
-    def slot_pbr_preset(self, icon_name, metallic, roughness, sss, checked):
-        for e, btn in self.pbr_buttons.items():
-            if e != icon_name:
-                btn.setChecked(False)
-        if not checked:
-            return
-        self.app.metallic = metallic / 100.0
-        self.metallic_slider.blockSignals(True)
-        self.metallic_slider.setValue(metallic)
-        self.metallic_slider.blockSignals(False)
-        self.app.surface_roughness = roughness / 100.0
-        self.roughness_slider.blockSignals(True)
-        self.roughness_slider.setValue(roughness)
-        self.roughness_slider.blockSignals(False)
-        self.app.subsurface_scattering = sss / 100.0
-        self.sss_slider.blockSignals(True)
-        self.sss_slider.setValue(sss)
-        self.sss_slider.blockSignals(False)
+    def _on_category_changed(self, category: str):
+        self.app.active_category = category
+        materials = get_category_materials(category)
+        # Restore last-used material for this category if available
+        last_key = self.app.get_last_material(category)
+        target_idx = 0
+        if last_key:
+            for i, (k, n) in enumerate(materials):
+                if k == last_key:
+                    target_idx = i
+                    break
+        self.app.active_material_index = target_idx
+        self.material_cycler.set_category(category, materials, target_idx)
+        if materials:
+            self._apply_material_preset(materials[target_idx][0])
         self.app.save_settings()
+
+    def _on_material_changed(self, material_key: str):
+        self.app.active_material_index = self.material_cycler._index
+        self._apply_material_preset(material_key)
+        self.app.push_recent(material_key)
+        self.material_cycler.set_recent_keys(self.app.recent_materials[:10])
+        self.app.save_settings()
+
+    def _apply_material_preset(self, key: str):
+        self.app.apply_material_preset(key)
+        sliders_vals = [
+            (self.roughness_slider, self.app.surface_roughness),
+            (self.metallic_slider, self.app.metallic),
+            (self.sss_slider, self.app.subsurface_scattering),
+            (self.ao_slider, self.app.ao_factor),
+            (self.hueshift_amt_slider, self.app.hue_shift_amount),
+            (self.hueshift_warm_slider, self.app.hue_shift_warmth),
+        ]
+        for slider, val in sliders_vals:
+            slider.blockSignals(True)
+            slider.setValue(int(val * 100))
+            slider.blockSignals(False)
+        # Sync dirty/favorites state to cycler
+        self.material_cycler.set_dirty(self.app.material_is_dirty)
+        self.material_cycler.set_favorites(self.app.favorite_materials)
         self.update_color_row()
-        self._show_status("✓ Material preset applied")
+        cat = self.app.active_category
+        idx = self.app.active_material_index
+        materials = MATERIAL_LIBRARY.get(cat, [])
+        name = materials[idx][1] if 0 <= idx < len(materials) else key
+        self._show_status(f"✓ {name} applied")
+        self._regenerate_hue_journey()
+
+    def _on_material_blended(self, key: str, blend_amount: float):
+        """Blend current material profile toward adjacent material."""
+        from core.models import get_material_profile, blend_materials
+        cur_profile = get_material_profile(key)
+        # Find adjacent material
+        materials = get_category_materials(self.app.active_category)
+        cur_idx = self.app.active_material_index
+        direction = 1 if blend_amount > 0 else -1
+        nxt_idx = (cur_idx + direction) % len(materials) if materials else 0
+        nxt_key = materials[nxt_idx][0]
+        nxt_profile = get_material_profile(nxt_key)
+        t = abs(blend_amount)
+        blended = blend_materials(cur_profile, nxt_profile, t)
+        # Apply blended values directly to state and sliders
+        self.app.surface_roughness = blended.roughness
+        self.app.metallic = blended.metallic
+        self.app.subsurface_scattering = blended.subsurface_scattering
+        self.app.ao_factor = blended.ao_factor
+        self.app.hue_shift_amount = blended.hue_shift_amount
+        self.app.hue_shift_warmth = blended.hue_shift_warmth
+        self.app.mark_dirty()
+        sliders_vals = [
+            (self.roughness_slider, blended.roughness),
+            (self.metallic_slider, blended.metallic),
+            (self.sss_slider, blended.subsurface_scattering),
+            (self.ao_slider, blended.ao_factor),
+            (self.hueshift_amt_slider, blended.hue_shift_amount),
+            (self.hueshift_warm_slider, blended.hue_shift_warmth),
+        ]
+        for slider, val in sliders_vals:
+            slider.blockSignals(True)
+            slider.setValue(int(val * 100))
+            slider.blockSignals(False)
+        self.material_cycler.set_dirty(True)
+        self.update_color_row()
         self._regenerate_hue_journey()
 
     @pyqtSlot(float)
     def slot_roughness_changed(self, value):
         self.app.surface_roughness = value / 100.0
-        for btn in self.pbr_buttons.values():
-            btn.setChecked(False)
-        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self.app.mark_dirty()
+        self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
 
     @pyqtSlot(float)
     def slot_metallic_changed(self, value):
         self.app.metallic = value / 100.0
-        for btn in self.pbr_buttons.values():
-            btn.setChecked(False)
-        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self.app.mark_dirty()
+        self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
 
     @pyqtSlot(float)
     def slot_sss_changed(self, value):
         self.app.subsurface_scattering = value / 100.0
-        for btn in self.pbr_buttons.values():
-            btn.setChecked(False)
-        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self.app.mark_dirty()
+        self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
 
     @pyqtSlot(float)
     def slot_ao_changed(self, value):
         self.app.ao_factor = value / 100.0
-        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self.app.mark_dirty()
+        self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
 
     @pyqtSlot(float)
     def slot_hueshift_amt_changed(self, value):
         self.app.hue_shift_amount = value / 100.0
-        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self.app.mark_dirty()
+        self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
 
     @pyqtSlot(float)
     def slot_hueshift_warm_changed(self, value):
         self.app.hue_shift_warmth = value / 100.0
-        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self.app.mark_dirty()
+        self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
 
@@ -2678,12 +3024,13 @@ class ColorManager(QWidget):
     def slot_reset_defaults(self):
         self.apply_preset((0.902, 0.804, 0.655), 0.5, (0.149, 0.471, 1.0), 0.4)
         self.bounce_intensity_slider.setValue(20)
-        self.roughness_slider.setValue(50)
-        self.metallic_slider.setValue(0)
-        self.sss_slider.setValue(0)
-        self.ao_slider.setValue(100)
-        self.hueshift_amt_slider.setValue(35)
-        self.hueshift_warm_slider.setValue(-20)
+        self.app.active_category = "metals"
+        self.app.active_material_index = 0
+        self.category_btn.set_category("metals")
+        cat_materials = get_category_materials("metals")
+        self.material_cycler.set_category("metals", cat_materials, 0)
+        self._apply_material_preset("gold")
+        self.material_cycler.set_dirty(False)
         self._show_status("✓ Reset to defaults")
         self._regenerate_hue_journey()
 
@@ -2983,32 +3330,37 @@ class ColorManager(QWidget):
         self._refresh_pbr_preset_indicators()
 
     def _refresh_pbr_preset_indicators(self):
-        """Highlight PBR preset that matches active binding using weighted distance."""
+        """Sync material cycler with active binding state."""
         binding = self.app.get_active_local_binding()
-
         if binding is None:
-            for btn in self.pbr_buttons.values():
-                btn.setChecked(False)
             return
-
-        best_match = None
-        best_distance = float('inf')
-
-        for icon_name, name, metallic, roughness, sss in PBR_PRESETS:
-            m_dist = abs(metallic - binding.metallic * 100) / 100.0
-            r_dist = abs(roughness - binding.roughness * 100) / 100.0
-            s_dist = abs(sss - binding.subsurface_scattering * 100) / 100.0
-            distance = (m_dist * 3.0) + (r_dist * 1.5) + (s_dist * 1.0)
-
-            if distance < best_distance:
-                best_distance = distance
-                best_match = icon_name
-
-        if best_distance > 1.5:
-            best_match = None
-
-        for icon_name, btn in self.pbr_buttons.items():
-            btn.setChecked(icon_name == best_match)
+        best_cat = self.app.active_category
+        best_idx = self.app.active_material_index
+        best_dist = float("inf")
+        for cat, materials in MATERIAL_LIBRARY.items():
+            for i, (key, name, profile) in enumerate(materials):
+                dist = (
+                    (binding.roughness - profile.roughness) ** 2 +
+                    (binding.metallic - profile.metallic) ** 2 +
+                    (binding.subsurface_scattering - profile.subsurface_scattering) ** 2 +
+                    (binding.ao_factor - profile.ao_factor) ** 2 +
+                    (binding.hue_shift_amount - profile.hue_shift_amount) ** 2 +
+                    (binding.hue_shift_warmth - profile.hue_shift_warmth) ** 2
+                )
+                if dist < best_dist:
+                    best_dist = dist
+                    best_cat = cat
+                    best_idx = i
+        if best_dist < 0.5:
+            self.app.active_category = best_cat
+            self.app.active_material_index = best_idx
+            self.category_btn.set_category(best_cat)
+            materials = get_category_materials(best_cat)
+            self.material_cycler.set_category(best_cat, materials, best_idx)
+        # Always sync v2 state
+        self.material_cycler.set_dirty(self.app.material_is_dirty)
+        self.material_cycler.set_favorites(self.app.favorite_materials)
+        self.material_cycler.set_recent_keys(self.app.recent_materials[:10])
 
     def _refresh_chip_borders(self):
         active_idx = self.app.active_local_idx
@@ -3307,6 +3659,8 @@ class ColorManager(QWidget):
             roughness = self.app.surface_roughness
             metallic = self.app.metallic
             sss = self.app.subsurface_scattering
+            shadow_chroma_comp = self.app.shadow_chroma_compression
+            highlight_exp = self.app.highlight_expansion
 
             steps = []
             for i in range(7):
@@ -3321,8 +3675,8 @@ class ColorManager(QWidget):
                     hue_deg += sss * 3.0 * (1.0 - t)
                     r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), hue_deg)
                     r, g, b = value_shift((r, g, b), v)
-                    chroma_mod = 1.0 + 0.08 * (1.0 - (2.0 * t - 1.0) ** 2)
-                    shadow_compress = 1.0 - 0.05 * (1.0 - t) * (1.0 - roughness * 0.3)
+                    chroma_mod = 1.0 + 0.08 * (1.0 - (2.0 * t - 1.0) ** 2) * highlight_exp
+                    shadow_compress = 1.0 - 0.05 * (1.0 - t) * (1.0 - roughness * 0.3) * shadow_chroma_comp
                     s_scale = lo_s * chroma_mod * shadow_compress
                     s_scale = max(0.0, min(1.0, s_scale))
                     if 0.3 < v < 0.7:

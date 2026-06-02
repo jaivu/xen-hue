@@ -41,6 +41,8 @@ class MaterialProfile:
     ao_factor: float = 1.0
     hue_shift_amount: float = 0.35
     hue_shift_warmth: float = -0.2
+    shadow_chroma_compression: float = 1.0
+    highlight_expansion: float = 1.0
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dict for JSON serialization."""
@@ -63,6 +65,8 @@ class MaterialProfile:
             'ao_factor': 1.0,
             'hue_shift_amount': 0.35,
             'hue_shift_warmth': -0.2,
+            'shadow_chroma_compression': 1.0,
+            'highlight_expansion': 1.0,
         }
 
         for key in defaults:
@@ -149,3 +153,91 @@ class PaletteDescription:
     value_structure: str = ""
     focal_note: str = ""
     observations: List[str] = field(default_factory=list)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# MATERIAL LIBRARY
+# ═════════════════════════════════════════════════════════════════════════════
+
+MATERIAL_LIBRARY = {
+    "metals": [
+        ("gold",   "Gold",   MaterialProfile(roughness=0.15, metallic=1.0, subsurface_scattering=0.0, ao_factor=1.0, hue_shift_amount=0.20, hue_shift_warmth=0.40)),
+        ("silver", "Silver", MaterialProfile(roughness=0.10, metallic=1.0, subsurface_scattering=0.0, ao_factor=1.0, hue_shift_amount=0.50, hue_shift_warmth=-0.40, shadow_chroma_compression=0.6, highlight_expansion=1.4)),
+    ],
+    "skin": [
+        ("skin_light",  "Light",  MaterialProfile(roughness=0.45, metallic=0.0, subsurface_scattering=0.55, ao_factor=1.0, hue_shift_amount=0.45, hue_shift_warmth=-0.30, shadow_chroma_compression=0.4, highlight_expansion=1.3)),
+        ("skin_medium", "Medium", MaterialProfile(roughness=0.58, metallic=0.0, subsurface_scattering=0.30, ao_factor=1.0, hue_shift_amount=0.33, hue_shift_warmth=-0.20, shadow_chroma_compression=1.0, highlight_expansion=1.0)),
+        ("skin_dark",   "Dark",   MaterialProfile(roughness=0.70, metallic=0.0, subsurface_scattering=0.10, ao_factor=0.85, hue_shift_amount=0.25, hue_shift_warmth=-0.35, shadow_chroma_compression=0.3, highlight_expansion=0.6)),
+    ],
+    "cloth": [
+        ("silk",   "Silk",   MaterialProfile(roughness=0.20, metallic=0.0, subsurface_scattering=0.0, ao_factor=1.0, hue_shift_amount=0.25, hue_shift_warmth=-0.15, highlight_expansion=1.5)),
+        ("velvet", "Velvet", MaterialProfile(roughness=0.75, metallic=0.0, subsurface_scattering=0.20, ao_factor=0.95, hue_shift_amount=0.50, hue_shift_warmth=-0.45, shadow_chroma_compression=0.5)),
+    ],
+    "wood": [
+        ("oak",      "Oak",      MaterialProfile(roughness=0.65, metallic=0.0, subsurface_scattering=0.05, ao_factor=1.0, hue_shift_amount=0.30, hue_shift_warmth=-0.20)),
+        ("mahogany", "Mahogany", MaterialProfile(roughness=0.30, metallic=0.0, subsurface_scattering=0.10, ao_factor=1.0, hue_shift_amount=0.55, hue_shift_warmth=-0.50, shadow_chroma_compression=0.5, highlight_expansion=1.3)),
+    ],
+    "hard": [
+        ("concrete", "Concrete", MaterialProfile(roughness=0.90, metallic=0.0, subsurface_scattering=0.0, ao_factor=0.90, hue_shift_amount=0.10, hue_shift_warmth=0.00)),
+        ("marble",   "Marble",   MaterialProfile(roughness=0.15, metallic=0.0, subsurface_scattering=0.30, ao_factor=1.0, hue_shift_amount=0.40, hue_shift_warmth=-0.30, highlight_expansion=1.6)),
+    ],
+    "organic": [
+        ("leaf", "Leaf", MaterialProfile(roughness=0.70, metallic=0.0, subsurface_scattering=0.55, ao_factor=1.0, hue_shift_amount=0.50, hue_shift_warmth=-0.50, shadow_chroma_compression=0.6)),
+        ("wax",  "Wax",  MaterialProfile(roughness=0.35, metallic=0.0, subsurface_scattering=0.75, ao_factor=1.0, hue_shift_amount=0.20, hue_shift_warmth=0.30, highlight_expansion=1.4)),
+    ],
+    "env": [
+        ("snow", "Snow", MaterialProfile(roughness=0.50, metallic=0.0, subsurface_scattering=0.50, ao_factor=1.0, hue_shift_amount=0.15, hue_shift_warmth=0.30)),
+        ("sand", "Sand", MaterialProfile(roughness=0.90, metallic=0.0, subsurface_scattering=0.0, ao_factor=1.0, hue_shift_amount=0.40, hue_shift_warmth=-0.30, shadow_chroma_compression=0.7)),
+    ],
+}
+
+MATERIAL_FLAT = {}
+for _cat, _materials in MATERIAL_LIBRARY.items():
+    for _key, _name, _profile in _materials:
+        MATERIAL_FLAT[_key] = _profile
+
+CATEGORY_LABELS = {
+    "metals": "Metal",
+    "skin": "Skin",
+    "cloth": "Cloth",
+    "wood": "Wood",
+    "hard": "Hard",
+    "organic": "Leaf",
+    "env": "Env",
+}
+
+
+def get_material_profile(key: str) -> MaterialProfile:
+    return MATERIAL_FLAT.get(key, MaterialProfile.default())
+
+
+def get_category_materials(category: str) -> list:
+    return [(k, n) for k, n, _ in MATERIAL_LIBRARY.get(category, [])]
+
+
+def blend_materials(a: MaterialProfile, b: MaterialProfile, t: float) -> MaterialProfile:
+    """Linearly interpolate two material profiles (t in 0..1)."""
+    t = max(0.0, min(1.0, t))
+    u = 1.0 - t
+    return MaterialProfile(
+        roughness=u * a.roughness + t * b.roughness,
+        metallic=u * a.metallic + t * b.metallic,
+        subsurface_scattering=u * a.subsurface_scattering + t * b.subsurface_scattering,
+        ao_factor=u * a.ao_factor + t * b.ao_factor,
+        hue_shift_amount=u * a.hue_shift_amount + t * b.hue_shift_amount,
+        hue_shift_warmth=u * a.hue_shift_warmth + t * b.hue_shift_warmth,
+        shadow_chroma_compression=u * a.shadow_chroma_compression + t * b.shadow_chroma_compression,
+        highlight_expansion=u * a.highlight_expansion + t * b.highlight_expansion,
+    )
+
+
+def get_material_name(key: str) -> str:
+    """Look up display name for a material key."""
+    profile = MATERIAL_FLAT.get(key)
+    if profile is None:
+        return key
+    for cat_materials in MATERIAL_LIBRARY.values():
+        for k, name, _ in cat_materials:
+            if k == key:
+                return name
+    return key

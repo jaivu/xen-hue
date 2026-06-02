@@ -22,6 +22,9 @@ class HueJourneyParams:
     roughness: float = 0.5
     metallic: float = 0.0
     subsurface: float = 0.0
+    shadow_chroma_compression: float = 1.0
+    highlight_expansion: float = 1.0
+    hue_shift_amount: float = 0.35
     steps: int = 16
 
 
@@ -114,46 +117,113 @@ def _interpolate_curve(keyframes: List[Tuple[float, float]], steps: int) -> List
 
 def _material_hue_shift(metallic: float, subsurface: float,
                         warm_cool_bias: float, light_intensity: float,
-                        shadow_strength: float, bounce_strength: float
+                        shadow_strength: float, bounce_strength: float,
+                        hue_shift_amount: float = 0.35,
                         ) -> Tuple[float, float, float, float]:
-    """Compute per‑zone hue shifts (in degrees) from material properties."""
+    """Compute per‑zone hue shifts (in degrees) from material properties.
+    
+    v4: hue_shift_amount amplifies all zone shifts by 50–75%.
+    """
+    # Base shifts — the raw colour-travel degrees per zone
     light_h = 5.0
     shadow_h = -8.0
     bounce_h = 15.0
     deep_h = 20.0
 
+    # Warm/cool bias — artist's temperature preference
     light_h += warm_cool_bias * 10.0
     shadow_h += warm_cool_bias * 5.0
     bounce_h += warm_cool_bias * 8.0
     deep_h += warm_cool_bias * 6.0
 
+    # Metallic attenuation — metals have less hue travel
     light_h *= (1.0 - metallic * 0.5)
     shadow_h *= (1.0 - metallic * 0.3)
     bounce_h *= (1.0 + metallic * 0.2)
     deep_h *= (1.0 + metallic * 0.15)
 
+    # Subsurface additive — SSS adds warm hue shift in light and bounce
     light_h += subsurface * 8.0
     bounce_h += subsurface * 5.0
+
+    # v4: Hue travel amplification — use hue_shift_amount as a multiplier
+    # This allows presets with high hue_shift_amount to produce more
+    # dramatic colour travel through light/shadow zones.
+    hue_mult = 1.0 + hue_shift_amount * 0.5
+    light_h *= hue_mult
+    shadow_h *= hue_mult
+    bounce_h *= hue_mult
+    deep_h *= hue_mult
 
     return light_h, shadow_h, bounce_h, deep_h
 
 
 def _material_chroma(metallic: float, roughness: float, subsurface: float,
-                     C0: float) -> Tuple[float, float, float, float]:
-    """Compute per‑zone chroma offsets from material properties."""
-    light_C_boost = 0.15 - metallic * 0.10
-    shadow_chroma_drop = -(0.04 + 0.08 * roughness)
-    bounce_C_boost = metallic * 0.08
+                     C0: float, shadow_chroma_compression: float = 1.0,
+                     highlight_expansion: float = 1.0,
+                     ) -> Tuple[float, float, float, float]:
+    """Compute per‑zone chroma offsets from material properties.
+    
+    v4 changes:
+    1. Shadow chroma: subsurface materials can retain or gain chroma
+    2. Roughness controls curve shape (exponent), not just magnitude
+    3. highlight_expansion split between highlight and bounce chroma
+    """
+    # Highlight chroma boost — driven by highlight_expansion
+    # v4: reduced base (0.15 -> 0.12) to avoid over-saturation
+    light_C_boost = (0.12 - metallic * 0.08) * highlight_expansion
+
+    # Shadow chroma drop — the most impactful equation
+    # v4: roughness controls exponent (curve shape), scc controls magnitude
+    # At roughness=0: exponent=1.0 (linear drop)
+    # At roughness=1: exponent=0.6 (sharper drop near anchor, flatter at depth)
+    roughness_exponent = 1.0 - roughness * 0.4
+    base_drop = -(0.04 + 0.08 * (roughness ** roughness_exponent))
+    shadow_chroma_drop = base_drop * shadow_chroma_compression
+
+    # v4: Chroma-rich shadow support — SSS materials retain or gain chroma
+    # subsurface * 0.08 counteracts the base_drop for translucent materials
+    # At subsurface=0: no effect (opaque materials behave as before)
+    # At subsurface=0.6: +0.048 chroma boost in shadow
+    shadow_chroma_drop += subsurface * 0.08
+
+    # Bounce chroma — v4: highlight_expansion also lifts bounce chroma
+    # for smooth materials, creating a richer bounce response
+    bounce_C_boost = metallic * 0.08 + (1.0 - roughness) * 0.04 * highlight_expansion
+
+    # Deep chroma — always reduced, driven by roughness and subsurface
     deep_C_boost = -0.05 - roughness * 0.05 - subsurface * 0.05
+
     return light_C_boost, shadow_chroma_drop, bounce_C_boost, deep_C_boost
 
 
 def _material_lightness(metallic: float, subsurface: float,
+                        highlight_expansion: float = 1.0,
+                        roughness: float = 0.5,
                         ) -> Tuple[float, float, float]:
-    """Compute per‑zone lightness parameters from material properties."""
-    lightness_peak = 0.85 + metallic * 0.05
+    """Compute per‑zone lightness parameters from material properties.
+    
+    v4: roughness drives highlight shape — smooth materials get strong
+    highlight lift, rough materials flatten toward anchor lightness.
+    """
+    # v4: roughness-driven highlight shape
+    # At roughness=0 (smooth): peak = 0.95 (strong highlight lift)
+    # At roughness=0.5 (medium): peak = 0.90 (moderate lift)
+    # At roughness=1.0 (rough): peak = 0.85 (flat, no lift)
+    lightness_peak = 0.85 + (1.0 - roughness) * 0.10
+
+    # Metallic adds a small additional lift on top
+    lightness_peak += metallic * 0.05
+
+    # Apply highlight expansion: scale the gap between L0 and peak
+    lightness_peak = 0.85 + (lightness_peak - 0.85) * highlight_expansion
+
+    # Shadow scale — SSS brightens shadows (light bleeds through)
     shadow_scale = 0.30 + subsurface * 0.10
+
+    # Deep scale — metals and SSS make deep terminator darker
     deep_scale = 0.50 - metallic * 0.10 - subsurface * 0.05
+
     return lightness_peak, shadow_scale, deep_scale
 
 
@@ -183,12 +253,15 @@ def generate_hue_journey(
     light_h_deg, shadow_h_deg, bounce_h_deg, deep_h_deg = _material_hue_shift(
         params.metallic, params.subsurface, params.warm_cool_bias,
         light_intensity, shadow_strength, bounce_strength,
+        params.hue_shift_amount,
     )
     light_C_boost, shadow_C_drop, bounce_C_boost, deep_C_boost = _material_chroma(
         params.metallic, params.roughness, params.subsurface, C0,
+        params.shadow_chroma_compression, params.highlight_expansion,
     )
     lightness_peak, shadow_scale, deep_scale = _material_lightness(
-        params.metallic, params.subsurface,
+        params.metallic, params.subsurface, params.highlight_expansion,
+        params.roughness,
     )
 
     # ── L curve ──

@@ -4,7 +4,14 @@ from .models import (
     ColorRole,
     MaterialProfile,
     LocalColorSlot,
-    PaletteDescription
+    PaletteDescription,
+    MATERIAL_LIBRARY,
+    MATERIAL_FLAT,
+    CATEGORY_LABELS,
+    get_material_profile,
+    get_category_materials,
+    blend_materials,
+    get_material_name,
 )
 
 # Import utilities - many modules depend on these
@@ -31,6 +38,13 @@ __all__ = [
     'MaterialProfile',
     'LocalColorSlot',
     'PaletteDescription',
+    'MATERIAL_LIBRARY',
+    'MATERIAL_FLAT',
+    'CATEGORY_LABELS',
+    'get_material_profile',
+    'get_category_materials',
+    'blend_materials',
+    'get_material_name',
     'UnimplementedError',
     'Light',
     'debounce',

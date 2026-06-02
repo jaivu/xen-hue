@@ -19,8 +19,9 @@ from .utils import (
     get_mixed_colors,
     get_color_idx
 )
-from .models import MaterialProfile, LocalColorSlot
+from .models import MaterialProfile, LocalColorSlot, MATERIAL_LIBRARY, get_material_profile
 import json
+from collections import deque
 
 SETTINGS_KEY = "xen_hue_pro"
 VERSION = "2.0.0"
@@ -79,6 +80,20 @@ class ApplicationState:
         # Advanced material properties
         self.__subsurface_scattering = 0.0
         self.__ao_factor = 1.0
+
+        # Material v3: behavioral multipliers
+        self.__shadow_chroma_compression = 1.0
+        self.__highlight_expansion = 1.0
+
+        # Material library state
+        self.__active_category = "metals"
+        self.__active_material_index = 0
+
+        # Material v2: dirty / favorites / recent / category memory
+        self.__material_is_dirty = False
+        self.__favorite_materials: set = set()
+        self.__recent_materials: deque = deque(maxlen=10)
+        self.__last_material_per_category: dict = {}
 
         # Value range mode: "off" or "auto"
         self.__value_range_mode = "off"
@@ -167,6 +182,124 @@ class ApplicationState:
     @ao_factor.setter
     def ao_factor(self, value: float):
         self.__ao_factor = max(0.0, min(1.0, value))
+
+    @property
+    def shadow_chroma_compression(self) -> float:
+        return self.__shadow_chroma_compression
+
+    @shadow_chroma_compression.setter
+    def shadow_chroma_compression(self, value: float):
+        self.__shadow_chroma_compression = max(0.0, min(2.0, value))
+
+    @property
+    def highlight_expansion(self) -> float:
+        return self.__highlight_expansion
+
+    @highlight_expansion.setter
+    def highlight_expansion(self, value: float):
+        self.__highlight_expansion = max(0.0, min(2.0, value))
+
+    @property
+    def active_category(self) -> str:
+        return self.__active_category
+
+    @active_category.setter
+    def active_category(self, value: str):
+        if value in MATERIAL_LIBRARY:
+            self.__active_category = value
+
+    @property
+    def active_material_index(self) -> int:
+        return self.__active_material_index
+
+    @active_material_index.setter
+    def active_material_index(self, value: int):
+        cat = MATERIAL_LIBRARY.get(self.__active_category, [])
+        max_idx = max(0, len(cat) - 1)
+        self.__active_material_index = max(0, min(value, max_idx))
+
+    # ── Material v2: dirty / favorites / recent / category memory ─────────────
+
+    @property
+    def material_is_dirty(self) -> bool:
+        return self.__material_is_dirty
+
+    @property
+    def favorite_materials(self) -> set:
+        return self.__favorite_materials
+
+    @property
+    def recent_materials(self) -> list:
+        return list(self.__recent_materials)
+
+    @property
+    def last_material_per_category(self) -> dict:
+        return self.__last_material_per_category
+
+    def mark_dirty(self):
+        """Mark that sliders have been tweaked away from a preset."""
+        self.__material_is_dirty = True
+
+    def clear_dirty(self):
+        """Reset dirty flag (called when a preset is freshly applied)."""
+        self.__material_is_dirty = False
+
+    def toggle_favorite(self, key: str):
+        """Add or remove a material from favorites."""
+        if key in self.__favorite_materials:
+            self.__favorite_materials.discard(key)
+        else:
+            self.__favorite_materials.add(key)
+
+    def push_recent(self, key: str):
+        """Record a material as recently used (most-recent-first, max 10)."""
+        try:
+            self.__recent_materials.remove(key)
+        except KeyError:
+            pass
+        self.__recent_materials.appendleft(key)
+
+    def set_last_material(self, category: str, key: str):
+        """Remember last-used material per category."""
+        self.__last_material_per_category[category] = key
+
+    def get_last_material(self, category: str) -> str:
+        """Get last-used material key for a category, or '' if none."""
+        return self.__last_material_per_category.get(category, "")
+
+    def apply_material_preset(self, key: str):
+        """Apply a material preset by key. Sets all 8 material properties,
+        pushes to recent list, clears dirty, records category memory."""
+        profile = get_material_profile(key)
+        self.__surface_roughness = profile.roughness
+        self.__metallic = profile.metallic
+        self.__subsurface_scattering = profile.subsurface_scattering
+        self.__ao_factor = profile.ao_factor
+        self.__hue_shift_amount = profile.hue_shift_amount
+        self.__hue_shift_warmth = profile.hue_shift_warmth
+        self.__shadow_chroma_compression = profile.shadow_chroma_compression
+        self.__highlight_expansion = profile.highlight_expansion
+        self.__material_is_dirty = False
+        self.__recent_materials.remove(key) if key in self.__recent_materials else None
+        self.__recent_materials.appendleft(key)
+        self.__last_material_per_category[self.__active_category] = key
+
+    @staticmethod
+    def blend_materials(profile_a: MaterialProfile, profile_b: MaterialProfile,
+                        t: float) -> MaterialProfile:
+        """Linearly interpolate two material profiles (t in 0..1)."""
+        t = max(0.0, min(1.0, t))
+        u = 1.0 - t
+        return MaterialProfile(
+            roughness=u * profile_a.roughness + t * profile_b.roughness,
+            metallic=u * profile_a.metallic + t * profile_b.metallic,
+            subsurface_scattering=u * profile_a.subsurface_scattering + t * profile_b.subsurface_scattering,
+            ao_factor=u * profile_a.ao_factor + t * profile_b.ao_factor,
+            hue_shift_amount=u * profile_a.hue_shift_amount + t * profile_b.hue_shift_amount,
+            hue_shift_warmth=u * profile_a.hue_shift_warmth + t * profile_b.hue_shift_warmth,
+            shadow_chroma_compression=u * profile_a.shadow_chroma_compression + t * profile_b.shadow_chroma_compression,
+            highlight_expansion=u * profile_a.highlight_expansion + t * profile_b.highlight_expansion,
+        )
 
     @property
     def value_range_mode(self) -> str:
@@ -329,6 +462,8 @@ class ApplicationState:
         self.__ao_factor = binding.ao_factor
         self.__hue_shift_amount = binding.hue_shift_amount
         self.__hue_shift_warmth = binding.hue_shift_warmth
+        self.__shadow_chroma_compression = binding.shadow_chroma_compression
+        self.__highlight_expansion = binding.highlight_expansion
 
     def bind_active_local(self, binding: MaterialProfile = None):
         if self.__active_local_idx < 0:
@@ -351,6 +486,8 @@ class ApplicationState:
                 ao_factor=self.__ao_factor,
                 hue_shift_amount=self.__hue_shift_amount,
                 hue_shift_warmth=self.__hue_shift_warmth,
+                shadow_chroma_compression=self.__shadow_chroma_compression,
+                highlight_expansion=self.__highlight_expansion,
             )
         slot = self.__local_colors[self.__active_local_idx]
         slot.material = binding
@@ -369,6 +506,40 @@ class ApplicationState:
         return self.__local_colors[self.__active_local_idx].material
 
     # ── Settings ────────────────────────────────────────────────────────────────
+
+    def _migrate_legacy_preset(self):
+        """Map old 7-button state to new category + material index."""
+        OLD_TO_NEW = {
+            "cloth": ("cloth", 0),
+            "skin":  ("skin", 1),
+            "plastic": ("hard", 0),
+            "metal": ("metals", 0),
+            "glass": ("hard", 1),
+            "wax":   ("organic", 1),
+            "leaf":  ("organic", 0),
+        }
+        r = self.__surface_roughness
+        m = self.__metallic
+        s = self.__subsurface_scattering
+        OLD_PRESETS = {
+            "cloth": (0.0, 0.80, 0.0),
+            "skin": (0.0, 0.60, 0.35),
+            "plastic": (0.0, 0.45, 0.0),
+            "metal": (1.0, 0.35, 0.0),
+            "glass": (0.0, 0.05, 0.0),
+            "wax": (0.0, 0.40, 0.60),
+            "leaf": (0.0, 0.70, 0.45),
+        }
+        best_key = "cloth"
+        best_dist = float("inf")
+        for key, (pm, pr, ps) in OLD_PRESETS.items():
+            dist = (m - pm) ** 2 + (r - pr) ** 2 + (s - ps) ** 2
+            if dist < best_dist:
+                best_dist = dist
+                best_key = key
+        cat, idx = OLD_TO_NEW.get(best_key, ("metals", 0))
+        self.__active_category = cat
+        self.__active_material_index = idx
 
     def _get_local_colors_path(self) -> str:
         """Get path to local colors save file in Krita's config directory."""
@@ -397,7 +568,16 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "hue_shift_warm", str(self.__hue_shift_warmth))
             k.writeSetting(SETTINGS_KEY, "sss", str(self.__subsurface_scattering))
             k.writeSetting(SETTINGS_KEY, "ao", str(self.__ao_factor))
+            k.writeSetting(SETTINGS_KEY, "shadow_chroma_comp", str(self.__shadow_chroma_compression))
+            k.writeSetting(SETTINGS_KEY, "highlight_exp", str(self.__highlight_expansion))
             k.writeSetting(SETTINGS_KEY, "value_range_mode", self.__value_range_mode)
+            k.writeSetting(SETTINGS_KEY, "active_category", self.__active_category)
+            k.writeSetting(SETTINGS_KEY, "active_material_index", str(self.__active_material_index))
+
+            # Material v2 persistence
+            k.writeSetting(SETTINGS_KEY, "favorite_materials", json.dumps(sorted(self.__favorite_materials)))
+            k.writeSetting(SETTINGS_KEY, "recent_materials", json.dumps(list(self.__recent_materials)))
+            k.writeSetting(SETTINGS_KEY, "last_material_per_category", json.dumps(self.__last_material_per_category))
 
             # Save shortcuts
             k.writeSetting(SETTINGS_KEY, "shortcut_lock", self.__shortcut_lock)
@@ -463,9 +643,40 @@ class ApplicationState:
             self.__hue_shift_warmth = float(k.readSetting(SETTINGS_KEY, "hue_shift_warm", "-0.2"))
             self.__subsurface_scattering = float(k.readSetting(SETTINGS_KEY, "sss", "0.0"))
             self.__ao_factor = float(k.readSetting(SETTINGS_KEY, "ao", "1.0"))
+            self.__shadow_chroma_compression = float(k.readSetting(SETTINGS_KEY, "shadow_chroma_comp", "1.0"))
+            self.__highlight_expansion = float(k.readSetting(SETTINGS_KEY, "highlight_exp", "1.0"))
             self.__value_range_mode = k.readSetting(SETTINGS_KEY, "value_range_mode", "off")
             if self.__value_range_mode not in ("off", "auto"):
                 self.__value_range_mode = "off"
+
+            # Load material library state
+            loaded_cat = k.readSetting(SETTINGS_KEY, "active_category", "")
+            if loaded_cat and loaded_cat in MATERIAL_LIBRARY:
+                self.__active_category = loaded_cat
+                max_idx = len(MATERIAL_LIBRARY[loaded_cat]) - 1
+                self.__active_material_index = min(
+                    int(k.readSetting(SETTINGS_KEY, "active_material_index", "0")),
+                    max_idx
+                )
+            else:
+                self._migrate_legacy_preset()
+
+            # Load material v2 state
+            try:
+                favs = json.loads(k.readSetting(SETTINGS_KEY, "favorite_materials", "[]"))
+                self.__favorite_materials = set(favs)
+            except Exception:
+                self.__favorite_materials = set()
+            try:
+                recs = json.loads(k.readSetting(SETTINGS_KEY, "recent_materials", "[]"))
+                self.__recent_materials = deque(recs, maxlen=10)
+            except Exception:
+                self.__recent_materials = deque(maxlen=10)
+            try:
+                self.__last_material_per_category = json.loads(
+                    k.readSetting(SETTINGS_KEY, "last_material_per_category", "{}"))
+            except Exception:
+                self.__last_material_per_category = {}
 
             self.__main_light = Light(
                 q_to_managed_color(self.canvas, QColor.fromRgbF(kr, kg, kb)), key_i
@@ -664,7 +875,10 @@ class ApplicationState:
             self.__ao_factor,
             self.__hue_shift_amount,
             self.__hue_shift_warmth,
+            self.__shadow_chroma_compression,
+            self.__highlight_expansion,
             self.__bounce_intensity,
+            self.__material_is_dirty,
         )
 
     def get_color_mix_cache(self):
