@@ -14,67 +14,69 @@ import struct
 
 
 def _read_canvas_pixel(document, canvas, x, y):
-    """Read a single pixel from the composite canvas at (x, y).
+    """Read a single pixel from the active node at (x, y).
     Returns (r, g, b) as 0-255 sRGB ints, or None on failure.
-    Tries projection first (composite), falls back to active node.
     """
     try:
         x = max(0, min(x, document.width() - 1))
         y = max(0, min(y, document.height() - 1))
-        
-        # Method 1: Try projection node (composite result, most reliable)
-        try:
-            proj = document.projection()
-            if proj is not None:
-                data = proj.pixelData(x, y, 1, 1)
-                if data is not None and len(data) >= 4:
-                    # Projection is typically in sRGB-like format
-                    b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
-                    if r_val > 0 or g_val > 0 or b_val > 0:
-                        return (r_val, g_val, b_val)
-        except Exception:
-            pass
-
-        # Method 2: Active node pixelData
-        try:
-            node = document.activeNode()
-            if node is not None:
-                data = node.pixelData(x, y, 1, 1)
-                if data is not None and len(data) >= 4:
-                    b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
-                    return (r_val, g_val, b_val)
-        except Exception:
-            pass
-            
-        return None
+        node = document.activeNode()
+        if node is None:
+            return None
+        data = node.pixelData(x, y, 1, 1)
+        if data is None or len(data) < 4:
+            return None
+        # Krita 5.3.1: pixelData returns BGRA bytes
+        b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
+        return (r_val, g_val, b_val)
     except Exception:
         return None
 
 
+# Cache for canvas widget lookup
+_canvas_widget_cache = None
+_canvas_widget_ref = None
+
 def _get_cursor_canvas_pos(canvas):
-    """Return (canvas_x, canvas_y) for the current cursor position, or None."""
+    """Return (canvas_x, canvas_y) for the current cursor position, or None.
+    Uses KisOpenGLCanvas2 widget + zoom level for coordinate mapping.
+    """
+    global _canvas_widget_cache, _canvas_widget_ref
     try:
         from qtpy.QtWidgets import QApplication
         widget = QApplication.widgetAt(QCursor.pos())
         if widget is None:
             return None
-        # Map global pos to the widget under cursor
+
+        # Get local coords relative to the widget under cursor
         local_pos = widget.mapFromGlobal(QCursor.pos())
-        # Convert application coords to document coords
-        try:
-            doc_pos = canvas.document().convertApplicationToDocument(local_pos.x(), local_pos.y())
-            return (int(doc_pos.x()), int(doc_pos.y()))
-        except Exception:
-            # Fallback: try using view coordinates
-            try:
-                view = canvas.view()
-                if view is not None:
-                    vlocal = view.mapFromGlobal(QCursor.pos())
-                    doc_pos = canvas.document().convertApplicationToDocument(vlocal.x(), vlocal.y())
-                    return (int(doc_pos.x()), int(doc_pos.y()))
-            except Exception:
-                pass
-            return None
+
+        # If the widget is small, it might be a child — try parent
+        # We want the large canvas widget
+        zoom = canvas.zoomLevel()
+        if zoom <= 0:
+            zoom = 1.0
+
+        # Try direct mapping first
+        dx = int(local_pos.x() / zoom)
+        dy = int(local_pos.y() / zoom)
+
+        # Validate against document bounds
+        doc = canvas.document()
+        if 0 <= dx < doc.width() and 0 <= dy < doc.height():
+            return (dx, dy)
+
+        # If out of bounds, try finding KisOpenGLCanvas2
+        for w in QApplication.allWidgets():
+            if type(w).__name__ == 'KisOpenGLCanvas2':
+                local2 = w.mapFromGlobal(QCursor.pos())
+                dx2 = int(local2.x() / zoom)
+                dy2 = int(local2.y() / zoom)
+                if 0 <= dx2 < doc.width() and 0 <= dy2 < doc.height():
+                    return (dx2, dy2)
+                break
+
+        return None
     except Exception:
         return None
 
