@@ -98,6 +98,11 @@ class ApplicationState:
         # Value range mode: "off" or "auto"
         self.__value_range_mode = "off"
 
+        # Auto-mix state
+        self.__auto_mix_enabled = False
+        self.__auto_mix_level = 0.5
+        self.__auto_mix_radius = 0
+
         # Feature toggle for bindings
         self.__material_bindings_enabled = True
 
@@ -411,6 +416,32 @@ class ApplicationState:
     def shortcut_add_local(self, value: str):
         self.__shortcut_add_local = value
 
+    # ── Auto-mix properties ────────────────────────────────────────────────────
+
+    @property
+    def auto_mix_enabled(self) -> bool:
+        return self.__auto_mix_enabled
+
+    @auto_mix_enabled.setter
+    def auto_mix_enabled(self, value: bool):
+        self.__auto_mix_enabled = bool(value)
+
+    @property
+    def auto_mix_level(self) -> float:
+        return self.__auto_mix_level
+
+    @auto_mix_level.setter
+    def auto_mix_level(self, value: float):
+        self.__auto_mix_level = max(0.0, min(1.0, float(value)))
+
+    @property
+    def auto_mix_radius(self) -> int:
+        return self.__auto_mix_radius
+
+    @auto_mix_radius.setter
+    def auto_mix_radius(self, value: int):
+        self.__auto_mix_radius = max(0, int(value))
+
     # ── Local color slots ───────────────────────────────────────────────────────
 
     def add_local_color(self, color: ManagedColor = None, binding: MaterialProfile = None) -> int:
@@ -590,6 +621,10 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "value_range_min", str(self.__value_range[0]))
             k.writeSetting(SETTINGS_KEY, "value_range_max", str(self.__value_range[1]))
             k.writeSetting(SETTINGS_KEY, "active_local_idx", str(self.__active_local_idx))
+            # Auto-mix persistence
+            k.writeSetting(SETTINGS_KEY, "auto_mix_enabled", str(self.__auto_mix_enabled))
+            k.writeSetting(SETTINGS_KEY, "auto_mix_level", str(self.__auto_mix_level))
+            k.writeSetting(SETTINGS_KEY, "auto_mix_radius", str(self.__auto_mix_radius))
 
         except Exception:
             pass
@@ -706,6 +741,10 @@ class ApplicationState:
             vr_max = float(k.readSetting(SETTINGS_KEY, "value_range_max", "1.0"))
             self.__value_range = (vr_min, vr_max)
             self.__active_local_idx = int(k.readSetting(SETTINGS_KEY, "active_local_idx", "-1"))
+            # Auto-mix persistence
+            self.__auto_mix_enabled = k.readSetting(SETTINGS_KEY, "auto_mix_enabled", "False") == "True"
+            self.__auto_mix_level = float(k.readSetting(SETTINGS_KEY, "auto_mix_level", "0.5"))
+            self.__auto_mix_radius = int(k.readSetting(SETTINGS_KEY, "auto_mix_radius", "0"))
 
             # Load local colors using Krita's settings API (Flatpak-safe)
             local_colors_count = int(k.readSetting(SETTINGS_KEY, "local_colors_count", "0"))

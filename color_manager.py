@@ -46,6 +46,7 @@ from .ui.components.chip_effect import ChipEffect
 from .ui.components.parameter_slider import ParameterSlider
 from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
 from .compute.cluster_engine import cluster_colors, ColorCluster
+from .compute.auto_mix import AutoMixEngine
 
 # Light presets — scientifically accurate color temperatures
 # Key colors from CIE standard illuminants, ambient from sky/blackbody
@@ -1906,6 +1907,12 @@ class ColorManager(QWidget):
         self.setup_journey_strip_with_mood()
         self.setup_ui()
 
+        # Auto-mix engine
+        self.auto_mix_engine = AutoMixEngine(self.app, parent=self)
+        self.auto_mix_engine.enabled = self.app.auto_mix_enabled
+        self.auto_mix_engine.level = self.app.auto_mix_level
+        self.auto_mix_engine.mix_radius = self.app.auto_mix_radius
+
         # ⚡ Refresh UI to show persisted local colors
         # This ensures colors loaded from load_settings() appear in the chips panel
         self._rebuild_locals_row()
@@ -2283,6 +2290,38 @@ class ColorManager(QWidget):
         right_side.setSpacing(0)
         right_side.addWidget(lighting_section)
         right_side.addWidget(create_divider())
+
+        # ── AUTO-MIX ─────────────────────────────────────────────────────────
+        automix_section = CollapsibleSection("AUTO-MIX")
+
+        am_toggle_row = QHBoxLayout()
+        am_lbl = QLabel("Spectral mixing")
+        am_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        self.auto_mix_toggle = ToggleSwitch()
+        self.auto_mix_toggle.setToolTip("Auto-mix foreground with canvas color\nusing Kubelka-Munk spectral model")
+        self.auto_mix_toggle.setChecked(self.app.auto_mix_enabled)
+        self.auto_mix_toggle.toggled.connect(self._on_auto_mix_toggled)
+        am_toggle_row.addWidget(am_lbl)
+        am_toggle_row.addWidget(self.auto_mix_toggle)
+        am_toggle_row.addStretch()
+        automix_section.add_layout(am_toggle_row)
+
+        am_level_row = self._make_slider_row_with_icon(
+            "mix", "Mix level", int(self.app.auto_mix_level * 100),
+            "auto_mix_level_slider", "auto_mix_level_label",
+            self._on_auto_mix_level_changed, label_text="Level"
+        )
+        automix_section.add_layout(am_level_row)
+
+        am_radius_row = self._make_slider_row_with_icon(
+            "droplet", "Sample radius (px)", self.app.auto_mix_radius,
+            "auto_mix_radius_slider", "auto_mix_radius_label",
+            self._on_auto_mix_radius_changed, label_text="Radius"
+        )
+        automix_section.add_layout(am_radius_row)
+
+        right_side.addWidget(automix_section)
+        right_side.addWidget(create_divider())
         right_side.addWidget(material_section)
         right_side.addWidget(create_divider())
         right_side.addWidget(hueshift_section)
@@ -2339,6 +2378,22 @@ class ColorManager(QWidget):
         self.oklch_wheel_box.setVisible(checked)
         mode = "GPU (OpenGL)" if checked else "CPU (QPainter)"
         self._show_status(f"OKLCH renderer: {mode}")
+
+    def _on_auto_mix_toggled(self, checked):
+        self.app.auto_mix_enabled = checked
+        self.auto_mix_engine.enabled = checked
+        status = "ON" if checked else "OFF"
+        self._show_status(f"Auto-mix: {status}")
+
+    def _on_auto_mix_level_changed(self, val):
+        level = val / 100.0
+        self.app.auto_mix_level = level
+        self.auto_mix_engine.level = level
+
+    def _on_auto_mix_radius_changed(self, val):
+        radius = int(val)
+        self.app.auto_mix_radius = radius
+        self.auto_mix_engine.mix_radius = radius
 
     def _build_hue_journey_ui(self):
         container = QWidget()

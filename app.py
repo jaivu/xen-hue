@@ -276,7 +276,33 @@ class App:
     @shortcut_add_local.setter
     def shortcut_add_local(self, value: str):
         self._state.shortcut_add_local = value
-    
+
+    # ── Auto-Mix Properties (delegated) ────────────────────────────────────
+
+    @property
+    def auto_mix_enabled(self) -> bool:
+        return self._state.auto_mix_enabled
+
+    @auto_mix_enabled.setter
+    def auto_mix_enabled(self, value: bool):
+        self._state.auto_mix_enabled = value
+
+    @property
+    def auto_mix_level(self) -> float:
+        return self._state.auto_mix_level
+
+    @auto_mix_level.setter
+    def auto_mix_level(self, value: float):
+        self._state.auto_mix_level = value
+
+    @property
+    def auto_mix_radius(self) -> int:
+        return self._state.auto_mix_radius
+
+    @auto_mix_radius.setter
+    def auto_mix_radius(self, value: int):
+        self._state.auto_mix_radius = value
+
     # ── Local Color Management (delegated) ──────────────────────────────────
     
     def add_local_color(self, color: ManagedColor = None, binding=None) -> int:
