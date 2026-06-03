@@ -45,7 +45,7 @@ def _read_canvas_pixel(document, canvas, x, y):
 _canvas_widget = None
 
 def _find_canvas_widget():
-    """Find and cache the KisOpenGLCanvas2 widget."""
+    """Find and cache the QOpenGLWidget (Krita canvas)."""
     global _canvas_widget
     if _canvas_widget is not None:
         try:
@@ -55,21 +55,24 @@ def _find_canvas_widget():
             _canvas_widget = None
 
     try:
-        try:
-            from PyQt6.QtWidgets import QApplication
-        except ImportError:
-            from PyQt5.QtWidgets import QApplication
+        from PyQt5.QtWidgets import QApplication
         for w in QApplication.allWidgets():
-            if type(w).__name__ == 'KisOpenGLCanvas2':
+            if type(w).__name__ == 'QOpenGLWidget' and w.width() > 300:
                 _canvas_widget = w
                 return w
-    except Exception:
-        pass
+    except ImportError:
+        from PyQt6.QtWidgets import QApplication
+        for w in QApplication.allWidgets():
+            if type(w).__name__ == 'QOpenGLWidget' and w.width() > 300:
+                _canvas_widget = w
+                return w
     return None
 
 
 def _get_cursor_canvas_pos(canvas):
-    """Return (canvas_x, canvas_y) for the current cursor position, or None."""
+    """Return (canvas_x, canvas_y) for the current cursor position, or None.
+    Uses QOpenGLWidget + zoom + centering offset for coordinate mapping.
+    """
     try:
         from krita import Krita
         zoom = canvas.zoomLevel()
@@ -78,37 +81,26 @@ def _get_cursor_canvas_pos(canvas):
 
         doc = Krita.instance().activeDocument()
         if doc is None:
-            print("[dbg] no active document")
             return None
 
         widget = _find_canvas_widget()
-        print(f"[dbg] canvas widget: {widget}")
-        if widget is not None:
-            local_pos = widget.mapFromGlobal(QCursor.pos())
-            dx = int(local_pos.x() / zoom)
-            dy = int(local_pos.y() / zoom)
-            print(f"[dbg] local=({local_pos.x()},{local_pos.y()}) zoom={zoom} doc=({dx},{dy}) docsize={doc.width()}x{doc.height()}")
-            if 0 <= dx < doc.width() and 0 <= dy < doc.height():
-                return (dx, dy)
-            print("[dbg] out of bounds")
+        if widget is None:
+            return None
 
-        try:
-            from PyQt6.QtWidgets import QApplication
-        except ImportError:
-            from PyQt5.QtWidgets import QApplication
-        w2 = QApplication.widgetAt(QCursor.pos())
-        print(f"[dbg] widgetAt: {type(w2).__name__ if w2 else None}")
-        if w2 is not None:
-            local_pos = w2.mapFromGlobal(QCursor.pos())
-            dx = int(local_pos.x() / zoom)
-            dy = int(local_pos.y() / zoom)
-            print(f"[dbg] widgetAt local=({local_pos.x()},{local_pos.y()}) doc=({dx},{dy})")
-            if 0 <= dx < doc.width() and 0 <= dy < doc.height():
-                return (dx, dy)
+        local_pos = widget.mapFromGlobal(QCursor.pos())
+
+        # Calculate centering offset
+        offset_x = (widget.width() - doc.width() * zoom) / 2.0
+        offset_y = (widget.height() - doc.height() * zoom) / 2.0
+
+        dx = int((local_pos.x() - offset_x) / zoom)
+        dy = int((local_pos.y() - offset_y) / zoom)
+
+        if 0 <= dx < doc.width() and 0 <= dy < doc.height():
+            return (dx, dy)
 
         return None
     except Exception as e:
-        print(f"[dbg] exception: {type(e).__name__}: {e}")
         return None
 
 
