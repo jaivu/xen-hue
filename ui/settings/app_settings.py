@@ -60,6 +60,7 @@ class ShortcutEditor(QWidget):
             ("shortcut_bind", "Capture Binding", "Ctrl+B"),
             ("shortcut_clear_bind", "Clear Binding", "Ctrl+Shift+B"),
             ("shortcut_add_local", "Pin Local Color", "Ctrl+P"),
+            ("shortcut_automix", "Auto-Mix Toggle", "Ctrl+M"),
         ]
 
         for setting_key, label, default in shortcuts:
