@@ -56,15 +56,25 @@ def _get_cursor_canvas_pos(canvas):
     try:
         view = canvas.canvasWidget()
         if view is None:
+            print("[auto-mix] canvasWidget() is None")
             return None
         global_pos = QCursor.pos()
         local_pos = view.mapFromGlobal(global_pos)
         if not view.viewport().rect().contains(local_pos):
             return None
-        convert = canvas.document().convertApplicationToDocument
-        doc_pos = convert(local_pos.x(), local_pos.y())
-        return (int(doc_pos.x()), int(doc_pos.y()))
-    except Exception:
+        try:
+            convert = canvas.document().convertApplicationToDocument
+            doc_pos = convert(local_pos.x(), local_pos.y())
+            return (int(doc_pos.x()), int(doc_pos.y()))
+        except Exception as e:
+            import time
+            now = time.time()
+            if not hasattr(_get_cursor_canvas_pos, '_debug_last') or now - _get_cursor_canvas_pos._debug_last > 3.0:
+                _get_cursor_canvas_pos._debug_last = now
+                print(f"[auto-mix] convertApplicationToDocument failed: {e}")
+            return None
+    except Exception as e:
+        print(f"[auto-mix] cursor mapping error: {e}")
         return None
 
 
@@ -154,11 +164,21 @@ class AutoMixEngine(QObject):
 
             pos = _get_cursor_canvas_pos(canvas)
             if pos is None:
+                import time
+                now = time.time()
+                if not hasattr(self, '_debug_pos_last') or now - self._debug_pos_last > 3.0:
+                    self._debug_pos_last = now
+                    print("[auto-mix] pos=None — cursor not on canvas or mapping failed")
                 return
             cx, cy = pos
 
             canvas_rgb = self._sample_area(document, canvas, cx, cy)
             if canvas_rgb is None:
+                import time
+                now = time.time()
+                if not hasattr(self, '_debug_pix_last') or now - self._debug_pix_last > 3.0:
+                    self._debug_pix_last = now
+                    print(f"[auto-mix] pixel=None at ({cx},{cy})")
                 return
 
             from ..lib_xen import mix_pigment
@@ -171,7 +191,6 @@ class AutoMixEngine(QObject):
             mg = max(0, min(255, int(mixed[1] * 255)))
             mb = max(0, min(255, int(mixed[2] * 255)))
 
-            # Debug output (throttled: every 2 seconds)
             import time
             now = time.time()
             if not hasattr(self, '_debug_last') or now - self._debug_last > 2.0:
@@ -192,7 +211,7 @@ class AutoMixEngine(QObject):
             now = time.time()
             if not hasattr(self, '_debug_err_last') or now - self._debug_err_last > 5.0:
                 self._debug_err_last = now
-                print(f"[auto-mix] ERROR: {e}")
+                print(f"[auto-mix] ERROR: {type(e).__name__}: {e}")
 
     def _sample_area(self, document, canvas, cx, cy):
         """Sample canvas color at position, optionally averaging within radius."""
