@@ -66,37 +66,60 @@ def _find_canvas_widget():
 
 
 def _get_cursor_canvas_pos(canvas):
-    """Return (canvas_x, canvas_y) for the current cursor position, or None.
-    Uses cached KisOpenGLCanvas2 widget + zoom level for coordinate mapping.
-    """
+    """Return (canvas_x, canvas_y) for the current cursor position, or None."""
     try:
+        from krita import Krita
         zoom = canvas.zoomLevel()
         if zoom <= 0:
             zoom = 1.0
 
-        # Method 1: Try cached canvas widget
+        doc = Krita.instance().activeDocument()
+        if doc is None:
+            return None
+
+        # Method 1: Try cached KisOpenGLCanvas2
         widget = _find_canvas_widget()
         if widget is not None:
             local_pos = widget.mapFromGlobal(QCursor.pos())
             dx = int(local_pos.x() / zoom)
             dy = int(local_pos.y() / zoom)
-            doc = _get_document()
             if 0 <= dx < doc.width() and 0 <= dy < doc.height():
                 return (dx, dy)
+            # Debug: print why it failed
+            import time
+            now = time.time()
+            if not hasattr(_get_cursor_canvas_pos, '_dbg1') or now - _get_cursor_canvas_pos._dbg1 > 5.0:
+                _get_cursor_canvas_pos._dbg1 = now
+                print("[auto-mix-dbg] canvas widget found but out of bounds: "
+                      f"local=({local_pos.x()},{local_pos.y()}) zoom={zoom} "
+                      f"doc=({dx},{dy}) docsize={doc.width()}x{doc.height()}")
+        else:
+            import time
+            now = time.time()
+            if not hasattr(_get_cursor_canvas_pos, '_dbg2') or now - _get_cursor_canvas_pos._dbg2 > 5.0:
+                _get_cursor_canvas_pos._dbg2 = now
+                # List what widgets we found
+                from qtpy.QtWidgets import QApplication
+                found = [type(w).__name__ for w in QApplication.allWidgets() if w.isVisible() and w.width() > 200]
+                print(f"[auto-mix-dbg] no canvas widget. Large widgets: {found}")
 
-        # Method 2: Try widgetAt (may not find canvas if cursor is elsewhere)
+        # Method 2: widgetAt fallback
         from qtpy.QtWidgets import QApplication
         widget = QApplication.widgetAt(QCursor.pos())
         if widget is not None:
             local_pos = widget.mapFromGlobal(QCursor.pos())
             dx = int(local_pos.x() / zoom)
             dy = int(local_pos.y() / zoom)
-            doc = _get_document()
             if 0 <= dx < doc.width() and 0 <= dy < doc.height():
                 return (dx, dy)
 
         return None
-    except Exception:
+    except Exception as e:
+        import time
+        now = time.time()
+        if not hasattr(_get_cursor_canvas_pos, '_dbg3') or now - _get_cursor_canvas_pos._dbg3 > 5.0:
+            _get_cursor_canvas_pos._dbg3 = now
+            print(f"[auto-mix-dbg] cursor mapping exception: {type(e).__name__}: {e}")
         return None
 
 
