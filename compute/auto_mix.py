@@ -14,20 +14,39 @@ import struct
 
 
 def _read_canvas_pixel(document, canvas, x, y):
-    """Read a single pixel from the canvas composite at (x, y).
-    Returns (r, g, b) as 0-255 ints, or None on failure.
+    """Read a single pixel from the composite canvas at (x, y).
+    Returns (r, g, b) as 0-255 sRGB ints, or None on failure.
+    Tries projection first (composite), falls back to active node.
     """
     try:
-        node = document.activeNode()
-        if node is None:
-            return None
         x = max(0, min(x, document.width() - 1))
         y = max(0, min(y, document.height() - 1))
-        data = node.pixelData(x, y, 1, 1)
-        if data is None or len(data) < 4:
-            return None
-        b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
-        return (r_val, g_val, b_val)
+        
+        # Method 1: Try projection node (composite result, most reliable)
+        try:
+            proj = document.projection()
+            if proj is not None:
+                data = proj.pixelData(x, y, 1, 1)
+                if data is not None and len(data) >= 4:
+                    # Projection is typically in sRGB-like format
+                    b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
+                    if r_val > 0 or g_val > 0 or b_val > 0:
+                        return (r_val, g_val, b_val)
+        except Exception:
+            pass
+
+        # Method 2: Active node pixelData
+        try:
+            node = document.activeNode()
+            if node is not None:
+                data = node.pixelData(x, y, 1, 1)
+                if data is not None and len(data) >= 4:
+                    b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
+                    return (r_val, g_val, b_val)
+        except Exception:
+            pass
+            
+        return None
     except Exception:
         return None
 
@@ -120,11 +139,15 @@ class AutoMixEngine(QObject):
             fg = view.foregroundColor()
             if fg is None:
                 return
-            fg_color = fg.colorForCanvas(canvas)
+            # Get sRGB representation of foreground
+            try:
+                fg_color = fg.colorForCanvas(canvas)
+            except Exception:
+                fg_color = fg.colorForCanvas(canvas)
             fg_rgb = (
-                int(fg_color.redF() * 255),
-                int(fg_color.greenF() * 255),
-                int(fg_color.blueF() * 255),
+                max(0, min(255, int(fg_color.redF() * 255))),
+                max(0, min(255, int(fg_color.greenF() * 255))),
+                max(0, min(255, int(fg_color.blueF() * 255))),
             )
 
             if self._target_rgb is None:
@@ -158,8 +181,8 @@ class AutoMixEngine(QObject):
             managed = q_to_managed_color(canvas, qc)
             view.setForeGroundColor(managed)
 
-        except Exception:
-            pass
+        except Exception as e:
+            pass  # silently ignore polling errors
 
     def _sample_area(self, document, canvas, cx, cy):
         """Sample canvas color at position, optionally averaging within radius."""
