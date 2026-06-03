@@ -55,7 +55,10 @@ def _find_canvas_widget():
             _canvas_widget = None
 
     try:
-        from qtpy.QtWidgets import QApplication
+        try:
+            from PyQt6.QtWidgets import QApplication
+        except ImportError:
+            from PyQt5.QtWidgets import QApplication
         for w in QApplication.allWidgets():
             if type(w).__name__ == 'KisOpenGLCanvas2':
                 _canvas_widget = w
@@ -89,7 +92,10 @@ def _get_cursor_canvas_pos(canvas):
                 return (dx, dy)
             print("[dbg] out of bounds")
 
-        from qtpy.QtWidgets import QApplication
+        try:
+            from PyQt6.QtWidgets import QApplication
+        except ImportError:
+            from PyQt5.QtWidgets import QApplication
         w2 = QApplication.widgetAt(QCursor.pos())
         print(f"[dbg] widgetAt: {type(w2).__name__ if w2 else None}")
         if w2 is not None:
