@@ -139,7 +139,6 @@ class AutoMixEngine(QObject):
             fg = view.foregroundColor()
             if fg is None:
                 return
-            # Get sRGB representation of foreground
             try:
                 fg_color = fg.colorForCanvas(canvas)
             except Exception:
@@ -172,6 +171,13 @@ class AutoMixEngine(QObject):
             mg = max(0, min(255, int(mixed[1] * 255)))
             mb = max(0, min(255, int(mixed[2] * 255)))
 
+            # Debug output (throttled: every 2 seconds)
+            import time
+            now = time.time()
+            if not hasattr(self, '_debug_last') or now - self._debug_last > 2.0:
+                self._debug_last = now
+                print(f"[auto-mix] pos=({cx},{cy}) fg={fg_rgb} canvas={canvas_rgb} mixed=({mr},{mg},{mb}) t={t:.2f}")
+
             if (mr, mg, mb) == self._last_fg_rgb:
                 return
             self._last_fg_rgb = (mr, mg, mb)
@@ -182,7 +188,11 @@ class AutoMixEngine(QObject):
             view.setForeGroundColor(managed)
 
         except Exception as e:
-            pass  # silently ignore polling errors
+            import time
+            now = time.time()
+            if not hasattr(self, '_debug_err_last') or now - self._debug_err_last > 5.0:
+                self._debug_err_last = now
+                print(f"[auto-mix] ERROR: {e}")
 
     def _sample_area(self, document, canvas, cx, cy):
         """Sample canvas color at position, optionally averaging within radius."""
