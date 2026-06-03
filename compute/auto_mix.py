@@ -54,27 +54,28 @@ def _read_canvas_pixel(document, canvas, x, y):
 def _get_cursor_canvas_pos(canvas):
     """Return (canvas_x, canvas_y) for the current cursor position, or None."""
     try:
-        view = canvas.canvasWidget()
-        if view is None:
-            print("[auto-mix] canvasWidget() is None")
+        from qtpy.QtWidgets import QApplication
+        widget = QApplication.widgetAt(QCursor.pos())
+        if widget is None:
             return None
-        global_pos = QCursor.pos()
-        local_pos = view.mapFromGlobal(global_pos)
-        if not view.viewport().rect().contains(local_pos):
-            return None
+        # Map global pos to the widget under cursor
+        local_pos = widget.mapFromGlobal(QCursor.pos())
+        # Convert application coords to document coords
         try:
-            convert = canvas.document().convertApplicationToDocument
-            doc_pos = convert(local_pos.x(), local_pos.y())
+            doc_pos = canvas.document().convertApplicationToDocument(local_pos.x(), local_pos.y())
             return (int(doc_pos.x()), int(doc_pos.y()))
-        except Exception as e:
-            import time
-            now = time.time()
-            if not hasattr(_get_cursor_canvas_pos, '_debug_last') or now - _get_cursor_canvas_pos._debug_last > 3.0:
-                _get_cursor_canvas_pos._debug_last = now
-                print(f"[auto-mix] convertApplicationToDocument failed: {e}")
+        except Exception:
+            # Fallback: try using view coordinates
+            try:
+                view = canvas.view()
+                if view is not None:
+                    vlocal = view.mapFromGlobal(QCursor.pos())
+                    doc_pos = canvas.document().convertApplicationToDocument(vlocal.x(), vlocal.y())
+                    return (int(doc_pos.x()), int(doc_pos.y()))
+            except Exception:
+                pass
             return None
-    except Exception as e:
-        print(f"[auto-mix] cursor mapping error: {e}")
+    except Exception:
         return None
 
 
