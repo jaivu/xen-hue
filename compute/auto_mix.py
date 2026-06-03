@@ -1,5 +1,5 @@
 """
-Auto-mix engine — spectrally mixes foreground color with canvas color.
+Auto-mix engine — mixes foreground color with canvas color using Mixbox pigment model.
 Inspired by KritaColorPlus. Uses QTimer polling + mix_pigment from lib_xen.
 """
 

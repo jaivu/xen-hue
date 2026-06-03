@@ -2298,7 +2298,7 @@ class ColorManager(QWidget):
         am_lbl = QLabel("Spectral mixing")
         am_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
         self.auto_mix_toggle = ToggleSwitch()
-        self.auto_mix_toggle.setToolTip("Auto-mix foreground with canvas color\nusing Kubelka-Munk spectral model")
+        self.auto_mix_toggle.setToolTip("Auto-mix foreground with canvas color\nusing Mixbox pigment mixing (latent space)")
         self.auto_mix_toggle.setChecked(self.app.auto_mix_enabled)
         self.auto_mix_toggle.toggled.connect(self._on_auto_mix_toggled)
         am_toggle_row.addWidget(am_lbl)
