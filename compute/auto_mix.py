@@ -13,6 +13,15 @@ except ImportError:
 import struct
 
 
+def _get_document():
+    """Get active document via Krita.instance() — works in Krita 5.3.1."""
+    try:
+        from krita import Krita
+        return Krita.instance().activeDocument()
+    except Exception:
+        return None
+
+
 def _read_canvas_pixel(document, canvas, x, y):
     """Read a single pixel from the active node at (x, y).
     Returns (r, g, b) as 0-255 sRGB ints, or None on failure.
@@ -71,7 +80,7 @@ def _get_cursor_canvas_pos(canvas):
             local_pos = widget.mapFromGlobal(QCursor.pos())
             dx = int(local_pos.x() / zoom)
             dy = int(local_pos.y() / zoom)
-            doc = canvas.document()
+            doc = _get_document()
             if 0 <= dx < doc.width() and 0 <= dy < doc.height():
                 return (dx, dy)
 
@@ -82,7 +91,7 @@ def _get_cursor_canvas_pos(canvas):
             local_pos = widget.mapFromGlobal(QCursor.pos())
             dx = int(local_pos.x() / zoom)
             dy = int(local_pos.y() / zoom)
-            doc = canvas.document()
+            doc = _get_document()
             if 0 <= dx < doc.width() and 0 <= dy < doc.height():
                 return (dx, dy)
 
@@ -152,7 +161,7 @@ class AutoMixEngine(QObject):
             canvas = self._app.canvas
             if canvas is None:
                 return
-            document = canvas.document()
+            document = _get_document()
             if document is None:
                 return
             view = canvas.view()
