@@ -75,51 +75,34 @@ def _get_cursor_canvas_pos(canvas):
 
         doc = Krita.instance().activeDocument()
         if doc is None:
+            print("[dbg] no active document")
             return None
 
-        # Method 1: Try cached KisOpenGLCanvas2
         widget = _find_canvas_widget()
+        print(f"[dbg] canvas widget: {widget}")
         if widget is not None:
             local_pos = widget.mapFromGlobal(QCursor.pos())
             dx = int(local_pos.x() / zoom)
             dy = int(local_pos.y() / zoom)
+            print(f"[dbg] local=({local_pos.x()},{local_pos.y()}) zoom={zoom} doc=({dx},{dy}) docsize={doc.width()}x{doc.height()}")
             if 0 <= dx < doc.width() and 0 <= dy < doc.height():
                 return (dx, dy)
-            # Debug: print why it failed
-            import time
-            now = time.time()
-            if not hasattr(_get_cursor_canvas_pos, '_dbg1') or now - _get_cursor_canvas_pos._dbg1 > 5.0:
-                _get_cursor_canvas_pos._dbg1 = now
-                print("[auto-mix-dbg] canvas widget found but out of bounds: "
-                      f"local=({local_pos.x()},{local_pos.y()}) zoom={zoom} "
-                      f"doc=({dx},{dy}) docsize={doc.width()}x{doc.height()}")
-        else:
-            import time
-            now = time.time()
-            if not hasattr(_get_cursor_canvas_pos, '_dbg2') or now - _get_cursor_canvas_pos._dbg2 > 5.0:
-                _get_cursor_canvas_pos._dbg2 = now
-                # List what widgets we found
-                from qtpy.QtWidgets import QApplication
-                found = [type(w).__name__ for w in QApplication.allWidgets() if w.isVisible() and w.width() > 200]
-                print(f"[auto-mix-dbg] no canvas widget. Large widgets: {found}")
+            print("[dbg] out of bounds")
 
-        # Method 2: widgetAt fallback
         from qtpy.QtWidgets import QApplication
-        widget = QApplication.widgetAt(QCursor.pos())
-        if widget is not None:
-            local_pos = widget.mapFromGlobal(QCursor.pos())
+        w2 = QApplication.widgetAt(QCursor.pos())
+        print(f"[dbg] widgetAt: {type(w2).__name__ if w2 else None}")
+        if w2 is not None:
+            local_pos = w2.mapFromGlobal(QCursor.pos())
             dx = int(local_pos.x() / zoom)
             dy = int(local_pos.y() / zoom)
+            print(f"[dbg] widgetAt local=({local_pos.x()},{local_pos.y()}) doc=({dx},{dy})")
             if 0 <= dx < doc.width() and 0 <= dy < doc.height():
                 return (dx, dy)
 
         return None
     except Exception as e:
-        import time
-        now = time.time()
-        if not hasattr(_get_cursor_canvas_pos, '_dbg3') or now - _get_cursor_canvas_pos._dbg3 > 5.0:
-            _get_cursor_canvas_pos._dbg3 = now
-            print(f"[auto-mix-dbg] cursor mapping exception: {type(e).__name__}: {e}")
+        print(f"[dbg] exception: {type(e).__name__}: {e}")
         return None
 
 
@@ -209,11 +192,6 @@ class AutoMixEngine(QObject):
 
             pos = _get_cursor_canvas_pos(canvas)
             if pos is None:
-                import time
-                now = time.time()
-                if not hasattr(self, '_debug_pos_last') or now - self._debug_pos_last > 3.0:
-                    self._debug_pos_last = now
-                    print("[auto-mix] pos=None - cursor not on canvas or mapping failed")
                 return
             cx, cy = pos
 
