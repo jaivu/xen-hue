@@ -277,6 +277,14 @@ class App:
     def shortcut_add_local(self, value: str):
         self._state.shortcut_add_local = value
 
+    @property
+    def shortcut_automix(self) -> str:
+        return self._state.shortcut_automix
+
+    @shortcut_automix.setter
+    def shortcut_automix(self, value: str):
+        self._state.shortcut_automix = value
+
     # ── Auto-Mix Properties (delegated) ────────────────────────────────────
 
     @property

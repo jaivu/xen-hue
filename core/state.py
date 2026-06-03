@@ -111,6 +111,7 @@ class ApplicationState:
         self.__shortcut_bind = "Ctrl+B"
         self.__shortcut_clear_bind = "Ctrl+Shift+B"
         self.__shortcut_add_local = "Ctrl+P"
+        self.__shortcut_automix = "Ctrl+M"
 
         self.load_settings()
 
@@ -416,6 +417,14 @@ class ApplicationState:
     def shortcut_add_local(self, value: str):
         self.__shortcut_add_local = value
 
+    @property
+    def shortcut_automix(self) -> str:
+        return self.__shortcut_automix
+
+    @shortcut_automix.setter
+    def shortcut_automix(self, value: str):
+        self.__shortcut_automix = value
+
     # ── Auto-mix properties ────────────────────────────────────────────────────
 
     @property
@@ -615,6 +624,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "shortcut_bind", self.__shortcut_bind)
             k.writeSetting(SETTINGS_KEY, "shortcut_clear_bind", self.__shortcut_clear_bind)
             k.writeSetting(SETTINGS_KEY, "shortcut_add_local", self.__shortcut_add_local)
+            k.writeSetting(SETTINGS_KEY, "shortcut_automix", self.__shortcut_automix)
 
             # Save UI state
             k.writeSetting(SETTINGS_KEY, "contrast", str(self.__contrast))
@@ -734,6 +744,10 @@ class ApplicationState:
                 self.__shortcut_clear_bind = loaded_clear
             if loaded_add and loaded_add.strip():
                 self.__shortcut_add_local = loaded_add
+
+            loaded_automix = k.readSetting(SETTINGS_KEY, "shortcut_automix", "Ctrl+M")
+            if loaded_automix and loaded_automix.strip():
+                self.__shortcut_automix = loaded_automix
 
             # Load UI state
             self.__contrast = float(k.readSetting(SETTINGS_KEY, "contrast", "1.0"))

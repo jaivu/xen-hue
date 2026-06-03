@@ -132,6 +132,7 @@ class ZenDocker(DockWidget):
         bind_key = k.readSetting(SETTINGS_KEY, "shortcut_bind", "Ctrl+B")
         clear_key = k.readSetting(SETTINGS_KEY, "shortcut_clear_bind", "Ctrl+Shift+B")
         add_local_key = k.readSetting(SETTINGS_KEY, "shortcut_add_local", "Ctrl+P")
+        automix_key = k.readSetting(SETTINGS_KEY, "shortcut_automix", "Ctrl+M")
 
         # Lock swatches
         self.shortcut_lock = QShortcut(QKeySequence(lock_key), self)
@@ -148,6 +149,10 @@ class ZenDocker(DockWidget):
         # Add local color
         self.shortcut_add_local = QShortcut(QKeySequence(add_local_key), self)
         self.shortcut_add_local.activated.connect(self._toggle_add_local)
+
+        # Auto-mix toggle
+        self.shortcut_automix = QShortcut(QKeySequence(automix_key), self)
+        self.shortcut_automix.activated.connect(self._toggle_automix)
 
     def _toggle_lock(self):
         """Toggle color lock via shortcut."""
@@ -176,6 +181,11 @@ class ZenDocker(DockWidget):
         """Pin current color as local via shortcut."""
         if self.color_manager:
             self.color_manager.slot_add_local_color()
+
+    def _toggle_automix(self):
+        """Toggle auto-mix via shortcut."""
+        if self.color_manager:
+            self.color_manager.auto_mix_toggle.toggle()
 
     # ══════════════════════════════════════════════════════════════════════════
     # UI SETUP
