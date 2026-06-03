@@ -1,5 +1,5 @@
 """
-Auto-mix engine — mixes foreground color with canvas color using Mixbox pigment model.
+Auto-mix engine - mixes foreground color with canvas color using Mixbox pigment model.
 Inspired by KritaColorPlus. Uses QTimer polling + mix_pigment from lib_xen.
 """
 
@@ -14,7 +14,7 @@ import struct
 
 
 def _get_document():
-    """Get active document via Krita.instance() — works in Krita 5.3.1."""
+    """Get active document via Krita.instance() - works in Krita 5.3.1."""
     try:
         from krita import Krita
         return Krita.instance().activeDocument()
@@ -190,7 +190,7 @@ class AutoMixEngine(QObject):
                 now = time.time()
                 if not hasattr(self, '_debug_pos_last') or now - self._debug_pos_last > 3.0:
                     self._debug_pos_last = now
-                    print("[auto-mix] pos=None — cursor not on canvas or mapping failed")
+                    print("[auto-mix] pos=None - cursor not on canvas or mapping failed")
                 return
             cx, cy = pos
 
