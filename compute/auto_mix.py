@@ -33,48 +33,58 @@ def _read_canvas_pixel(document, canvas, x, y):
         return None
 
 
-# Cache for canvas widget lookup
-_canvas_widget_cache = None
-_canvas_widget_ref = None
+_canvas_widget = None
+
+def _find_canvas_widget():
+    """Find and cache the KisOpenGLCanvas2 widget."""
+    global _canvas_widget
+    if _canvas_widget is not None:
+        try:
+            if _canvas_widget.isVisible():
+                return _canvas_widget
+        except RuntimeError:
+            _canvas_widget = None
+
+    try:
+        from qtpy.QtWidgets import QApplication
+        for w in QApplication.allWidgets():
+            if type(w).__name__ == 'KisOpenGLCanvas2':
+                _canvas_widget = w
+                return w
+    except Exception:
+        pass
+    return None
+
 
 def _get_cursor_canvas_pos(canvas):
     """Return (canvas_x, canvas_y) for the current cursor position, or None.
-    Uses KisOpenGLCanvas2 widget + zoom level for coordinate mapping.
+    Uses cached KisOpenGLCanvas2 widget + zoom level for coordinate mapping.
     """
-    global _canvas_widget_cache, _canvas_widget_ref
     try:
-        from qtpy.QtWidgets import QApplication
-        widget = QApplication.widgetAt(QCursor.pos())
-        if widget is None:
-            return None
-
-        # Get local coords relative to the widget under cursor
-        local_pos = widget.mapFromGlobal(QCursor.pos())
-
-        # If the widget is small, it might be a child — try parent
-        # We want the large canvas widget
         zoom = canvas.zoomLevel()
         if zoom <= 0:
             zoom = 1.0
 
-        # Try direct mapping first
-        dx = int(local_pos.x() / zoom)
-        dy = int(local_pos.y() / zoom)
+        # Method 1: Try cached canvas widget
+        widget = _find_canvas_widget()
+        if widget is not None:
+            local_pos = widget.mapFromGlobal(QCursor.pos())
+            dx = int(local_pos.x() / zoom)
+            dy = int(local_pos.y() / zoom)
+            doc = canvas.document()
+            if 0 <= dx < doc.width() and 0 <= dy < doc.height():
+                return (dx, dy)
 
-        # Validate against document bounds
-        doc = canvas.document()
-        if 0 <= dx < doc.width() and 0 <= dy < doc.height():
-            return (dx, dy)
-
-        # If out of bounds, try finding KisOpenGLCanvas2
-        for w in QApplication.allWidgets():
-            if type(w).__name__ == 'KisOpenGLCanvas2':
-                local2 = w.mapFromGlobal(QCursor.pos())
-                dx2 = int(local2.x() / zoom)
-                dy2 = int(local2.y() / zoom)
-                if 0 <= dx2 < doc.width() and 0 <= dy2 < doc.height():
-                    return (dx2, dy2)
-                break
+        # Method 2: Try widgetAt (may not find canvas if cursor is elsewhere)
+        from qtpy.QtWidgets import QApplication
+        widget = QApplication.widgetAt(QCursor.pos())
+        if widget is not None:
+            local_pos = widget.mapFromGlobal(QCursor.pos())
+            dx = int(local_pos.x() / zoom)
+            dy = int(local_pos.y() / zoom)
+            doc = canvas.document()
+            if 0 <= dx < doc.width() and 0 <= dy < doc.height():
+                return (dx, dy)
 
         return None
     except Exception:
