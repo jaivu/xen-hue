@@ -4,17 +4,17 @@ Inspired by KritaColorPlus. Uses QTimer polling + mix_pigment from lib_xen.
 """
 
 try:
-    from PyQt6.QtCore import QTimer, QObject, QPoint
+    from PyQt6.QtCore import QTimer, QObject
     from PyQt6.QtGui import QCursor, QColor
 except ImportError:
-    from PyQt5.QtCore import QTimer, QObject, QPoint
+    from PyQt5.QtCore import QTimer, QObject
     from PyQt5.QtGui import QCursor, QColor
 
 import struct
 
+_EMPTY_THRESHOLD = 10
 
 def _get_document():
-    """Get active document via Krita.instance() - works in Krita 5.3.1."""
     try:
         from krita import Krita
         return Krita.instance().activeDocument()
@@ -22,10 +22,8 @@ def _get_document():
         return None
 
 
-def _read_canvas_pixel(document, canvas, x, y):
-    """Read a single pixel from the active node at (x, y).
-    Returns (r, g, b) as 0-255 sRGB ints, or None on failure.
-    """
+def _read_canvas_pixel(document, x, y):
+    """Read pixel from active node. Returns (r, g, b, a) or None."""
     try:
         x = max(0, min(x, document.width() - 1))
         y = max(0, min(y, document.height() - 1))
@@ -35,9 +33,8 @@ def _read_canvas_pixel(document, canvas, x, y):
         data = node.pixelData(x, y, 1, 1)
         if data is None or len(data) < 4:
             return None
-        # Krita 5.3.1: pixelData returns BGRA bytes
         b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
-        return (r_val, g_val, b_val)
+        return (r_val, g_val, b_val, a_val)
     except Exception:
         return None
 
@@ -45,7 +42,6 @@ def _read_canvas_pixel(document, canvas, x, y):
 _canvas_widget = None
 
 def _find_canvas_widget():
-    """Find and cache the QOpenGLWidget (Krita canvas)."""
     global _canvas_widget
     if _canvas_widget is not None:
         try:
@@ -53,54 +49,38 @@ def _find_canvas_widget():
                 return _canvas_widget
         except RuntimeError:
             _canvas_widget = None
-
     try:
         from PyQt5.QtWidgets import QApplication
-        for w in QApplication.allWidgets():
-            if type(w).__name__ == 'QOpenGLWidget' and w.width() > 300:
-                _canvas_widget = w
-                return w
     except ImportError:
         from PyQt6.QtWidgets import QApplication
-        for w in QApplication.allWidgets():
-            if type(w).__name__ == 'QOpenGLWidget' and w.width() > 300:
-                _canvas_widget = w
-                return w
+    for w in QApplication.allWidgets():
+        if type(w).__name__ == 'QOpenGLWidget' and w.width() > 300:
+            _canvas_widget = w
+            return w
     return None
 
 
 def _get_cursor_canvas_pos(canvas):
-    """Return (canvas_x, canvas_y) for the current cursor position, or None.
-    Uses QOpenGLWidget + zoom + centering offset for coordinate mapping.
-    """
+    """Return (canvas_x, canvas_y) or None."""
     try:
-        from krita import Krita
         zoom = canvas.zoomLevel()
         if zoom <= 0:
             zoom = 1.0
-
-        doc = Krita.instance().activeDocument()
+        doc = _get_document()
         if doc is None:
             return None
-
         widget = _find_canvas_widget()
         if widget is None:
             return None
-
         local_pos = widget.mapFromGlobal(QCursor.pos())
-
-        # Calculate centering offset
         offset_x = (widget.width() - doc.width() * zoom) / 2.0
         offset_y = (widget.height() - doc.height() * zoom) / 2.0
-
         dx = int((local_pos.x() - offset_x) / zoom)
         dy = int((local_pos.y() - offset_y) / zoom)
-
         if 0 <= dx < doc.width() and 0 <= dy < doc.height():
             return (dx, dy)
-
         return None
-    except Exception as e:
+    except Exception:
         return None
 
 
@@ -117,7 +97,6 @@ class AutoMixEngine(QObject):
         self._mix_radius = 0
         self._target_rgb = None
         self._last_fg_rgb = None
-
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
@@ -132,6 +111,8 @@ class AutoMixEngine(QObject):
             self._timer.start(self.POLL_MS)
         else:
             self._timer.stop()
+            self._last_fg_rgb = None
+            self._target_rgb = None
 
     @property
     def level(self):
@@ -150,7 +131,6 @@ class AutoMixEngine(QObject):
         self._mix_radius = max(0, int(val))
 
     def set_target_rgb(self, rgb):
-        """Set the target (foreground) color as (r, g, b) 0-255."""
         self._target_rgb = tuple(int(max(0, min(255, v))) for v in rgb)
 
     def start(self):
@@ -161,6 +141,8 @@ class AutoMixEngine(QObject):
         self._timer.stop()
 
     def _tick(self):
+        if not self._enabled:
+            return
         try:
             canvas = self._app.canvas
             if canvas is None:
@@ -175,10 +157,7 @@ class AutoMixEngine(QObject):
             fg = view.foregroundColor()
             if fg is None:
                 return
-            try:
-                fg_color = fg.colorForCanvas(canvas)
-            except Exception:
-                fg_color = fg.colorForCanvas(canvas)
+            fg_color = fg.colorForCanvas(canvas)
             fg_rgb = (
                 max(0, min(255, int(fg_color.redF() * 255))),
                 max(0, min(255, int(fg_color.greenF() * 255))),
@@ -193,30 +172,25 @@ class AutoMixEngine(QObject):
                 return
             cx, cy = pos
 
-            canvas_rgb = self._sample_area(document, canvas, cx, cy)
+            canvas_rgb = self._sample_area(document, cx, cy)
             if canvas_rgb is None:
-                import time
-                now = time.time()
-                if not hasattr(self, '_debug_pix_last') or now - self._debug_pix_last > 3.0:
-                    self._debug_pix_last = now
-                    print(f"[auto-mix] pixel=None at ({cx},{cy})")
+                return
+
+            r, g, b, a = canvas_rgb
+            if a < _EMPTY_THRESHOLD:
+                return
+            if r + g + b < _EMPTY_THRESHOLD:
                 return
 
             from ..lib_xen import mix_pigment
             fg_f = (self._target_rgb[0] / 255.0, self._target_rgb[1] / 255.0, self._target_rgb[2] / 255.0)
-            cv_f = (canvas_rgb[0] / 255.0, canvas_rgb[1] / 255.0, canvas_rgb[2] / 255.0)
+            cv_f = (r / 255.0, g / 255.0, b / 255.0)
 
             t = self._level
             mixed = mix_pigment(fg_f, cv_f, t)
             mr = max(0, min(255, int(mixed[0] * 255)))
             mg = max(0, min(255, int(mixed[1] * 255)))
             mb = max(0, min(255, int(mixed[2] * 255)))
-
-            import time
-            now = time.time()
-            if not hasattr(self, '_debug_last') or now - self._debug_last > 2.0:
-                self._debug_last = now
-                print(f"[auto-mix] pos=({cx},{cy}) fg={fg_rgb} canvas={canvas_rgb} mixed=({mr},{mg},{mb}) t={t:.2f}")
 
             if (mr, mg, mb) == self._last_fg_rgb:
                 return
@@ -227,31 +201,26 @@ class AutoMixEngine(QObject):
             managed = q_to_managed_color(canvas, qc)
             view.setForeGroundColor(managed)
 
-        except Exception as e:
-            import time
-            now = time.time()
-            if not hasattr(self, '_debug_err_last') or now - self._debug_err_last > 5.0:
-                self._debug_err_last = now
-                print(f"[auto-mix] ERROR: {type(e).__name__}: {e}")
+        except Exception:
+            pass
 
-    def _sample_area(self, document, canvas, cx, cy):
+    def _sample_area(self, document, cx, cy):
         """Sample canvas color at position, optionally averaging within radius."""
         if self._mix_radius <= 0:
-            return _read_canvas_pixel(document, canvas, cx, cy)
+            return _read_canvas_pixel(document, cx, cy)
 
-        r, g, b, n = 0, 0, 0, 0
+        r, g, b, a, n = 0, 0, 0, 0, 0
         radius = self._mix_radius
         step = max(1, radius // 2)
         for dy in range(-radius, radius + 1, step):
             for dx in range(-radius, radius + 1, step):
-                px = cx + dx
-                py = cy + dy
-                sample = _read_canvas_pixel(document, canvas, px, py)
+                sample = _read_canvas_pixel(document, cx + dx, cy + dy)
                 if sample is not None:
                     r += sample[0]
                     g += sample[1]
                     b += sample[2]
+                    a += sample[3]
                     n += 1
         if n == 0:
             return None
-        return (r // n, g // n, b // n)
+        return (r // n, g // n, b // n, a // n)
