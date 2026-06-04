@@ -1140,8 +1140,8 @@ class OKLCHSlider(QWidget):
     when the user drags the handle. Top = L 1.0, bottom = L 0.0.
     """
     valueChanged = pyqtSignal(float)
-    SLIDER_W = 6
-    HANDLE_R = 4
+    SLIDER_W = 10
+    HANDLE_R = 6
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1151,7 +1151,7 @@ class OKLCHSlider(QWidget):
         self._use_p3 = False
         self._dragging = False
         self._gradient_pix = None
-        self.setFixedWidth(self.SLIDER_W + 4)
+        self.setFixedWidth(self.SLIDER_W + 8)
         self.setMouseTracking(True)
         self.setMinimumHeight(200)
 
@@ -1223,15 +1223,22 @@ class OKLCHSlider(QWidget):
         if self._dragging:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(167, 192, 128, 40))
-            painter.drawEllipse(int(handle_x) - 10, int(handle_y) - 10, 20, 20)
-        painter.setPen(QPen(QColor(0, 0, 0, 200), 2))
+            painter.drawEllipse(int(handle_x) - 14, int(handle_y) - 14, 28, 28)
+        # Shadow
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 80))
+        painter.drawEllipse(int(handle_x) - self.HANDLE_R + 1, int(handle_y) - self.HANDLE_R + 1,
+                            self.HANDLE_R * 2, self.HANDLE_R * 2)
+        # Main handle
+        painter.setPen(QPen(QColor(0, 0, 0, 180), 1.5))
         painter.setBrush(QColor(255, 255, 255))
         painter.drawEllipse(int(handle_x) - self.HANDLE_R, int(handle_y) - self.HANDLE_R,
                             self.HANDLE_R * 2, self.HANDLE_R * 2)
-        painter.setPen(QPen(QColor(255, 255, 255), 1))
+        # Inner ring for depth
+        painter.setPen(QPen(QColor(200, 200, 200, 150), 1))
         painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(int(handle_x) - self.HANDLE_R + 1, int(handle_y) - self.HANDLE_R + 1,
-                            (self.HANDLE_R - 1) * 2, (self.HANDLE_R - 1) * 2)
+        painter.drawEllipse(int(handle_x) - self.HANDLE_R + 2, int(handle_y) - self.HANDLE_R + 2,
+                            (self.HANDLE_R - 2) * 2, (self.HANDLE_R - 2) * 2)
         painter.end()
 
     def mousePressEvent(self, event):

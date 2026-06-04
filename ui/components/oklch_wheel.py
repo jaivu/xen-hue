@@ -8,13 +8,13 @@ try:
     from PyQt6.QtWidgets import QOpenGLWidget
     from PyQt6.QtGui import QPainter, QColor, QFont, QPixmap, QImage, QPen
     from PyQt6.QtGui import QOpenGLShader, QOpenGLShaderProgram
-    from PyQt6.QtCore import Qt, pyqtSignal
+    from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QPoint
     from PyQt6.QtGui import QPalette
 except Exception:
     from PyQt5.QtWidgets import QOpenGLWidget
     from PyQt5.QtGui import QPainter, QColor, QFont, QPixmap, QImage, QPen
     from PyQt5.QtGui import QOpenGLShader, QOpenGLShaderProgram
-    from PyQt5.QtCore import Qt, pyqtSignal, QPoint
+    from PyQt5.QtCore import Qt, pyqtSignal, QPoint, QTimer
     from PyQt5.QtGui import QPalette
 
 _GL_LIB = None
@@ -57,7 +57,7 @@ uniform vec2  u_res;
 uniform float u_hue;
 uniform float u_cmax;
 uniform float u_p3;
-uniform vec3 u_bg;
+uniform vec3  u_bg;
 
 vec3 oklab_to_linear_srgb(vec3 lab) {
     float l_ = lab.x + 0.3963377774*lab.y + 0.2158037573*lab.z;
@@ -91,7 +91,7 @@ vec3 oklch_to_srgb(float L, float C, float hue) {
     float bv = C * sin(hue);
     vec3 lin = oklab_to_linear_srgb(vec3(L, a, bv));
     if (u_p3 > 0.5) { lin = linear_srgb_to_p3(lin); }
-    vec3 c = clamp(lin, 0.0, 1.0);  // Clamp out‑of‑gamut colors; no longer snap to gray
+    vec3 c = clamp(lin, 0.0, 1.0);
     return vec3(srgb_gamma(c.r), srgb_gamma(c.g), srgb_gamma(c.b));
 }
 
@@ -100,27 +100,32 @@ void main() {
     float sz = min(u_res.x, u_res.y);
     vec2 cent = (gl_FragCoord.xy - u_res * 0.5) / (sz * 0.5);
     float r = length(cent);
-    float inner_r = 0.85;
-    float ring_r = 0.88;
+    float inner_r = 0.82;
+    float ring_r  = 0.87;
     float outer_r = 1.0;
+
     if (r > outer_r) {
         gl_FragColor = vec4(u_bg, 1.0);
         return;
     }
-    if (r > ring_r) {
-        float hue = atan(cent.y, cent.x);
-        gl_FragColor = vec4(oklch_to_srgb(0.65, u_cmax, hue), 1.0);
-        return;
+
+    float hue = atan(cent.y, cent.x);
+    vec3 ring_col = oklch_to_srgb(0.65, u_cmax, hue);
+
+    float gap  = smoothstep(inner_r, ring_r, r);
+    float glow = 1.0 - smoothstep(ring_r, outer_r, r);
+    float ring_alpha = gap * glow;
+
+    if (r <= inner_r) {
+        float L = (cent.y / inner_r + 1.0) * 0.5;
+        float C = (r / inner_r) * u_cmax;
+        L = clamp(L, 0.0, 1.0);
+        C = clamp(C, 0.0, u_cmax);
+        gl_FragColor = vec4(oklch_to_srgb(L, C, u_hue), 1.0);
+    } else {
+        vec3 col = mix(u_bg, ring_col, ring_alpha);
+        gl_FragColor = vec4(col, 1.0);
     }
-    if (r > inner_r) {
-        gl_FragColor = vec4(u_bg, 1.0);
-        return;
-    }
-    float L = (cent.y / inner_r + 1.0) * 0.5;
-    float C = (r / inner_r) * u_cmax;
-    L = clamp(L, 0.0, 1.0);
-    C = clamp(C, 0.0, u_cmax);
-    gl_FragColor = vec4(oklch_to_srgb(L, C, u_hue), 1.0);
 }
 """
 
@@ -143,8 +148,9 @@ class OKLCHWheel(QOpenGLWidget):
 
     C_MAX_SRGB = 0.37
     C_MAX_P3 = 0.50
-    INNER_R = 0.85
-    RING_R = 0.88
+    INNER_R = 0.82
+    RING_R = 0.87
+    OUTER_R = 1.0
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -159,12 +165,34 @@ class OKLCHWheel(QOpenGLWidget):
         self._last_L = 0.5
         self._last_C = 0.5
         self._ring_ts = 0.0
-        # point currently under mouse when dragging inside the inner circle
-        self._drag_point: QPoint | None = None
+        self._drag_point = None
         self._bg_color = self.palette().color(QPalette.Window)
+        self._info_opacity = 0.0
+        self._info_target = 0.0
+        self._info_timer = QTimer(self)
+        self._info_timer.timeout.connect(self._on_info_timer)
+        self._pulse_phase = 0.0
+        self._hover_scale = 1.0
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._on_hide_info)
         self.setMinimumSize(260, 280)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
+
+    def _on_info_timer(self):
+        diff = self._info_target - self._info_opacity
+        if abs(diff) < 0.01:
+            self._info_opacity = self._info_target
+            self._info_timer.stop()
+        else:
+            self._info_opacity += diff * 0.12
+        self.update()
+
+    def _on_hide_info(self):
+        self._info_target = 0.0
+        if not self._info_timer.isActive():
+            self._info_timer.start(33)
 
     def changeEvent(self, event):
         if event.type() == event.Type.PaletteChange:
@@ -255,15 +283,67 @@ class OKLCHWheel(QOpenGLWidget):
     def _get_center_and_sz(self, w, h):
         return w * 0.5, h * 0.5, min(w, h) * 0.5
 
-    def paintEvent(self, event):
-        """Paint Qt overlay (markers, hue dot) over the OpenGL render.
+    def _draw_material_chip(self, painter, x, y, label, color_rgb):
+        w_chip, h_chip = 32, 18
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 60))
+        painter.drawRoundedRect(
+            int(x - w_chip / 2 + 2), int(y - h_chip / 2 + 2),
+            w_chip, h_chip, 4, 4
+        )
+        painter.setPen(QPen(QColor(255, 255, 255), 1.5))
+        painter.setBrush(QColor(*color_rgb))
+        painter.drawRoundedRect(
+            int(x - w_chip / 2), int(y - h_chip / 2),
+            w_chip, h_chip, 4, 4
+        )
+        lum = 0.299 * color_rgb[0] + 0.587 * color_rgb[1] + 0.114 * color_rgb[2]
+        text_color = QColor(0, 0, 0) if lum > 128 else QColor(255, 255, 255)
+        painter.setPen(text_color)
+        font = QFont()
+        font.setPixelSize(9)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.drawText(
+            int(x - w_chip / 2), int(y - h_chip / 2),
+            w_chip, h_chip, Qt.AlignCenter, label
+        )
 
-        If the OpenGL shader is unavailable we fall back to a solid dark
-        background. The hue indicator dot is drawn at the current hue angle.
-        Added visual guides for the inner L/C area: concentric circles for
-        chroma levels, horizontal lines for lightness levels, a crosshair at
-        the current drag point, and live L/C/H values.
-        """
+    def _draw_info_overlay(self, painter):
+        if self._info_opacity < 0.01:
+            return
+        L = self._last_L
+        C = self._last_C
+        hue_deg = (self._hue_rad % (2 * math.pi)) * 180 / math.pi
+
+        w, h = self.width(), self.height()
+        margin = 12
+        card_w, card_h = 100, 60
+
+        if self._drag_point and self._drag_point.y() < card_h + margin * 2:
+            card_x = min(self._drag_point.x() + 15, w - card_w - margin)
+            card_y = self._drag_point.y() + 15
+        else:
+            card_x = w - card_w - margin
+            card_y = margin
+
+        alpha = int(200 * self._info_opacity)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(30, 30, 30, alpha))
+        painter.drawRoundedRect(card_x, card_y, card_w, card_h, 8, 8)
+
+        text_alpha = int(255 * self._info_opacity)
+        painter.setPen(QColor(255, 255, 255, text_alpha))
+        font = QFont("monospace")
+        font.setPixelSize(11)
+        painter.setFont(font)
+        y0 = card_y + 18
+        painter.drawText(card_x + 10, y0, "H {:.0f}\u00b0".format(hue_deg))
+        painter.drawText(card_x + 10, y0 + 16, "C {:.2f}".format(C))
+        painter.drawText(card_x + 10, y0 + 32, "L {:.2f}".format(L))
+
+    def paintEvent(self, event):
+        """Paint Qt overlay (markers, hue dot) over the OpenGL render."""
         if self._gl_ok:
             super().paintEvent(event)
         painter = QPainter(self)
@@ -272,39 +352,59 @@ class OKLCHWheel(QOpenGLWidget):
             painter.fillRect(0, 0, w, h, self._bg_color)
         cx, cy, sz = self._get_center_and_sz(w, h)
         inner_px = sz * self.INNER_R
-        # ==================== Visual guides ====================
-        # Concentric circles (chroma levels)
-        guide_pen = QPen(QColor(255, 255, 255, 30))
+
+        guide_pen = QPen(QColor(255, 255, 255, 18))
+        guide_pen.setWidth(1)
         painter.setPen(guide_pen)
-        for f in [0.2, 0.4, 0.6, 0.8, 1.0]:
+        painter.setBrush(Qt.NoBrush)
+        for f in [0.25, 0.50, 0.75, 1.0]:
             radius = inner_px * f
-            painter.drawEllipse(int(cx - radius), int(cy - radius), int(2 * radius), int(2 * radius))
-        # Crosshair at current drag point (if any)
-        if self._drag_point is not None:
-            cp = self._drag_point
-            cross_pen = QPen(QColor(255, 255, 255, 180))
-            cross_pen.setWidth(1)
-            painter.setPen(cross_pen)
-            painter.drawLine(int(cp.x()) - 6, int(cp.y()), int(cp.x()) + 6, int(cp.y()))
-            painter.drawLine(int(cp.x()), int(cp.y()) - 6, int(cp.x()), int(cp.y()) + 6)
-            # Live values
-            L = (cy - cp.y()) / inner_px * 0.5 + 0.5
-            C = (math.hypot(cp.x() - cx, cp.y() - cy)) / inner_px
-            L = max(0.0, min(1.0, L))
-            C = max(0.0, min(1.0, C))
-            hue_deg = (self._hue_rad % (2 * math.pi)) * 180 / math.pi
-            txt = f"L:{L:.2f} C:{C:.2f} H:{hue_deg:.0f}°"
-            painter.setPen(QColor(255, 255, 255))
-            painter.drawText(int(cp.x()) + 8, int(cp.y()) - 8, txt)
-        # ==================== Existing UI ====================
-        # Hue indicator dot on ring
-        mid_r = sz * (self.INNER_R + self.RING_R) * 0.5
-        dx = math.cos(self._hue_rad) * mid_r
-        dy = -math.sin(self._hue_rad) * mid_r
-        painter.setPen(QColor(255, 255, 255))
-        painter.setBrush(QColor(255, 255, 255, 220))
-        painter.drawEllipse(int(cx + dx) - 4, int(cy + dy) - 4, 8, 8)
-        # Markers (radial C + vertical L)
+            painter.drawEllipse(
+                int(cx - radius), int(cy - radius),
+                int(2 * radius), int(2 * radius)
+            )
+
+        if self._drag_point is not None and self._drag_target == 'inner':
+            dp = self._drag_point
+            pulse = 1.0 + 0.1 * math.sin(self._pulse_phase)
+            dr = int(5 * pulse)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 60))
+            painter.drawEllipse(
+                int(dp.x()) - dr + 1, int(dp.y()) - dr + 1,
+                dr * 2, dr * 2
+            )
+            painter.setPen(QPen(QColor(255, 255, 255), 2))
+            painter.setBrush(QColor(0, 0, 0, 200))
+            painter.drawEllipse(
+                int(dp.x()) - dr, int(dp.y()) - dr,
+                dr * 2, dr * 2
+            )
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(30, 30, 30, 220))
+            inner_dr = max(1, dr - 2)
+            painter.drawEllipse(
+                int(dp.x()) - inner_dr, int(dp.y()) - inner_dr,
+                inner_dr * 2, inner_dr * 2
+            )
+            self._pulse_phase += 0.15
+
+        hue_r = sz * (self.RING_R + self.OUTER_R) * 0.5
+        dx = math.cos(self._hue_rad) * hue_r
+        dy = -math.sin(self._hue_rad) * hue_r
+        dot_x = int(cx + dx)
+        dot_y = int(cy + dy)
+        hue_hue = (self._hue_rad / (2.0 * math.pi)) % 1.0
+        if hue_hue < 0:
+            hue_hue += 1.0
+        hue_color = QColor.fromHsvF(hue_hue, 0.8, 0.9)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 80))
+        painter.drawEllipse(dot_x - 6 + 1, dot_y - 6 + 1, 12, 12)
+        painter.setPen(QPen(QColor(255, 255, 255), 2))
+        painter.setBrush(hue_color)
+        painter.drawEllipse(dot_x - 6, dot_y - 6, 12, 12)
+
         for label, marker in self._markers.items():
             L_norm, C_norm = marker[0], marker[1]
             hue = marker[2] if len(marker) >= 3 else self._hue_rad
@@ -315,19 +415,22 @@ class OKLCHWheel(QOpenGLWidget):
             if abs(hue) > 1.5708:
                 x_off = -x_off
             px, py = int(cx + x_off), int(cy + y_off)
-            color = next((c for lbl, c in _MARKER_INFO if lbl == label), (255, 255, 255))
-            painter.setPen(QColor(0, 0, 0, 200))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawEllipse(px - 8, py - 8, 16, 16)
-            painter.setPen(QColor(*color))
-            painter.setBrush(QColor(*color, 220))
-            painter.drawEllipse(px - 5, py - 5, 10, 10)
-            painter.setPen(QColor(*color))
-            font = QFont()
-            font.setPixelSize(9)
-            font.setBold(True)
-            painter.setFont(font)
-            painter.drawText(px + 10, py + 4, label)
+            color = next(
+                (c for lbl, c in _MARKER_INFO if lbl == label),
+                (255, 255, 255)
+            )
+            dist_from_center = math.hypot(x_off, y_off)
+            offset_x = 0
+            offset_y = 0
+            if dist_from_center > 1:
+                offset_x = int(x_off / dist_from_center * 15)
+                offset_y = int(y_off / dist_from_center * 15)
+            self._draw_material_chip(
+                painter, px + offset_x, py + offset_y, label, color
+            )
+
+        self._draw_info_overlay(painter)
+
         painter.end()
 
     def _dist_to_zone(self, dist, outer_px, inner_px, ring_px):
@@ -343,7 +446,7 @@ class OKLCHWheel(QOpenGLWidget):
         """Handle a pick operation at ``pos``.
 
         ``target`` is either ``'ring'`` or ``'inner'`` (or ``None`` to resolve).
-        * Ring: updates hue with angle un‑wrapping and a dead‑zone check.
+        * Ring: updates hue with angle un-wrapping and a dead-zone check.
         * Inner: computes lightness (L) and chroma (C) based on the radial
           position, stores the drag point for visual feedback and emits
           ``clicked(L, C)``.
@@ -353,7 +456,7 @@ class OKLCHWheel(QOpenGLWidget):
         dx = pos.x() - cx
         dy = cy - pos.y()
         dist = math.sqrt(dx * dx + dy * dy)
-        outer_px = sz * 1.0
+        outer_px = sz * self.OUTER_R
         inner_px = sz * self.INNER_R
         ring_px = sz * self.RING_R
         zone = self._dist_to_zone(dist, outer_px, inner_px, ring_px) if target is None else target
@@ -379,7 +482,6 @@ class OKLCHWheel(QOpenGLWidget):
             return
         if zone == 'gap':
             return
-        # inner: radial C
         self._last_hue = None
         C = dist / inner_px
         L = (dy / inner_px + 1.0) * 0.5
@@ -387,8 +489,11 @@ class OKLCHWheel(QOpenGLWidget):
         C = max(0.0, min(1.0, C))
         self._last_L = L
         self._last_C = C
-        # Store point for crosshair visual guide
         self._drag_point = QPoint(pos.x(), pos.y())
+        self._info_target = 1.0
+        self._hide_timer.stop()
+        if not self._info_timer.isActive():
+            self._info_timer.start(33)
         self.clicked.emit(float(L), float(C))
 
     def _resolve_target(self, pos):
@@ -397,7 +502,7 @@ class OKLCHWheel(QOpenGLWidget):
         dx = pos.x() - cx
         dy = cy - pos.y()
         dist = math.sqrt(dx * dx + dy * dy)
-        outer_px = sz * 1.0
+        outer_px = sz * self.OUTER_R
         inner_px = sz * self.INNER_R
         ring_px = sz * self.RING_R
         return self._dist_to_zone(dist, outer_px, inner_px, ring_px)
@@ -432,5 +537,4 @@ class OKLCHWheel(QOpenGLWidget):
             self._drag_point = None
             self._drag_target = None
             self._last_hue = None
-        
-
+            self._hide_timer.start(800)
