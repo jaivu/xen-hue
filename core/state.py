@@ -99,9 +99,11 @@ class ApplicationState:
         self.__value_range_mode = "off"
 
         # Auto-mix state
-        self.__auto_mix_enabled = False
+        self.__auto_mix_mode = "off"  # "off", "dab"
         self.__auto_mix_level = 0.5
         self.__auto_mix_radius = 0
+        self.__auto_mix_quality = "medium"  # "low", "medium", "high", "ultra"
+        self.__auto_mix_strength = 100  # 0-100, default 100
 
         # Feature toggle for bindings
         self.__material_bindings_enabled = True
@@ -428,12 +430,33 @@ class ApplicationState:
     # ── Auto-mix properties ────────────────────────────────────────────────────
 
     @property
+    def auto_mix_mode(self) -> str:
+        return self.__auto_mix_mode
+
+    @auto_mix_mode.setter
+    def auto_mix_mode(self, value: str):
+        if value in ("off", "dab"):
+            self.__auto_mix_mode = value
+
+    @property
     def auto_mix_enabled(self) -> bool:
-        return self.__auto_mix_enabled
+        return self.__auto_mix_mode != "off"
 
     @auto_mix_enabled.setter
     def auto_mix_enabled(self, value: bool):
-        self.__auto_mix_enabled = bool(value)
+        if value and self.__auto_mix_mode == "off":
+            self.__auto_mix_mode = "dab"
+        elif not value:
+            self.__auto_mix_mode = "off"
+
+    @property
+    def auto_mix_quality(self) -> str:
+        return self.__auto_mix_quality
+
+    @auto_mix_quality.setter
+    def auto_mix_quality(self, value: str):
+        if value in ("low", "medium", "high", "ultra"):
+            self.__auto_mix_quality = value
 
     @property
     def auto_mix_level(self) -> float:
@@ -450,6 +473,14 @@ class ApplicationState:
     @auto_mix_radius.setter
     def auto_mix_radius(self, value: int):
         self.__auto_mix_radius = max(0, int(value))
+
+    @property
+    def auto_mix_strength(self) -> int:
+        return self.__auto_mix_strength
+
+    @auto_mix_strength.setter
+    def auto_mix_strength(self, value: int):
+        self.__auto_mix_strength = max(0, min(100, int(value)))
 
     # ── Local color slots ───────────────────────────────────────────────────────
 
@@ -632,9 +663,11 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "value_range_max", str(self.__value_range[1]))
             k.writeSetting(SETTINGS_KEY, "active_local_idx", str(self.__active_local_idx))
             # Auto-mix persistence
-            k.writeSetting(SETTINGS_KEY, "auto_mix_enabled", str(self.__auto_mix_enabled))
+            k.writeSetting(SETTINGS_KEY, "auto_mix_mode", self.__auto_mix_mode)
             k.writeSetting(SETTINGS_KEY, "auto_mix_level", str(self.__auto_mix_level))
             k.writeSetting(SETTINGS_KEY, "auto_mix_radius", str(self.__auto_mix_radius))
+            k.writeSetting(SETTINGS_KEY, "auto_mix_quality", self.__auto_mix_quality)
+            k.writeSetting(SETTINGS_KEY, "auto_mix_strength", str(self.__auto_mix_strength))
 
         except Exception:
             pass
@@ -755,10 +788,14 @@ class ApplicationState:
             vr_max = float(k.readSetting(SETTINGS_KEY, "value_range_max", "1.0"))
             self.__value_range = (vr_min, vr_max)
             self.__active_local_idx = int(k.readSetting(SETTINGS_KEY, "active_local_idx", "-1"))
-            # Auto-mix persistence
-            self.__auto_mix_enabled = k.readSetting(SETTINGS_KEY, "auto_mix_enabled", "False") == "True"
+            # Always start with auto-mix OFF regardless of saved state
+            self.__auto_mix_mode = "off"
             self.__auto_mix_level = float(k.readSetting(SETTINGS_KEY, "auto_mix_level", "0.5"))
             self.__auto_mix_radius = int(k.readSetting(SETTINGS_KEY, "auto_mix_radius", "0"))
+            loaded_quality = k.readSetting(SETTINGS_KEY, "auto_mix_quality", "medium")
+            if loaded_quality in ("low", "medium", "high", "ultra"):
+                self.__auto_mix_quality = loaded_quality
+            self.__auto_mix_strength = int(k.readSetting(SETTINGS_KEY, "auto_mix_strength", "100"))
 
             # Load local colors using Krita's settings API (Flatpak-safe)
             local_colors_count = int(k.readSetting(SETTINGS_KEY, "local_colors_count", "0"))

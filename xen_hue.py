@@ -114,6 +114,11 @@ class ZenDocker(DockWidget):
     def closeEvent(self, event):
         """Save settings when dock closes."""
         try:
+            if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
+                self.color_manager.auto_mix_engine.restore_fg()
+        except Exception:
+            pass
+        try:
             self.app.save_settings()
         except Exception:
             pass
@@ -183,9 +188,14 @@ class ZenDocker(DockWidget):
             self.color_manager.slot_add_local_color()
 
     def _toggle_automix(self):
-        """Toggle auto-mix via shortcut."""
-        if self.color_manager:
-            self.color_manager.auto_mix_toggle.toggle()
+        """Toggle auto-mix: off <-> dab."""
+        if not self.color_manager:
+            return
+        current = self.app.auto_mix_mode
+        new_mode = "off" if current != "off" else "dab"
+        self.app.auto_mix_mode = new_mode
+        self.color_manager.auto_mix_engine.mode = new_mode
+        self.color_manager.auto_mix_toggle.setChecked(new_mode != "off")
 
     # ══════════════════════════════════════════════════════════════════════════
     # UI SETUP
@@ -197,6 +207,9 @@ class ZenDocker(DockWidget):
             if self.color_manager:
                 self.color_manager._rebuild_locals_row()
                 self.color_manager.palette_observer.refresh(self.app.local_colors)
+        else:
+            if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
+                self.color_manager.auto_mix_engine.restore_fg()
 
     def setup_ui(self):
         top_layout = QVBoxLayout()

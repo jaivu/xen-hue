@@ -23,6 +23,12 @@ from .core.utils import (
     copy_managed_color,
 )
 
+try:
+    from PyQt6.QtGui import QColor
+except ImportError:
+    from PyQt5.QtGui import QColor
+from .core.utils import q_to_managed_color
+
 # Re-export for backward compatibility
 __all__ = ['App', 'SETTINGS_KEY', 'VERSION']
 
@@ -41,6 +47,7 @@ class App:
         
         # Create compute engines
         self._color_engine = ColorEngine(self._state)
+        self._auto_mix_engine = None  # set by ColorManager after creation
     
     # ── State Properties (delegated) ────────────────────────────────────────
     
@@ -288,6 +295,14 @@ class App:
     # ── Auto-Mix Properties (delegated) ────────────────────────────────────
 
     @property
+    def auto_mix_mode(self) -> str:
+        return self._state.auto_mix_mode
+
+    @auto_mix_mode.setter
+    def auto_mix_mode(self, value: str):
+        self._state.auto_mix_mode = value
+
+    @property
     def auto_mix_enabled(self) -> bool:
         return self._state.auto_mix_enabled
 
@@ -296,12 +311,28 @@ class App:
         self._state.auto_mix_enabled = value
 
     @property
+    def auto_mix_quality(self) -> str:
+        return self._state.auto_mix_quality
+
+    @auto_mix_quality.setter
+    def auto_mix_quality(self, value: str):
+        self._state.auto_mix_quality = value
+
+    @property
     def auto_mix_level(self) -> float:
         return self._state.auto_mix_level
 
     @auto_mix_level.setter
     def auto_mix_level(self, value: float):
         self._state.auto_mix_level = value
+
+    @property
+    def auto_mix_strength(self) -> int:
+        return self._state.auto_mix_strength
+
+    @auto_mix_strength.setter
+    def auto_mix_strength(self, value: int):
+        self._state.auto_mix_strength = value
 
     @property
     def auto_mix_radius(self) -> int:
@@ -375,13 +406,28 @@ class App:
         if canvas is not None:
             return canvas.view().foregroundColor()
         raise ValueError('no active canvas.')
+
+    def intent_color(self) -> ManagedColor:
+        """Return the artist's intended color, bypassing auto-mix paint contamination.
+        
+        When auto-mix is active, foregroundColor() returns the temporary paint_color.
+        This method returns base_color_rgb instead, which is the artist's selected color.
+        """
+        engine = self._auto_mix_engine
+        if engine is not None and engine.enabled and engine.base_color_rgb is not None:
+            r, g, b = engine.base_color_rgb
+            canvas = self.canvas
+            if canvas is not None:
+                qc = QColor.fromRgbF(r / 255.0, g / 255.0, b / 255.0)
+                return q_to_managed_color(canvas, qc)
+        return self.foregroundColor()
     
     def sync(self):
         canvas = self.canvas
         if canvas is None or canvas.view() is None:
             return
         active_view = self.krita_instance.activeWindow().activeView()
-        new_color = active_view.foregroundColor()
+        new_color = self.intent_color()
 
         if self._state.active_local_idx >= 0:
             try:
@@ -424,13 +470,13 @@ class App:
             raise ValueError('No active canvas')
     
     def try_update_main_light(self) -> ManagedColor:
-        managed_color = self.foregroundColor()
+        managed_color = self.intent_color()
         self._state.main_light.color = managed_color
         self.save_settings()
         return managed_color
     
     def try_update_ambient_light(self) -> ManagedColor:
-        managed_color = self.foregroundColor()
+        managed_color = self.intent_color()
         self._state.ambient_light.color = managed_color
         self.save_settings()
         return managed_color

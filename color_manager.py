@@ -24,6 +24,17 @@ from .lib_xen import mix_pigment, to_hsluv, value_shift, saturation_shift, hue_s
 import math
 import time
 import numpy as np
+import os
+
+_AM_LOG = os.path.join(os.path.expanduser("~"), "xen_hue_automix.log")
+
+def _am_log(msg):
+    try:
+        with open(_AM_LOG, "a") as f:
+            f.write(msg + "\n")
+        f.close()
+    except Exception:
+        pass
 from .core.utils import (
     q_to_managed_color,
     managed_to_q_color,
@@ -1909,9 +1920,11 @@ class ColorManager(QWidget):
 
         # Auto-mix engine
         self.auto_mix_engine = AutoMixEngine(self.app, parent=self)
-        self.auto_mix_engine.enabled = self.app.auto_mix_enabled
-        self.auto_mix_engine.level = self.app.auto_mix_level
+        self.auto_mix_engine.mode = self.app.auto_mix_mode
+        self.auto_mix_engine.mix_strength = self.app.auto_mix_strength
         self.auto_mix_engine.mix_radius = self.app.auto_mix_radius
+        self.auto_mix_engine.quality = self.app.auto_mix_quality
+        self.app._auto_mix_engine = self.auto_mix_engine
 
         # ⚡ Refresh UI to show persisted local colors
         # This ensures colors loaded from load_settings() appear in the chips panel
@@ -2295,23 +2308,77 @@ class ColorManager(QWidget):
         automix_section = CollapsibleSection("AUTO-MIX")
 
         am_toggle_row = QHBoxLayout()
-        am_lbl = QLabel("Spectral mixing")
-        am_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
-        self.auto_mix_toggle = ToggleSwitch()
-        self.auto_mix_toggle.setToolTip("Auto-mix foreground with canvas color\nusing Mixbox pigment mixing (latent space)")
-        self.auto_mix_toggle.setChecked(self.app.auto_mix_enabled)
+        self.auto_mix_toggle = QCheckBox("Auto-Mix (PER DAB)")
+        self.auto_mix_toggle.setChecked(self.app.auto_mix_mode != "off")
+        self.auto_mix_toggle.setToolTip(
+            "Toggle Auto-Mix on/off.\n"
+            "When ON: Continuously mixes FG with canvas colors (PER DAB).\n"
+            "Uses caching and distance-based optimization.\n"
+            "Mix Strength controls contamination amount."
+        )
         self.auto_mix_toggle.toggled.connect(self._on_auto_mix_toggled)
-        am_toggle_row.addWidget(am_lbl)
         am_toggle_row.addWidget(self.auto_mix_toggle)
-        am_toggle_row.addStretch()
         automix_section.add_layout(am_toggle_row)
 
-        am_level_row = self._make_slider_row_with_icon(
-            "mix", "Mix level", int(self.app.auto_mix_level * 100),
-            "auto_mix_level_slider", "auto_mix_level_label",
-            self._on_auto_mix_level_changed, label_text="Level"
+        # Quality preset (visible only in per-dab mode)
+        am_quality_row = QHBoxLayout()
+        am_quality_lbl = QLabel("Quality")
+        am_quality_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        self.auto_mix_quality_combo = QComboBox()
+        self.auto_mix_quality_combo.addItems(["LOW (10px)", "MEDIUM (5px)", "HIGH (2px)", "ULTRA (0px)"])
+        self.auto_mix_quality_combo.setToolTip(
+            "Recompute distance threshold for per-dab mode.\n"
+            "LOW: recompute every 10px. MEDIUM: 5px. HIGH: 2px. ULTRA: every dab."
         )
-        automix_section.add_layout(am_level_row)
+        quality_map = {"low": 0, "medium": 1, "high": 2, "ultra": 3}
+        rev_quality = {0: "low", 1: "medium", 2: "high", 3: "ultra"}
+        self.auto_mix_quality_combo.setCurrentIndex(quality_map.get(self.app.auto_mix_quality, 1))
+        self.auto_mix_quality_combo.currentIndexChanged.connect(
+            lambda idx: self._on_auto_mix_quality_changed(rev_quality.get(idx, "medium"))
+        )
+        am_quality_row.addWidget(am_quality_lbl)
+        am_quality_row.addWidget(self.auto_mix_quality_combo, 1)
+        am_quality_widget = QWidget()
+        am_quality_widget.setLayout(am_quality_row)
+        automix_section.add_widget(am_quality_widget)
+        self._am_quality_widget = am_quality_widget
+        self._am_quality_lbl = am_quality_lbl
+        self._am_quality_combo = self.auto_mix_quality_combo
+
+        # Preset buttons
+        am_preset_row = QHBoxLayout()
+        am_preset_row.setSpacing(4)
+        am_preset_lbl = QLabel("Preset")
+        am_preset_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        am_preset_row.addWidget(am_preset_lbl)
+
+        _preset_style = (
+            "QPushButton { font-size: 8px; padding: 2px 8px; border: 1px solid #475258; "
+            "border-radius: 3px; background: #232A2E; color: #7A8478; } "
+            "QPushButton:hover { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
+        )
+        self._am_preset_btns = []
+        for name, strength, quality, radius in [
+            ("Subtle", 30, "medium", 0),
+            ("Balanced", 60, "medium", 0),
+            ("Strong", 85, "high", 0),
+            ("Wet", 100, "ultra", 0),
+        ]:
+            btn = QPushButton(name)
+            btn.setStyleSheet(_preset_style)
+            btn.setToolTip(f"Strength: {strength}% | Quality: {quality} | Radius: {radius}px")
+            btn.clicked.connect(lambda checked, s=strength, q=quality, r=radius: self._apply_auto_mix_preset(s, q, r))
+            am_preset_row.addWidget(btn)
+            self._am_preset_btns.append(btn)
+        automix_section.add_layout(am_preset_row)
+
+        am_strength_row = self._make_slider_row_with_icon(
+            "mix", "Controls how strongly Auto-Mix influences the final paint color. 0%: Use selected color only. 100%: Use full Mixbox result.",
+            self.app.auto_mix_strength,
+            "auto_mix_strength_slider", "auto_mix_strength_label",
+            self._on_auto_mix_strength_changed, label_text="Strength"
+        )
+        automix_section.add_layout(am_strength_row)
 
         am_radius_row = self._make_slider_row_with_icon(
             "droplet", "Sample radius (px)", self.app.auto_mix_radius,
@@ -2380,20 +2447,48 @@ class ColorManager(QWidget):
         self._show_status(f"OKLCH renderer: {mode}")
 
     def _on_auto_mix_toggled(self, checked):
-        self.app.auto_mix_enabled = checked
-        self.auto_mix_engine.enabled = checked
-        status = "ON" if checked else "OFF"
-        self._show_status(f"Auto-mix: {status}")
+        _am_log(f"[AM] _on_auto_mix_toggled: checked={checked}")
+        mode = "dab" if checked else "off"
+        self.app.auto_mix_mode = mode
+        self.auto_mix_engine.mode = mode
+        _am_log(f"[AM] _on_auto_mix_toggled: done, engine.mode={self.auto_mix_engine.mode!r}")
+        self._show_status(f"Auto-mix: {mode.upper()}")
 
-    def _on_auto_mix_level_changed(self, val):
-        level = val / 100.0
-        self.app.auto_mix_level = level
-        self.auto_mix_engine.level = level
+    def _on_auto_mix_quality_changed(self, quality):
+        self.app.auto_mix_quality = quality
+        self.auto_mix_engine.quality = quality
+
+    def _on_auto_mix_strength_changed(self, val):
+        _am_log(f"[AM] strength_changed: val={val}")
+        strength = int(val)
+        self.app.auto_mix_strength = strength
+        self.auto_mix_engine.mix_strength = strength
+        _am_log(f"[AM] strength_changed: engine.mix_strength={self.auto_mix_engine.mix_strength}")
 
     def _on_auto_mix_radius_changed(self, val):
+        _am_log(f"[AM] radius_changed: val={val}")
         radius = int(val)
         self.app.auto_mix_radius = radius
         self.auto_mix_engine.mix_radius = radius
+
+    def _apply_auto_mix_preset(self, strength, quality, radius):
+        self.app.auto_mix_strength = strength
+        self.auto_mix_engine.mix_strength = strength
+        self.auto_mix_strength_slider.setValue(strength)
+
+        quality_idx = {"low": 0, "medium": 1, "high": 2, "ultra": 3}.get(quality, 1)
+        self.auto_mix_quality_combo.setCurrentIndex(quality_idx)
+        # Direct assignment in case setCurrentIndex doesn't fire signal (index already same)
+        self.app.auto_mix_quality = quality
+        self.auto_mix_engine.quality = quality
+
+        self.app.auto_mix_radius = radius
+        self.auto_mix_engine.mix_radius = radius
+        self.auto_mix_radius_slider.setValue(radius)
+
+        self.auto_mix_engine._reset_cache()
+        _am_log(f"[AM] preset applied: strength={strength} quality={quality} radius={radius} engine.strength={self.auto_mix_engine.mix_strength} engine.quality={self.auto_mix_engine.quality}")
+        self._show_status(f"Auto-mix preset: {strength}% | {quality} | {radius}px")
 
     def _build_hue_journey_ui(self):
         container = QWidget()
@@ -3247,7 +3342,7 @@ class ColorManager(QWidget):
             self._show_status("⚠️ Max 24 local colors")
             return
         try:
-            color = self.app.foregroundColor()
+            color = self.app.intent_color()
             self.app.add_local_color(color, binding=None)
             self._rebuild_locals_row()
             if hasattr(self, "palette_observer"):

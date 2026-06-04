@@ -1,6 +1,12 @@
 """
-Auto-mix engine - mixes foreground color with canvas color using Mixbox pigment model.
-Inspired by KritaColorPlus. Uses QTimer polling + mix_pigment from lib_xen.
+Auto-mix engine - OFF and PER DAB modes.
+Uses Mixbox pigment mixing via lib_xen with mix strength control.
+
+Shadow variable model (inspired by KritaColorPlus):
+  base_color = shadow variable — artist's intended color, never modified by timer
+  The timer writes mixed color directly to Krita's FG selector.
+  FG is restored to base_color only on: canvas-leave, toggle-off, mode-to-off.
+  No per-stroke restore needed — eliminates race conditions.
 """
 
 try:
@@ -11,8 +17,28 @@ except ImportError:
     from PyQt5.QtGui import QCursor, QColor
 
 import struct
+import math
+import os
+
+_AM_LOG = os.path.join(os.path.expanduser("~"), "xen_hue_automix.log")
+
+def _am_log(msg):
+    try:
+        with open(_AM_LOG, "a") as f:
+            f.write(msg + "\n")
+        f.close()
+    except Exception:
+        pass
 
 _EMPTY_THRESHOLD = 10
+
+_QUALITY_DIST = {
+    "low": 10,
+    "medium": 5,
+    "high": 2,
+    "ultra": 0,
+}
+
 
 def _get_document():
     try:
@@ -23,7 +49,6 @@ def _get_document():
 
 
 def _read_canvas_pixel(document, x, y):
-    """Read pixel from active node. Returns (r, g, b, a) or None."""
     try:
         x = max(0, min(x, document.width() - 1))
         y = max(0, min(y, document.height() - 1))
@@ -40,6 +65,7 @@ def _read_canvas_pixel(document, x, y):
 
 
 _canvas_widget = None
+
 
 def _find_canvas_widget():
     global _canvas_widget
@@ -61,7 +87,6 @@ def _find_canvas_widget():
 
 
 def _get_cursor_canvas_pos(canvas):
-    """Return (canvas_x, canvas_y) or None."""
     try:
         zoom = canvas.zoomLevel()
         if zoom <= 0:
@@ -84,35 +109,228 @@ def _get_cursor_canvas_pos(canvas):
         return None
 
 
+def _color_diff_rgb(c1, c2):
+    if c1 is None or c2 is None:
+        return float('inf')
+    dr = c1[0] - c2[0]
+    dg = c1[1] - c2[1]
+    db = c1[2] - c2[2]
+    return dr * dr + dg * dg + db * db
+
+
+def _distance_xy(p1, p2):
+    if p1 is None or p2 is None:
+        return float('inf')
+    dx = p1[0] - p2[0]
+    dy = p1[1] - p2[1]
+    return math.sqrt(dx * dx + dy * dy)
+
+
 class AutoMixEngine(QObject):
-    """Timer-based auto-mix: reads canvas color, mixes with target, sets FG."""
+    """Timer-based auto-mix with OFF and PER DAB modes and color ownership protection."""
 
     POLL_MS = 40
+    _active_engine = None
+    _all_engines = []  # Track all engine instances for cross-engine kill
 
     def __init__(self, app_ref, parent=None):
         super().__init__(parent)
         self._app = app_ref
-        self._enabled = False
+        self._mode = "off"
         self._level = 0.5
         self._mix_radius = 0
-        self._target_rgb = None
+        self._quality = "medium"
+        self._mix_strength = 100  # 0-100, default 100
+
+        # Color ownership: base_color is the artist's selected color
+        self._base_color_rgb = None
+        self._paint_color_rgb = None
+        self._is_mixing = False
         self._last_fg_rgb = None
+        self._painting = False
+        self._tick_active = False
+
+        # Per-dab cache
+        self._dab_cache_canvas_rgb = None
+        self._dab_cache_result_rgb = None
+        self._dab_cache_cursor_pos = None
+
+        AutoMixEngine._all_engines.append(self)
+
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
+        # Connect to Krita painting signals
+        self._connect_painting_signals()
+
+    def _connect_painting_signals(self):
+        """Connect to Krita canvas signals and install event filter for leave detection."""
+        try:
+            from krita import Krita
+            krita = Krita.instance()
+            window = krita.activeWindow()
+            if window is None:
+                return
+            view = window.activeView()
+            if view is None:
+                return
+            canvas = view.canvas()
+            if canvas is None:
+                return
+            v = canvas.view()
+            if v is None:
+                return
+            if hasattr(v, 'paintingStarted'):
+                v.paintingStarted.connect(self._on_painting_started)
+            if hasattr(v, 'paintingFinished'):
+                v.paintingFinished.connect(self._on_painting_finished)
+            # Install event filter on canvas widget for leave-to-restore
+            widget = _find_canvas_widget()
+            if widget is not None:
+                widget.installEventFilter(self)
+        except Exception:
+            pass
+
+    def _on_painting_started(self):
+        self._painting = True
+
+    def _on_painting_finished(self, cancelled=False):
+        self._painting = False
+
+    def _on_canvas_leave(self):
+        """Restore FG to shadow when mouse leaves canvas (KritaColorPlus pattern)."""
+        if self._mode != "off" and self._base_color_rgb is not None:
+            self.restore_fg()
+
+    def eventFilter(self, obj, event):
+        try:
+            from PyQt6.QtCore import QEvent
+        except ImportError:
+            from PyQt5.QtCore import QEvent
+        if event.type() == QEvent.Leave:
+            self._on_canvas_leave()
+        return super().eventFilter(obj, event)
+
+    def _read_fg_rgb(self):
+        """Read current FG color as RGB tuple."""
+        try:
+            canvas = self._app.canvas
+            if canvas is None:
+                return None
+            view = canvas.view()
+            if view is None:
+                return None
+            fg = view.foregroundColor()
+            if fg is None:
+                return None
+            fg_color = fg.colorForCanvas(canvas)
+            return (
+                max(0, min(255, int(fg_color.redF() * 255))),
+                max(0, min(255, int(fg_color.greenF() * 255))),
+                max(0, min(255, int(fg_color.blueF() * 255))),
+            )
+        except Exception:
+            return None
+
+    def _capture_base_color(self):
+        """Read FG and store as base_color. Call when user explicitly picks a color."""
+        rgb = self._read_fg_rgb()
+        if rgb is not None:
+            self._base_color_rgb = rgb
+            self._paint_color_rgb = None
+            self._last_fg_rgb = None
+            self._dab_cache_canvas_rgb = None
+            self._dab_cache_result_rgb = None
+            self._dab_cache_cursor_pos = None
+
+    def restore_fg(self):
+        """Restore FG to base_color. Safe to call externally."""
+        _am_log(f"[AM] restore_fg: base={self._base_color_rgb}")
+        if self._base_color_rgb is None:
+            _am_log("[AM] restore_fg: base is None, skipping")
+            return
+        try:
+            canvas = self._app.canvas
+            if canvas is None:
+                return
+            view = canvas.view()
+            if view is None:
+                return
+            from ..core.utils import q_to_managed_color
+            r, g, b = self._base_color_rgb
+            qc = QColor.fromRgbF(r / 255.0, g / 255.0, b / 255.0)
+            managed = q_to_managed_color(canvas, qc)
+            self._is_mixing = True
+            try:
+                view.setForeGroundColor(managed)
+            finally:
+                self._is_mixing = False
+            self._last_fg_rgb = None
+        except Exception:
+            self._is_mixing = False
+
+    @property
+    def base_color_rgb(self):
+        return self._base_color_rgb
+
+    @property
+    def mode(self):
+        return self._mode
+
+    @mode.setter
+    def mode(self, val):
+        _am_log(f"[AM] mode setter: val={val!r} current={self._mode!r}")
+        new_mode = str(val) if val in ("off", "dab") else "off"
+        if new_mode == self._mode:
+            return
+        old_mode = self._mode
+        self._mode = new_mode
+        if self._mode == "off":
+            self._tick_active = False
+            try:
+                self._timer.timeout.disconnect(self._tick)
+            except (TypeError, RuntimeError):
+                pass
+            self._timer.stop()
+            if old_mode != "off":
+                self.restore_fg()
+            self._reset_cache()
+            self._base_color_rgb = None
+            AutoMixEngine._active_engine = None
+            _am_log(f"[AM] mode -> off: timer stopped, restore_fg called, base cleared")
+        else:
+            if old_mode == "off":
+                self._capture_base_color()
+            self._reset_cache()
+            # Kill all other engines immediately — don't wait for zombie detection
+            for eng in list(AutoMixEngine._all_engines):
+                if eng is not self and eng._mode != "off":
+                    eng._mode = "off"
+                    eng._tick_active = False
+                    try:
+                        eng._timer.timeout.disconnect(eng._tick)
+                    except (TypeError, RuntimeError):
+                        pass
+                    eng._timer.stop()
+                    _am_log(f"[AM] killed sibling engine timer in mode setter")
+            try:
+                self._timer.timeout.connect(self._tick)
+            except (TypeError, RuntimeError):
+                pass
+            self._timer.start(self.POLL_MS)
+            AutoMixEngine._active_engine = self
+
     @property
     def enabled(self):
-        return self._enabled
+        return self._mode != "off"
 
     @enabled.setter
     def enabled(self, val):
-        self._enabled = bool(val)
-        if self._enabled:
-            self._timer.start(self.POLL_MS)
+        if val:
+            if self._mode == "off":
+                self.mode = "dab"
         else:
-            self._timer.stop()
-            self._last_fg_rgb = None
-            self._target_rgb = None
+            self.mode = "off"
 
     @property
     def level(self):
@@ -130,82 +348,196 @@ class AutoMixEngine(QObject):
     def mix_radius(self, val):
         self._mix_radius = max(0, int(val))
 
+    @property
+    def quality(self):
+        return self._quality
+
+    @quality.setter
+    def quality(self, val):
+        if val in ("low", "medium", "high", "ultra"):
+            self._quality = val
+
+    @property
+    def mix_strength(self):
+        return self._mix_strength
+
+    @mix_strength.setter
+    def mix_strength(self, val):
+        self._mix_strength = max(0, min(100, int(val)))
+
     def set_target_rgb(self, rgb):
-        self._target_rgb = tuple(int(max(0, min(255, v))) for v in rgb)
+        self._base_color_rgb = tuple(int(max(0, min(255, v))) for v in rgb)
 
     def start(self):
-        if self._enabled:
+        if self._mode != "off":
             self._timer.start(self.POLL_MS)
 
     def stop(self):
         self._timer.stop()
 
+    def _reset_cache(self):
+        self._paint_color_rgb = None
+        self._last_fg_rgb = None
+        self._dab_cache_canvas_rgb = None
+        self._dab_cache_result_rgb = None
+        self._dab_cache_cursor_pos = None
+
     def _tick(self):
-        if not self._enabled:
+        _am_log("[AM] _tick FIRED")
+        if AutoMixEngine._active_engine is not self:
+            _am_log(f"[AM] _tick: zombie engine, stopping timer, setting mode=off")
+            try:
+                self._timer.timeout.disconnect(self._tick)
+            except (TypeError, RuntimeError):
+                pass
+            self._timer.stop()
+            self._mode = "off"
+            self._tick_active = False
             return
+        if self._mode == "off":
+            _am_log("[AM] _tick EXIT: mode=off")
+            self._timer.stop()
+            return
+        if self._tick_active:
+            _am_log("[AM] _tick EXIT: tick_active=True")
+            return
+        self._tick_active = True
         try:
             canvas = self._app.canvas
             if canvas is None:
+                _am_log("[AM] _tick EXIT: canvas=None")
                 return
+            if self._mode == "off":
+                _am_log("[AM] _tick EXIT: mode=off (mid)")
+                return
+
+            if not self._is_mixing:
+                current_fg = self._read_fg_rgb()
+                if current_fg is not None:
+                    if self._base_color_rgb is None:
+                        self._base_color_rgb = current_fg
+                    elif current_fg != self._paint_color_rgb and current_fg != self._base_color_rgb:
+                        self._base_color_rgb = current_fg
+                        self._paint_color_rgb = None
+                        self._last_fg_rgb = None
+                        self._dab_cache_canvas_rgb = None
+                        self._dab_cache_result_rgb = None
+                        self._dab_cache_cursor_pos = None
+
+            if self._base_color_rgb is None:
+                _am_log("[AM] _tick EXIT: base_color_rgb=None")
+                return
+
             document = _get_document()
             if document is None:
+                _am_log("[AM] _tick EXIT: document=None")
                 return
             view = canvas.view()
             if view is None:
+                _am_log("[AM] _tick EXIT: view=None")
                 return
-
-            fg = view.foregroundColor()
-            if fg is None:
-                return
-            fg_color = fg.colorForCanvas(canvas)
-            fg_rgb = (
-                max(0, min(255, int(fg_color.redF() * 255))),
-                max(0, min(255, int(fg_color.greenF() * 255))),
-                max(0, min(255, int(fg_color.blueF() * 255))),
-            )
-
-            if self._target_rgb is None:
-                self._target_rgb = fg_rgb
 
             pos = _get_cursor_canvas_pos(canvas)
             if pos is None:
+                _am_log("[AM] _tick EXIT: pos=None")
                 return
             cx, cy = pos
 
-            canvas_rgb = self._sample_area(document, cx, cy)
-            if canvas_rgb is None:
+            _am_log(f"[AM] _tick: mode={self._mode} base={self._base_color_rgb} cursor=({cx},{cy})")
+
+            if self._mode == "dab":
+                self._tick_dab(document, view, canvas, cx, cy)
+
+        except Exception as e:
+            _am_log(f"[AM] _tick EXCEPTION: {e}")
+        finally:
+            self._tick_active = False
+
+    def _tick_dab(self, document, view, canvas, cx, cy):
+        if self._mode != "dab":
+            return
+        _am_log(f"[AM] _tick_dab: base={self._base_color_rgb} cache_canvas={self._dab_cache_canvas_rgb} cache_result={self._dab_cache_result_rgb}")
+        canvas_rgb = self._sample_area(document, cx, cy)
+        if canvas_rgb is None:
+            return
+
+        r, g, b, a = canvas_rgb
+        if a < _EMPTY_THRESHOLD:
+            return
+        if r + g + b < _EMPTY_THRESHOLD:
+            return
+
+        if not self._mode == "dab":
+            return
+
+        cursor_pos = (cx, cy)
+        dist = _distance_xy(cursor_pos, self._dab_cache_cursor_pos)
+        min_dist = _QUALITY_DIST.get(self._quality, 5)
+
+        canvas_similar = _color_diff_rgb(
+            (r, g, b), self._dab_cache_canvas_rgb
+        ) < 2500
+
+        if canvas_similar and dist < min_dist:
+            if self._dab_cache_result_rgb is not None:
+                if self._dab_cache_result_rgb != self._last_fg_rgb:
+                    self._last_fg_rgb = self._dab_cache_result_rgb
+                    self._paint_color_rgb = self._dab_cache_result_rgb
+                    self._apply_fg_color(canvas, view, self._dab_cache_result_rgb)
                 return
 
-            r, g, b, a = canvas_rgb
-            if a < _EMPTY_THRESHOLD:
-                return
-            if r + g + b < _EMPTY_THRESHOLD:
-                return
+        mixed = self._mix_colors(self._base_color_rgb, (r, g, b))
+        if mixed is None:
+            return
 
+        self._dab_cache_canvas_rgb = (r, g, b)
+        self._dab_cache_result_rgb = mixed
+        self._dab_cache_cursor_pos = cursor_pos
+
+        if mixed == self._last_fg_rgb:
+            return
+        self._last_fg_rgb = mixed
+        self._paint_color_rgb = mixed
+
+        self._apply_fg_color(canvas, view, mixed)
+
+    def _mix_colors(self, base_rgb, canvas_rgb):
+        try:
             from ..lib_xen import mix_pigment
-            fg_f = (self._target_rgb[0] / 255.0, self._target_rgb[1] / 255.0, self._target_rgb[2] / 255.0)
-            cv_f = (r / 255.0, g / 255.0, b / 255.0)
+            base_f = (base_rgb[0] / 255.0, base_rgb[1] / 255.0, base_rgb[2] / 255.0)
+            cv_f = (canvas_rgb[0] / 255.0, canvas_rgb[1] / 255.0, canvas_rgb[2] / 255.0)
+            mixbox_result = mix_pigment(base_f, cv_f, 1.0)
+            strength = self._mix_strength / 100.0
+            lerped = (
+                base_f[0] + strength * (mixbox_result[0] - base_f[0]),
+                base_f[1] + strength * (mixbox_result[1] - base_f[1]),
+                base_f[2] + strength * (mixbox_result[2] - base_f[2]),
+            )
+            mr = max(0, min(255, int(lerped[0] * 255)))
+            mg = max(0, min(255, int(lerped[1] * 255)))
+            mb = max(0, min(255, int(lerped[2] * 255)))
+            return (mr, mg, mb)
+        except Exception:
+            return None
 
-            t = self._level
-            mixed = mix_pigment(fg_f, cv_f, t)
-            mr = max(0, min(255, int(mixed[0] * 255)))
-            mg = max(0, min(255, int(mixed[1] * 255)))
-            mb = max(0, min(255, int(mixed[2] * 255)))
-
-            if (mr, mg, mb) == self._last_fg_rgb:
-                return
-            self._last_fg_rgb = (mr, mg, mb)
-
+    def _apply_fg_color(self, canvas, view, rgb_tuple):
+        if self._mode != "dab":
+            _am_log(f"[AM] _apply_fg_color BLOCKED — mode={self._mode!r}")
+            return
+        try:
             from ..core.utils import q_to_managed_color
+            mr, mg, mb = rgb_tuple
             qc = QColor.fromRgbF(mr / 255.0, mg / 255.0, mb / 255.0)
             managed = q_to_managed_color(canvas, qc)
-            view.setForeGroundColor(managed)
-
+            self._is_mixing = True
+            try:
+                view.setForeGroundColor(managed)
+            finally:
+                self._is_mixing = False
         except Exception:
-            pass
+            self._is_mixing = False
 
     def _sample_area(self, document, cx, cy):
-        """Sample canvas color at position, optionally averaging within radius."""
         if self._mix_radius <= 0:
             return _read_canvas_pixel(document, cx, cy)
 

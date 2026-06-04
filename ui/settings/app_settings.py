@@ -226,6 +226,8 @@ class ShortcutEditor(QWidget):
             self.app.shortcut_clear_bind = shortcut
         elif setting_key == "shortcut_add_local":
             self.app.shortcut_add_local = shortcut
+        elif setting_key == "shortcut_automix":
+            self.app.shortcut_automix = shortcut
 
         docker = self.app.dock_widget
         shortcut_map = {
@@ -233,6 +235,7 @@ class ShortcutEditor(QWidget):
             "shortcut_bind": "shortcut_bind",
             "shortcut_clear_bind": "shortcut_clear_bind",
             "shortcut_add_local": "shortcut_add_local",
+            "shortcut_automix": "shortcut_automix",
         }
         attr = shortcut_map.get(setting_key)
         if attr and hasattr(docker, attr):
