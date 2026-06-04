@@ -24,17 +24,7 @@ from .lib_xen import mix_pigment, to_hsluv, value_shift, saturation_shift, hue_s
 import math
 import time
 import numpy as np
-import os
 
-_AM_LOG = os.path.join(os.path.expanduser("~"), "xen_hue_automix.log")
-
-def _am_log(msg):
-    try:
-        with open(_AM_LOG, "a") as f:
-            f.write(msg + "\n")
-        f.close()
-    except Exception:
-        pass
 from .core.utils import (
     q_to_managed_color,
     managed_to_q_color,
@@ -2447,11 +2437,9 @@ class ColorManager(QWidget):
         self._show_status(f"OKLCH renderer: {mode}")
 
     def _on_auto_mix_toggled(self, checked):
-        _am_log(f"[AM] _on_auto_mix_toggled: checked={checked}")
         mode = "dab" if checked else "off"
         self.app.auto_mix_mode = mode
         self.auto_mix_engine.mode = mode
-        _am_log(f"[AM] _on_auto_mix_toggled: done, engine.mode={self.auto_mix_engine.mode!r}")
         self._show_status(f"Auto-mix: {mode.upper()}")
 
     def _on_auto_mix_quality_changed(self, quality):
@@ -2459,14 +2447,11 @@ class ColorManager(QWidget):
         self.auto_mix_engine.quality = quality
 
     def _on_auto_mix_strength_changed(self, val):
-        _am_log(f"[AM] strength_changed: val={val}")
         strength = int(val)
         self.app.auto_mix_strength = strength
         self.auto_mix_engine.mix_strength = strength
-        _am_log(f"[AM] strength_changed: engine.mix_strength={self.auto_mix_engine.mix_strength}")
 
     def _on_auto_mix_radius_changed(self, val):
-        _am_log(f"[AM] radius_changed: val={val}")
         radius = int(val)
         self.app.auto_mix_radius = radius
         self.auto_mix_engine.mix_radius = radius
@@ -2487,7 +2472,6 @@ class ColorManager(QWidget):
         self.auto_mix_radius_slider.setValue(radius)
 
         self.auto_mix_engine._reset_cache()
-        _am_log(f"[AM] preset applied: strength={strength} quality={quality} radius={radius} engine.strength={self.auto_mix_engine.mix_strength} engine.quality={self.auto_mix_engine.quality}")
         self._show_status(f"Auto-mix preset: {strength}% | {quality} | {radius}px")
 
     def _build_hue_journey_ui(self):

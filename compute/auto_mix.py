@@ -18,17 +18,6 @@ except ImportError:
 
 import struct
 import math
-import os
-
-_AM_LOG = os.path.join(os.path.expanduser("~"), "xen_hue_automix.log")
-
-def _am_log(msg):
-    try:
-        with open(_AM_LOG, "a") as f:
-            f.write(msg + "\n")
-        f.close()
-    except Exception:
-        pass
 
 _EMPTY_THRESHOLD = 10
 
@@ -245,9 +234,7 @@ class AutoMixEngine(QObject):
 
     def restore_fg(self):
         """Restore FG to base_color. Safe to call externally."""
-        _am_log(f"[AM] restore_fg: base={self._base_color_rgb}")
         if self._base_color_rgb is None:
-            _am_log("[AM] restore_fg: base is None, skipping")
             return
         try:
             canvas = self._app.canvas
@@ -279,7 +266,6 @@ class AutoMixEngine(QObject):
 
     @mode.setter
     def mode(self, val):
-        _am_log(f"[AM] mode setter: val={val!r} current={self._mode!r}")
         new_mode = str(val) if val in ("off", "dab") else "off"
         if new_mode == self._mode:
             return
@@ -297,7 +283,6 @@ class AutoMixEngine(QObject):
             self._reset_cache()
             self._base_color_rgb = None
             AutoMixEngine._active_engine = None
-            _am_log(f"[AM] mode -> off: timer stopped, restore_fg called, base cleared")
         else:
             if old_mode == "off":
                 self._capture_base_color()
@@ -312,7 +297,6 @@ class AutoMixEngine(QObject):
                     except (TypeError, RuntimeError):
                         pass
                     eng._timer.stop()
-                    _am_log(f"[AM] killed sibling engine timer in mode setter")
             try:
                 self._timer.timeout.connect(self._tick)
             except (TypeError, RuntimeError):
@@ -383,9 +367,7 @@ class AutoMixEngine(QObject):
         self._dab_cache_cursor_pos = None
 
     def _tick(self):
-        _am_log("[AM] _tick FIRED")
         if AutoMixEngine._active_engine is not self:
-            _am_log(f"[AM] _tick: zombie engine, stopping timer, setting mode=off")
             try:
                 self._timer.timeout.disconnect(self._tick)
             except (TypeError, RuntimeError):
@@ -395,20 +377,16 @@ class AutoMixEngine(QObject):
             self._tick_active = False
             return
         if self._mode == "off":
-            _am_log("[AM] _tick EXIT: mode=off")
             self._timer.stop()
             return
         if self._tick_active:
-            _am_log("[AM] _tick EXIT: tick_active=True")
             return
         self._tick_active = True
         try:
             canvas = self._app.canvas
             if canvas is None:
-                _am_log("[AM] _tick EXIT: canvas=None")
                 return
             if self._mode == "off":
-                _am_log("[AM] _tick EXIT: mode=off (mid)")
                 return
 
             if not self._is_mixing:
@@ -425,38 +403,31 @@ class AutoMixEngine(QObject):
                         self._dab_cache_cursor_pos = None
 
             if self._base_color_rgb is None:
-                _am_log("[AM] _tick EXIT: base_color_rgb=None")
                 return
 
             document = _get_document()
             if document is None:
-                _am_log("[AM] _tick EXIT: document=None")
                 return
             view = canvas.view()
             if view is None:
-                _am_log("[AM] _tick EXIT: view=None")
                 return
 
             pos = _get_cursor_canvas_pos(canvas)
             if pos is None:
-                _am_log("[AM] _tick EXIT: pos=None")
                 return
             cx, cy = pos
-
-            _am_log(f"[AM] _tick: mode={self._mode} base={self._base_color_rgb} cursor=({cx},{cy})")
 
             if self._mode == "dab":
                 self._tick_dab(document, view, canvas, cx, cy)
 
-        except Exception as e:
-            _am_log(f"[AM] _tick EXCEPTION: {e}")
+        except Exception:
+            pass
         finally:
             self._tick_active = False
 
     def _tick_dab(self, document, view, canvas, cx, cy):
         if self._mode != "dab":
             return
-        _am_log(f"[AM] _tick_dab: base={self._base_color_rgb} cache_canvas={self._dab_cache_canvas_rgb} cache_result={self._dab_cache_result_rgb}")
         canvas_rgb = self._sample_area(document, cx, cy)
         if canvas_rgb is None:
             return
@@ -522,7 +493,6 @@ class AutoMixEngine(QObject):
 
     def _apply_fg_color(self, canvas, view, rgb_tuple):
         if self._mode != "dab":
-            _am_log(f"[AM] _apply_fg_color BLOCKED — mode={self._mode!r}")
             return
         try:
             from ..core.utils import q_to_managed_color
