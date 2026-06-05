@@ -820,6 +820,12 @@ class MaterialCycler(QWidget):
         self._dirty = False
         self._favorites = set()
 
+        self._font_normal = QFont("Arial")
+        self._font_normal.setPixelSize(9)
+        self._font_bold = QFont("Arial")
+        self._font_bold.setPixelSize(9)
+        self._font_bold.setBold(True)
+
     def set_category(self, category: str, materials: list, index: int = 0):
         self._category = category
         self._materials = materials
@@ -867,24 +873,17 @@ class MaterialCycler(QWidget):
 
         if self._index > 0:
             painter.setPen(QPen(QColor("#859289")))
-            f = QFont("Arial")
-            f.setPixelSize(9)
-            painter.setFont(f)
+            painter.setFont(self._font_normal)
             painter.drawText(QRect(4, 0, 14, self.height()), align, "\u25c0")
 
         painter.setPen(QPen(QColor("#D0D5D8") if self._hover else QColor("#A0A8B0")))
-        f = QFont("Arial")
-        f.setPixelSize(9)
-        f.setBold(True)
-        painter.setFont(f)
+        painter.setFont(self._font_bold)
         name_rect = QRect(20, 0, self.width() - 40, self.height())
         painter.drawText(name_rect, align, self.current_name())
 
         if self._index < len(self._materials) - 1:
             painter.setPen(QPen(QColor("#859289")))
-            f = QFont("Arial")
-            f.setPixelSize(9)
-            painter.setFont(f)
+            painter.setFont(self._font_normal)
             painter.drawText(QRect(self.width() - 18, 0, 14, self.height()),
                              align, "\u25b6")
 
@@ -2363,14 +2362,14 @@ class ColorManager(QWidget):
         ]:
             btn = QPushButton(name)
             btn.setStyleSheet(_preset_style)
-            btn.setToolTip(f"Strength: {strength}% | Quality: {quality} | Radius: {radius}px")
+            btn.setToolTip(f"{name}: {strength}% blend | Quality: {quality} | Radius: {radius}px")
             btn.clicked.connect(lambda checked, s=strength, q=quality, r=radius: self._apply_auto_mix_preset(s, q, r))
             am_preset_row.addWidget(btn)
             self._am_preset_btns.append(btn)
         automix_section.add_layout(am_preset_row)
 
         am_strength_row = self._make_slider_row_with_icon(
-            "mix", "Controls how strongly Auto-Mix influences the final paint color. 0%: Use selected color only. 100%: Use full Mixbox result.",
+            "mix", "How much your selected color blends with the canvas underneath. 0%: Selected color stays as-is. 100%: Fully blended with canvas (pigment mix).",
             self.app.auto_mix_strength,
             "auto_mix_strength_slider", "auto_mix_strength_label",
             self._on_auto_mix_strength_changed, label_text="Strength"
@@ -2389,6 +2388,7 @@ class ColorManager(QWidget):
         right_side.addWidget(material_section)
         right_side.addWidget(create_divider())
         right_side.addWidget(hueshift_section)
+        right_side.addWidget(self.grid_section)
         right_side.addWidget(health_section)
         right_side.addStretch()
         self.right_container = QWidget()
@@ -2403,6 +2403,7 @@ class ColorManager(QWidget):
         main_layout.addWidget(create_divider())
         main_layout.addWidget(self.status_label)
         self.render_row()
+        self.update_color_row()
 
     def _make_slider_row_with_icon(self, icon_name, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
         row = QHBoxLayout()
@@ -2978,9 +2979,9 @@ class ColorManager(QWidget):
             hue = active._hue_rad if hasattr(active, '_hue_rad') else 0.0
             if use_p3:
                 r, g, b = _oklch_to_p3_array(np.array([L_norm]), np.array([C]), np.array([hue]))
+                r, g, b = float(np.clip(r[0], 0, 1)), float(np.clip(g[0], 0, 1)), float(np.clip(b[0], 0, 1))
             else:
-                r, g, b = _oklch_to_srgb_array(np.array([L_norm]), np.array([C]), np.array([hue]))
-            r, g, b = float(np.clip(r[0], 0, 1)), float(np.clip(g[0], 0, 1)), float(np.clip(b[0], 0, 1))
+                r, g, b = _oklch_to_srgb(L_norm, C, hue)
             picked = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(picked)
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
@@ -3715,23 +3716,7 @@ class ColorManager(QWidget):
 
             for i, btn in enumerate(self.color_btns):
                 r, g, b, a = get_managed_color_comps(managed_colors[i])
-                L, hue, C = _rgb_to_oklch(r, g, b)
-                a_ok = C * math.cos(hue)
-                b_ok = C * math.sin(hue)
-                l_ = L + 0.3963377774 * a_ok + 0.2158037573 * b_ok
-                m_ = L - 0.1055613458 * a_ok - 0.0638541728 * b_ok
-                s_ = L - 0.0894841775 * a_ok - 1.2914855480 * b_ok
-                l = l_**3; m = m_**3; s = s_**3
-                or_ = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
-                og = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
-                ob = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
-                def _g(x): return 12.92 * x if x <= 0.0031308 else 1.055 * (x ** (1 / 2.4)) - 0.055
-                btn.color = (
-                    _g(max(0, min(1, or_))),
-                    _g(max(0, min(1, og))),
-                    _g(max(0, min(1, ob))),
-                    a,
-                )
+                btn.color = (r, g, b, a)
 
             ill_comps = get_managed_color_comps(managed_colors[1])
             ill_r, ill_g, ill_b, _ = ill_comps
@@ -3748,8 +3733,14 @@ class ColorManager(QWidget):
                 )
             self.update_oklch_box(managed_colors)
             self.update_value_range(managed_colors)
-            self.update_halftone_grid(managed_colors)
-            self.update_health_checker(managed_colors)
+            lo_comps = get_managed_color_comps(managed_colors[0])
+            sh_comps = get_managed_color_comps(managed_colors[2])
+            ill_comps_h = get_managed_color_comps(managed_colors[1])
+            lo_hsluv = to_hsluv(tuple(lo_comps[:3]))
+            sh_hsluv = to_hsluv(tuple(sh_comps[:3]))
+            ill_hsluv = to_hsluv(tuple(ill_comps_h[:3]))
+            self.update_halftone_grid(managed_colors, lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv)
+            self.update_health_checker(managed_colors, lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv)
 
             # Only update journey strip if no chip is selected
             # This prevents the indicator from being cleared
@@ -3759,17 +3750,27 @@ class ColorManager(QWidget):
                 # Just update the selected chip's style
                 JourneyChip._selected_chip.update_style()
 
-        except Exception:
-            pass
+        except Exception as _err:
+            import traceback, os
+            _log = os.path.expanduser("~/xen_hue_shift_debug.log")
+            with open(_log, "a") as _f:
+                _f.write(f"[XEN-HUE update_color_row] ERROR: {_err}\n")
+                _f.write(traceback.format_exc() + "\n")
 
-    def update_health_checker(self, managed_colors):
+    def update_health_checker(self, managed_colors, lo_hsluv=None, sh_hsluv=None, ill_hsluv=None):
         try:
-            lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
-            sh_r, sh_g, sh_b, _ = get_managed_color_comps(managed_colors[2])
-            il_r, il_g, il_b, _ = get_managed_color_comps(managed_colors[1])
-            lo_h, lo_s, lo_v = to_hsluv((lo_r, lo_g, lo_b))
-            sh_h, sh_s, sh_v = to_hsluv((sh_r, sh_g, sh_b))
-            il_h, il_s, il_v = to_hsluv((il_r, il_g, il_b))
+            if lo_hsluv is None:
+                lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
+                lo_hsluv = to_hsluv((lo_r, lo_g, lo_b))
+            if sh_hsluv is None:
+                sh_r, sh_g, sh_b, _ = get_managed_color_comps(managed_colors[2])
+                sh_hsluv = to_hsluv((sh_r, sh_g, sh_b))
+            if ill_hsluv is None:
+                il_r, il_g, il_b, _ = get_managed_color_comps(managed_colors[1])
+                ill_hsluv = to_hsluv((il_r, il_g, il_b))
+            lo_h, lo_s, lo_v = lo_hsluv
+            sh_h, sh_s, sh_v = sh_hsluv
+            il_h, il_s, il_v = ill_hsluv
             checks = []
             v_spread = il_v - sh_v
             if v_spread < 0.25:
@@ -3807,14 +3808,20 @@ class ColorManager(QWidget):
         except Exception:
             pass
 
-    def update_halftone_grid(self, managed_colors):
+    def update_halftone_grid(self, managed_colors, lo_hsluv=None, sh_hsluv=None, ill_hsluv=None):
         try:
             lo_r, lo_g, lo_b, _ = get_managed_color_comps(managed_colors[0])
             sh_r, sh_g, sh_b, _ = get_managed_color_comps(managed_colors[2])
             il_r, il_g, il_b, _ = get_managed_color_comps(managed_colors[1])
-            lo_h, lo_s, lo_v = to_hsluv((lo_r, lo_g, lo_b))
-            sh_v = to_hsluv((sh_r, sh_g, sh_b))[2]
-            il_v = to_hsluv((il_r, il_g, il_b))[2]
+            if lo_hsluv is None:
+                lo_hsluv = to_hsluv((lo_r, lo_g, lo_b))
+            if sh_hsluv is None:
+                sh_hsluv = to_hsluv((sh_r, sh_g, sh_b))
+            if ill_hsluv is None:
+                ill_hsluv = to_hsluv((il_r, il_g, il_b))
+            lo_h, lo_s, lo_v = lo_hsluv
+            sh_v = sh_hsluv[2]
+            il_v = ill_hsluv[2]
             cool_shifts = [-15, -30, -45, -60, -75, -90, -105]
             for col in range(7):
                 t = (1.0 - math.cos(math.pi * col / 6.0)) / 2.0
@@ -3848,8 +3855,12 @@ class ColorManager(QWidget):
                         sat_boost = lo_s + (1.0 - lo_s) * 0.15
                         r, g, b = saturation_shift((r, g, b), sat_boost)
                 self.grid_btns[2][col].color = [r, g, b, 1.0]
-        except Exception:
-            pass
+        except Exception as _grid_err:
+            import traceback, os
+            _log = os.path.expanduser("~/xen_hue_shift_debug.log")
+            with open(_log, "a") as _f:
+                _f.write(f"[XEN-HUE GRID] ERROR: {_grid_err}\n")
+                _f.write(traceback.format_exc() + "\n")
 
     def update_value_range(self, managed_colors):
         try:

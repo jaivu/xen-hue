@@ -10,14 +10,26 @@ Shadow variable model (inspired by KritaColorPlus):
 """
 
 try:
-    from PyQt6.QtCore import QTimer, QObject
+    from PyQt6.QtCore import QTimer, QObject, QEvent as _QEvent, Qt as _Qt6
     from PyQt6.QtGui import QCursor, QColor
+    from PyQt6.QtWidgets import QApplication as _QApplication
 except ImportError:
-    from PyQt5.QtCore import QTimer, QObject
+    from PyQt5.QtCore import QTimer, QObject, QEvent as _QEvent, Qt as _Qt6
     from PyQt5.QtGui import QCursor, QColor
+    from PyQt5.QtWidgets import QApplication as _QApplication
 
 import struct
 import math
+
+try:
+    from ..lib_xen import mix_pigment as _mix_pigment
+except ImportError:
+    _mix_pigment = None
+
+try:
+    from ..core.utils import q_to_managed_color as _q_to_managed_color
+except ImportError:
+    _q_to_managed_color = None
 
 _EMPTY_THRESHOLD = 10
 
@@ -75,12 +87,13 @@ def _find_canvas_widget():
     return None
 
 
-def _get_cursor_canvas_pos(canvas):
+def _get_cursor_canvas_pos(canvas, doc=None):
     try:
         zoom = canvas.zoomLevel()
         if zoom <= 0:
             zoom = 1.0
-        doc = _get_document()
+        if doc is None:
+            doc = _get_document()
         if doc is None:
             return None
         widget = _find_canvas_widget()
@@ -144,6 +157,7 @@ class AutoMixEngine(QObject):
         self._dab_cache_result_rgb = None
         self._dab_cache_cursor_pos = None
 
+        AutoMixEngine._all_engines = [e for e in AutoMixEngine._all_engines if e is not None]
         AutoMixEngine._all_engines.append(self)
 
         self._timer = QTimer(self)
@@ -222,13 +236,51 @@ class AutoMixEngine(QObject):
             self.restore_fg()
 
     def eventFilter(self, obj, event):
-        try:
-            from PyQt6.QtCore import QEvent
-        except ImportError:
-            from PyQt5.QtCore import QEvent
-        if event.type() == QEvent.Leave:
+        if event.type() == _QEvent.Leave:
             self._on_canvas_leave()
+        elif event.type() == _QEvent.MouseButtonPress:
+            try:
+                is_left = event.button() == _Qt6.MouseButton.LeftButton
+                is_ctrl = _QApplication.keyboardModifiers() & _Qt6.KeyboardModifier.ControlModifier
+            except AttributeError:
+                is_left = event.button() == _Qt6.LeftButton
+                is_ctrl = _QApplication.keyboardModifiers() & _Qt6.ControlModifier
+            if is_left and is_ctrl:
+                self._eyedrop_at_cursor(event.pos())
         return super().eventFilter(obj, event)
+
+    def _eyedrop_at_cursor(self, widget_pos):
+        """CTRL+Click eyedropper: read canvas pixel at click position, set as FG."""
+        try:
+            canvas = self._app.canvas
+            if canvas is None:
+                return
+            doc = _get_document()
+            if doc is None:
+                return
+            widget = _find_canvas_widget()
+            if widget is None:
+                return
+            zoom = canvas.zoomLevel()
+            if zoom <= 0:
+                zoom = 1.0
+            offset_x = (widget.width() - doc.width() * zoom) / 2.0
+            offset_y = (widget.height() - doc.height() * zoom) / 2.0
+            cx = int((widget_pos.x() - offset_x) / zoom)
+            cy = int((widget_pos.y() - offset_y) / zoom)
+            if not (0 <= cx < doc.width() and 0 <= cy < doc.height()):
+                return
+            pixel = _read_canvas_pixel(doc, cx, cy)
+            if pixel is None:
+                return
+            r, g, b = pixel[0], pixel[1], pixel[2]
+            qc = QColor.fromRgb(r, g, b)
+            managed = _q_to_managed_color(canvas, qc)
+            self._app.try_set_foreground_color(managed)
+            if self._mode != "off":
+                self.set_base_color_from_pick(r, g, b)
+        except Exception:
+            pass
 
     def _read_fg_rgb(self):
         """Read current FG color as RGB tuple."""
@@ -273,10 +325,9 @@ class AutoMixEngine(QObject):
             view = canvas.view()
             if view is None:
                 return
-            from ..core.utils import q_to_managed_color
             r, g, b = self._base_color_rgb
             qc = QColor.fromRgbF(r / 255.0, g / 255.0, b / 255.0)
-            managed = q_to_managed_color(canvas, qc)
+            managed = _q_to_managed_color(canvas, qc)
             self._is_mixing = True
             try:
                 view.setForeGroundColor(managed)
@@ -446,7 +497,14 @@ class AutoMixEngine(QObject):
                 if current_fg is not None:
                     if self._base_color_rgb is None:
                         self._base_color_rgb = current_fg
-                    elif current_fg != self._paint_color_rgb and current_fg != self._base_color_rgb:
+                    elif _color_diff_rgb(current_fg, self._paint_color_rgb) < 50:
+                        # Same as what we wrote — roundtrip artifact, ignore
+                        pass
+                    elif _color_diff_rgb(current_fg, self._base_color_rgb) < 50:
+                        # Same as base (restored FG), ignore
+                        pass
+                    else:
+                        # User actually picked a new color
                         self._base_color_rgb = current_fg
                         self._paint_color_rgb = None
                         self._last_fg_rgb = None
@@ -464,7 +522,7 @@ class AutoMixEngine(QObject):
             if view is None:
                 return
 
-            pos = _get_cursor_canvas_pos(canvas)
+            pos = _get_cursor_canvas_pos(canvas, doc=document)
             if pos is None:
                 return
             cx, cy = pos
@@ -526,10 +584,9 @@ class AutoMixEngine(QObject):
 
     def _mix_colors(self, base_rgb, canvas_rgb):
         try:
-            from ..lib_xen import mix_pigment
             base_f = (base_rgb[0] / 255.0, base_rgb[1] / 255.0, base_rgb[2] / 255.0)
             cv_f = (canvas_rgb[0] / 255.0, canvas_rgb[1] / 255.0, canvas_rgb[2] / 255.0)
-            mixbox_result = mix_pigment(base_f, cv_f, 1.0)
+            mixbox_result = _mix_pigment(base_f, cv_f, 1.0)
             strength = self._mix_strength / 100.0
             lerped = (
                 base_f[0] + strength * (mixbox_result[0] - base_f[0]),
@@ -547,10 +604,9 @@ class AutoMixEngine(QObject):
         if self._mode != "dab":
             return
         try:
-            from ..core.utils import q_to_managed_color
             mr, mg, mb = rgb_tuple
             qc = QColor.fromRgbF(mr / 255.0, mg / 255.0, mb / 255.0)
-            managed = q_to_managed_color(canvas, qc)
+            managed = _q_to_managed_color(canvas, qc)
             self._is_mixing = True
             try:
                 view.setForeGroundColor(managed)
@@ -563,18 +619,42 @@ class AutoMixEngine(QObject):
         if self._mix_radius <= 0:
             return _read_canvas_pixel(document, cx, cy)
 
-        r, g, b, a, n = 0, 0, 0, 0, 0
         radius = self._mix_radius
         step = max(1, radius // 2)
-        for dy in range(-radius, radius + 1, step):
-            for dx in range(-radius, radius + 1, step):
-                sample = _read_canvas_pixel(document, cx + dx, cy + dy)
-                if sample is not None:
-                    r += sample[0]
-                    g += sample[1]
-                    b += sample[2]
-                    a += sample[3]
+        node = document.activeNode()
+        if node is None:
+            return None
+
+        x0 = max(0, cx - radius)
+        y0 = max(0, cy - radius)
+        x1 = min(document.width() - 1, cx + radius)
+        y1 = min(document.height() - 1, cy + radius)
+        w = x1 - x0 + 1
+        h = y1 - y0 + 1
+        if w <= 0 or h <= 0:
+            return None
+
+        data = node.pixelData(x0, y0, w, h)
+        if data is None or len(data) < w * h * 4:
+            return None
+
+        r_sum, g_sum, b_sum, a_sum, n = 0, 0, 0, 0, 0
+        r2 = radius * radius
+        for dy in range(0, h, step):
+            for dx in range(0, w, step):
+                sx = x0 + dx - cx
+                sy = y0 + dy - cy
+                if sx * sx + sy * sy > r2:
+                    continue
+                offset = (dy * w + dx) * 4
+                if offset + 3 < len(data):
+                    b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[offset:offset+4])
+                    r_sum += r_val
+                    g_sum += g_val
+                    b_sum += b_val
+                    a_sum += a_val
                     n += 1
+
         if n == 0:
             return None
-        return (r // n, g // n, b // n, a // n)
+        return (r_sum // n, g_sum // n, b_sum // n, a_sum // n)

@@ -48,6 +48,7 @@ class ApplicationState:
 
         self.__dock_widget    = dock_widget
         self.__krita_instance = krita_instance
+        self._cached_canvas = None
 
         self.__current_color = current_color if current_color is not None else q_to_managed_color(
             self.canvas,
@@ -359,7 +360,11 @@ class ApplicationState:
 
     @property
     def canvas(self) -> Canvas:
-        return self.__dock_widget.canvas()
+        dock = self.__dock_widget
+        canvas = dock.canvas() if dock is not None else None
+        if canvas is not self._cached_canvas:
+            self._cached_canvas = canvas
+        return self._cached_canvas
 
     @property
     def contrast(self) -> float:

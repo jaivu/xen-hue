@@ -135,6 +135,11 @@ _MARKER_INFO = [
     ("Shadow", (80, 160, 255)),
     ("Bounce", (200, 130, 255)),
 ]
+_MARKER_DICT = dict(_MARKER_INFO)
+
+_GUIDE_PEN = None
+_MARKER_PEN = None
+_HUE_DOT_PEN = None
 
 
 class OKLCHWheel(QOpenGLWidget):
@@ -179,6 +184,15 @@ class OKLCHWheel(QOpenGLWidget):
         self.setMinimumSize(260, 280)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
+
+        global _GUIDE_PEN, _MARKER_PEN, _HUE_DOT_PEN
+        if _GUIDE_PEN is None:
+            _GUIDE_PEN = QPen(QColor(255, 255, 255, 18))
+            _GUIDE_PEN.setWidth(1)
+        if _MARKER_PEN is None:
+            _MARKER_PEN = QPen(QColor(255, 255, 255), 2)
+        if _HUE_DOT_PEN is None:
+            _HUE_DOT_PEN = QPen(QColor(255, 255, 255), 2)
 
     def _on_info_timer(self):
         diff = self._info_target - self._info_opacity
@@ -353,9 +367,7 @@ class OKLCHWheel(QOpenGLWidget):
         cx, cy, sz = self._get_center_and_sz(w, h)
         inner_px = sz * self.INNER_R
 
-        guide_pen = QPen(QColor(255, 255, 255, 18))
-        guide_pen.setWidth(1)
-        painter.setPen(guide_pen)
+        painter.setPen(_GUIDE_PEN)
         painter.setBrush(Qt.NoBrush)
         for f in [0.25, 0.50, 0.75, 1.0]:
             radius = inner_px * f
@@ -374,7 +386,7 @@ class OKLCHWheel(QOpenGLWidget):
                 int(dp.x()) - dr + 1, int(dp.y()) - dr + 1,
                 dr * 2, dr * 2
             )
-            painter.setPen(QPen(QColor(255, 255, 255), 2))
+            painter.setPen(_MARKER_PEN)
             painter.setBrush(QColor(0, 0, 0, 200))
             painter.drawEllipse(
                 int(dp.x()) - dr, int(dp.y()) - dr,
@@ -401,7 +413,7 @@ class OKLCHWheel(QOpenGLWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(0, 0, 0, 80))
         painter.drawEllipse(dot_x - 6 + 1, dot_y - 6 + 1, 12, 12)
-        painter.setPen(QPen(QColor(255, 255, 255), 2))
+        painter.setPen(_HUE_DOT_PEN)
         painter.setBrush(hue_color)
         painter.drawEllipse(dot_x - 6, dot_y - 6, 12, 12)
 
@@ -415,10 +427,7 @@ class OKLCHWheel(QOpenGLWidget):
             if abs(hue) > 1.5708:
                 x_off = -x_off
             px, py = int(cx + x_off), int(cy + y_off)
-            color = next(
-                (c for lbl, c in _MARKER_INFO if lbl == label),
-                (255, 255, 255)
-            )
+            color = _MARKER_DICT.get(label, (255, 255, 255))
             dist_from_center = math.hypot(x_off, y_off)
             offset_x = 0
             offset_y = 0
