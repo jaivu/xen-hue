@@ -150,10 +150,38 @@ class AutoMixEngine(QObject):
         self._timer.timeout.connect(self._tick)
 
         # Connect to Krita painting signals
+        self._signal_view = None
+        self._event_filter_widget = None
         self._connect_painting_signals()
 
+    def _disconnect_painting_signals(self):
+        """Disconnect painting signals and remove event filter from old canvas."""
+        try:
+            if hasattr(self, '_signal_view') and self._signal_view is not None:
+                try:
+                    self._signal_view.paintingStarted.disconnect(self._on_painting_started)
+                except (TypeError, RuntimeError):
+                    pass
+                try:
+                    self._signal_view.paintingFinished.disconnect(self._on_painting_finished)
+                except (TypeError, RuntimeError):
+                    pass
+                self._signal_view = None
+            if hasattr(self, '_event_filter_widget') and self._event_filter_widget is not None:
+                try:
+                    self._event_filter_widget.removeEventFilter(self)
+                except (TypeError, RuntimeError):
+                    pass
+                self._event_filter_widget = None
+        except Exception:
+            pass
+
     def _connect_painting_signals(self):
-        """Connect to Krita canvas signals and install event filter for leave detection."""
+        """Connect to Krita canvas signals and install event filter for leave detection.
+
+        Safe to call multiple times — disconnects old connections first.
+        """
+        self._disconnect_painting_signals()
         try:
             from krita import Krita
             krita = Krita.instance()
@@ -171,12 +199,14 @@ class AutoMixEngine(QObject):
                 return
             if hasattr(v, 'paintingStarted'):
                 v.paintingStarted.connect(self._on_painting_started)
+                self._signal_view = v
             if hasattr(v, 'paintingFinished'):
                 v.paintingFinished.connect(self._on_painting_finished)
             # Install event filter on canvas widget for leave-to-restore
             widget = _find_canvas_widget()
             if widget is not None:
                 widget.installEventFilter(self)
+                self._event_filter_widget = widget
         except Exception:
             pass
 
@@ -292,6 +322,12 @@ class AutoMixEngine(QObject):
                 if eng is not self and eng._mode != "off":
                     eng._mode = "off"
                     eng._tick_active = False
+                    eng._disconnect_painting_signals()
+                    try:
+                        eng.restore_fg()
+                    except Exception:
+                        pass
+                    eng._reset_cache()
                     try:
                         eng._timer.timeout.disconnect(eng._tick)
                     except (TypeError, RuntimeError):

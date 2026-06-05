@@ -115,7 +115,10 @@ class ZenDocker(DockWidget):
         """Save settings when dock closes."""
         try:
             if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
-                self.color_manager.auto_mix_engine.restore_fg()
+                eng = self.color_manager.auto_mix_engine
+                eng.restore_fg()
+                eng._disconnect_painting_signals()
+                eng.stop()
         except Exception:
             pass
         try:
@@ -207,9 +210,14 @@ class ZenDocker(DockWidget):
             if self.color_manager:
                 self.color_manager._rebuild_locals_row()
                 self.color_manager.palette_observer.refresh(self.app.local_colors)
+                # Reconnect auto-mix signals to new canvas
+                if hasattr(self.color_manager, 'auto_mix_engine'):
+                    self.color_manager.auto_mix_engine._connect_painting_signals()
         else:
             if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
-                self.color_manager.auto_mix_engine.restore_fg()
+                eng = self.color_manager.auto_mix_engine
+                eng.restore_fg()
+                eng._disconnect_painting_signals()
 
     def setup_ui(self):
         top_layout = QVBoxLayout()
