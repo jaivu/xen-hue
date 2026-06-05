@@ -2306,6 +2306,7 @@ class ColorManager(QWidget):
         am_toggle_row = QHBoxLayout()
         self.auto_mix_toggle = QCheckBox("Auto-Mix (PER DAB)")
         self.auto_mix_toggle.setChecked(self.app.auto_mix_mode != "off")
+        self.auto_mix_toggle.setStyleSheet("font-size: 9px; color: #D3C6AA;")
         self.auto_mix_toggle.setToolTip(
             "Toggle Auto-Mix on/off.\n"
             "When ON: Continuously mixes FG with canvas colors (PER DAB).\n"
@@ -2321,6 +2322,7 @@ class ColorManager(QWidget):
         am_quality_lbl = QLabel("Quality")
         am_quality_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
         self.auto_mix_quality_combo = QComboBox()
+        self.auto_mix_quality_combo.setStyleSheet("font-size: 9px;")
         self.auto_mix_quality_combo.addItems(["LOW (10px)", "MEDIUM (5px)", "HIGH (2px)", "ULTRA (0px)"])
         self.auto_mix_quality_combo.setToolTip(
             "Recompute distance threshold for per-dab mode.\n"
