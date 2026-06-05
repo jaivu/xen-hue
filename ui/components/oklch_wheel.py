@@ -58,6 +58,7 @@ uniform float u_hue;
 uniform float u_cmax;
 uniform float u_p3;
 uniform vec3  u_bg;
+uniform float u_geom;
 
 vec3 oklab_to_linear_srgb(vec3 lab) {
     float l_ = lab.x + 0.3963377774*lab.y + 0.2158037573*lab.z;
@@ -95,6 +96,28 @@ vec3 oklch_to_srgb(float L, float C, float hue) {
     return vec3(srgb_gamma(c.r), srgb_gamma(c.g), srgb_gamma(c.b));
 }
 
+float sdf_disc(vec2 p, float rad) {
+    return length(p) - rad;
+}
+
+float sdf_box(vec2 p, vec2 b) {
+    vec2 q = abs(p) - b;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+}
+
+float sdf_tri(vec2 p, vec2 v0, vec2 v1, vec2 v2) {
+    vec2 e0 = v1 - v0, e1 = v2 - v1, e2 = v0 - v2;
+    vec2 v0p = p - v0, v1p = p - v1, v2p = p - v2;
+    vec2 pq0 = v0p - e0*clamp(dot(v0p,e0)/dot(e0,e0), 0.0, 1.0);
+    vec2 pq1 = v1p - e1*clamp(dot(v1p,e1)/dot(e1,e1), 0.0, 1.0);
+    vec2 pq2 = v2p - e2*clamp(dot(v2p,e2)/dot(e2,e2), 0.0, 1.0);
+    float s = sign(e0.x*e2.y - e0.y*e2.x);
+    vec2 d = min(min(vec2(dot(pq0,pq0), s*(v0p.x*e0.y-v0p.y*e0.x)),
+                     vec2(dot(pq1,pq1), s*(v1p.x*e1.y-v1p.y*e1.x))),
+                     vec2(dot(pq2,pq2), s*(v2p.x*e2.y-v2p.y*e2.x)));
+    return -sqrt(d.x)*sign(d.y);
+}
+
 void main() {
     vec2 uv = gl_FragCoord.xy / u_res;
     float sz = min(u_res.x, u_res.y);
@@ -112,15 +135,54 @@ void main() {
     float hue = atan(cent.y, cent.x);
     vec3 ring_col = oklch_to_srgb(0.65, u_cmax, hue);
 
-    float gap  = smoothstep(inner_r, ring_r, r);
+    float half_s = inner_r * 0.707106781;
+    float sdf = sdf_disc(cent, inner_r);
+    if (u_geom > 0.5 && u_geom < 1.5) {
+        sdf = sdf_box(cent, vec2(half_s));
+    } else if (u_geom > 1.5) {
+        vec2 v0 = vec2(0.0, inner_r);
+        vec2 v1 = vec2(-inner_r*0.8660254, -inner_r*0.5);
+        vec2 v2 = vec2( inner_r*0.8660254, -inner_r*0.5);
+        sdf = sdf_tri(cent, v0, v1, v2);
+    }
+
+    float gap  = smoothstep(-0.005, 0.04, sdf);
     float glow = 1.0 - smoothstep(ring_r, outer_r, r);
     float ring_alpha = gap * glow;
 
-    if (r <= inner_r) {
-        float L = (cent.y / inner_r + 1.0) * 0.5;
-        float C = (r / inner_r) * u_cmax;
-        L = clamp(L, 0.0, 1.0);
-        C = clamp(C, 0.0, u_cmax);
+    bool inside_inner = false;
+    float L = 0.0;
+    float C = 0.0;
+
+    if (u_geom < 0.5) {
+        inside_inner = (r <= inner_r);
+        L = (cent.y / inner_r + 1.0) * 0.5;
+        C = (r / inner_r) * u_cmax;
+    } else if (u_geom < 1.5) {
+        inside_inner = (abs(cent.x) <= half_s) && (abs(cent.y) <= half_s);
+        if (inside_inner) {
+            L = clamp((cent.y / half_s + 1.0) * 0.5, 0.0, 1.0);
+            C = clamp(abs(cent.x) / half_s, 0.0, 1.0) * u_cmax;
+        }
+    } else {
+        vec2 v0 = vec2(0.0, inner_r);
+        vec2 v1 = vec2(-inner_r*0.8660254, -inner_r*0.5);
+        vec2 v2 = vec2( inner_r*0.8660254, -inner_r*0.5);
+        vec2 v01 = v1 - v0;
+        vec2 v02 = v2 - v0;
+        vec2 v0p = cent - v0;
+        float det = v01.x*v02.y - v01.y*v02.x;
+        float bw1 = (v0p.x*v02.y - v0p.y*v02.x) / det;
+        float bw2 = (v01.x*v0p.y - v01.y*v0p.x) / det;
+        float bw0 = 1.0 - bw1 - bw2;
+        inside_inner = (bw0 >= 0.0) && (bw1 >= 0.0) && (bw2 >= 0.0);
+        if (inside_inner) {
+            L = clamp(bw0, 0.0, 1.0);
+            C = clamp(bw1 + bw2, 0.0, 1.0) * u_cmax;
+        }
+    }
+
+    if (inside_inner) {
         gl_FragColor = vec4(oklch_to_srgb(L, C, u_hue), 1.0);
     } else {
         vec3 col = mix(u_bg, ring_col, ring_alpha);
@@ -144,8 +206,17 @@ class OKLCHWheel(QOpenGLWidget):
     Emits ``clicked(L, C)`` when the inner area is selected. The hue
     indicator dot is drawn on the ring and can be dragged; hue updates are
     emitted via the ``_pick`` logic which un-wraps the angle to avoid jumps.
+
+    Geometry modes:
+    - DISC (0): polar coordinates — C = radial distance, L = vertical
+    - SQUARE (1): rectangle — C = left(0) to right(max), L = bottom(0) to top(1)
+    - WEDGE (2): equilateral triangle — barycentric mapping, C = base weight, L = apex weight
     """
     clicked = pyqtSignal(float, float)
+
+    DISC = 0
+    SQUARE = 1
+    WEDGE = 2
 
     C_MAX_SRGB = 0.37
     C_MAX_P3 = 0.50
@@ -164,6 +235,7 @@ class OKLCHWheel(QOpenGLWidget):
         super().__init__(parent)
         self._hue_rad = 0.0
         self._use_p3 = False
+        self._geometry_mode = self.DISC
         self._markers = {}
         self._program = None
         self._gl_ok = False
@@ -294,6 +366,16 @@ class OKLCHWheel(QOpenGLWidget):
         self._use_p3 = use_p3
         self.update()
 
+    def set_geometry_mode(self, mode):
+        """Set inner field geometry: DISC (0), SQUARE (1), or WEDGE (2)."""
+        if mode == self._geometry_mode:
+            return
+        self._geometry_mode = mode
+        self.update()
+
+    def geometry_mode(self):
+        return self._geometry_mode
+
     def update_hue(self, hue_rad):
         """Set wheel hue (in radians) without affecting lightness/chroma.
 
@@ -364,6 +446,7 @@ class OKLCHWheel(QOpenGLWidget):
         p.setUniformValue("u_cmax", float(self.C_MAX))
         p.setUniformValue("u_p3", 1.0 if self._use_p3 else 0.0)
         p.setUniformValue("u_bg", bg.redF(), bg.greenF(), bg.blueF())
+        p.setUniformValue("u_geom", float(self._geometry_mode))
         p.enableAttributeArray("a_pos")
         p.setAttributeArray("a_pos", _QUAD_VERTS)
         _GL_LIB.glDrawArrays(_GL_TRIANGLE_STRIP, 0, 4)
@@ -474,12 +557,26 @@ class OKLCHWheel(QOpenGLWidget):
             anim = self._animated_markers.get(label, marker)
             L_norm, C_norm = anim[0], anim[1]
             hue = anim[2] if len(anim) >= 3 else self._smooth_hue_rad
-            r = C_norm * inner_px
-            y_off = (1.0 - L_norm * 2) * inner_px
-            x_off_sq = max(0.0, r * r - y_off * y_off)
-            x_off = math.sqrt(x_off_sq)
-            if abs(hue) > 1.5708:
-                x_off = -x_off
+            if self._geometry_mode == self.DISC:
+                y_off = (1.0 - L_norm * 2) * inner_px
+                r = C_norm * inner_px
+                x_off_sq = max(0.0, r * r - y_off * y_off)
+                x_off = math.sqrt(x_off_sq)
+                if abs(hue) > 1.5708:
+                    x_off = -x_off
+            elif self._geometry_mode == self.SQUARE:
+                half_s = inner_px * 0.707106781
+                y_off = (1.0 - L_norm * 2) * half_s
+                x_off = C_norm * half_s
+                if abs(hue) > 1.5708:
+                    x_off = -x_off
+            else:
+                v0y = inner_px
+                v1y = -inner_px * 0.5
+                x_off = C_norm * inner_px * 0.8660254
+                y_off = L_norm * v0y + (1.0 - L_norm) * v1y
+                if abs(hue) > 1.5708:
+                    x_off = -x_off
             px, py = int(cx + x_off), int(cy + y_off)
             color = _MARKER_DICT.get(label, (255, 255, 255))
             dist_from_center = math.hypot(x_off, y_off)
@@ -499,6 +596,26 @@ class OKLCHWheel(QOpenGLWidget):
 
         painter.end()
 
+    def _is_inside_inner(self, dx, dy, inner_px):
+        """Check if (dx, dy) is inside the inner field for current geometry."""
+        if self._geometry_mode == self.DISC:
+            return math.hypot(dx, dy) <= inner_px
+        elif self._geometry_mode == self.SQUARE:
+            half_s = inner_px * 0.707106781
+            return abs(dx) <= half_s and abs(dy) <= half_s
+        else:
+            v0 = (0.0, inner_px)
+            v1 = (-inner_px * 0.8660254, -inner_px * 0.5)
+            v2 = (inner_px * 0.8660254, -inner_px * 0.5)
+            v01 = (v1[0] - v0[0], v1[1] - v0[1])
+            v02 = (v2[0] - v0[0], v2[1] - v0[1])
+            v0p = (dx - v0[0], dy - v0[1])
+            det = v01[0] * v02[1] - v01[1] * v02[0]
+            bw1 = (v0p[0] * v02[1] - v0p[1] * v02[0]) / det
+            bw2 = (v01[0] * v0p[1] - v01[1] * v0p[0]) / det
+            bw0 = 1.0 - bw1 - bw2
+            return bw0 >= 0.0 and bw1 >= 0.0 and bw2 >= 0.0
+
     def _dist_to_zone(self, dist, outer_px, inner_px, ring_px):
         if dist > outer_px:
             return None
@@ -508,14 +625,25 @@ class OKLCHWheel(QOpenGLWidget):
             return 'gap'
         return 'inner'
 
+    def _dist_to_zone_xy(self, dx, dy, dist, outer_px, inner_px, ring_px):
+        """Geometry-aware zone detection using x/y offset."""
+        if dist > outer_px:
+            return None
+        if dist > ring_px:
+            return 'ring'
+        if self._is_inside_inner(dx, dy, inner_px):
+            return 'inner'
+        if dist > inner_px:
+            return 'gap'
+        return 'gap'
+
     def _pick(self, pos, target):
         """Handle a pick operation at ``pos``.
 
         ``target`` is either ``'ring'`` or ``'inner'`` (or ``None`` to resolve).
         * Ring: updates hue with angle un-wrapping and a dead-zone check.
-        * Inner: computes lightness (L) and chroma (C) based on the radial
-          position, stores the drag point for visual feedback and emits
-          ``clicked(L, C)``.
+        * Inner: computes lightness (L) and chroma (C) based on geometry mode.
+          Stores the drag point for visual feedback and emits ``clicked(L, C)``.
         """
         w, h = self.width(), self.height()
         cx, cy, sz = self._get_center_and_sz(w, h)
@@ -525,7 +653,7 @@ class OKLCHWheel(QOpenGLWidget):
         outer_px = sz * self.OUTER_R
         inner_px = sz * self.INNER_R
         ring_px = sz * self.RING_R
-        zone = self._dist_to_zone(dist, outer_px, inner_px, ring_px) if target is None else target
+        zone = self._dist_to_zone_xy(dx, dy, dist, outer_px, inner_px, ring_px) if target is None else target
         if zone is None:
             return
         if zone == 'ring':
@@ -559,8 +687,26 @@ class OKLCHWheel(QOpenGLWidget):
         if zone == 'gap':
             return
         self._last_hue = None
-        C = dist / inner_px
-        L = (dy / inner_px + 1.0) * 0.5
+        if self._geometry_mode == self.DISC:
+            C = dist / inner_px
+            L = (dy / inner_px + 1.0) * 0.5
+        elif self._geometry_mode == self.SQUARE:
+            half_s = inner_px * 0.707106781
+            L = max(0.0, min(1.0, (dy / half_s + 1.0) * 0.5))
+            C = abs(dx) / half_s
+        else:
+            v0 = (0.0, inner_px)
+            v1 = (-inner_px * 0.8660254, -inner_px * 0.5)
+            v2 = (inner_px * 0.8660254, -inner_px * 0.5)
+            v01 = (v1[0] - v0[0], v1[1] - v0[1])
+            v02 = (v2[0] - v0[0], v2[1] - v0[1])
+            v0p = (dx - v0[0], dy - v0[1])
+            det = v01[0] * v02[1] - v01[1] * v02[0]
+            bw1 = (v0p[0] * v02[1] - v0p[1] * v02[0]) / det
+            bw2 = (v01[0] * v0p[1] - v01[1] * v0p[0]) / det
+            bw0 = 1.0 - bw1 - bw2
+            L = max(0.0, min(1.0, bw0))
+            C = max(0.0, min(1.0, bw1 + bw2))
         L = max(0.0, min(1.0, L))
         C = max(0.0, min(1.0, C))
         self._last_L = L
@@ -581,7 +727,7 @@ class OKLCHWheel(QOpenGLWidget):
         outer_px = sz * self.OUTER_R
         inner_px = sz * self.INNER_R
         ring_px = sz * self.RING_R
-        return self._dist_to_zone(dist, outer_px, inner_px, ring_px)
+        return self._dist_to_zone_xy(dx, dy, dist, outer_px, inner_px, ring_px)
 
     def mousePressEvent(self, event):
         try:

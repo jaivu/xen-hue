@@ -1321,6 +1321,12 @@ class OKLCHWheelContainer(QWidget):
         self._slider._rebuild_gradient()
         self._slider.update()
 
+    def set_geometry_mode(self, mode):
+        self._wheel.set_geometry_mode(mode)
+
+    def geometry_mode(self):
+        return self._wheel.geometry_mode()
+
     def update_hue(self, hue_rad):
         self._wheel.update_hue(hue_rad)
         self._slider.set_params(self._slider._L, hue_rad, self._slider._C_norm, self._slider._use_p3)
@@ -2084,6 +2090,25 @@ class ColorManager(QWidget):
         self._gpu_btn.toggled.connect(self._on_gpu_toggle)
         self._chip_effect.apply(self._gpu_btn)
         oklch_header.addWidget(self._gpu_btn)
+
+        _geo_btn_style = (
+            "QPushButton { font-size: 8px; padding: 0 3px; border: 1px solid #4F585E; "
+            "border-radius: 2px; background: #343F44; color: #859289; min-width: 14px; } "
+            "QPushButton:checked { background: #343F44; color: #D3C6AA; border-color: #A7C080; }"
+        )
+        self._geo_btns = []
+        for i, (sym, name) in enumerate([("\u25cb", "Disc"), ("\u25a1", "Square"), ("\u25b3", "Wedge")]):
+            btn = QPushButton(sym)
+            btn.setCheckable(True)
+            btn.setFixedSize(18, 16)
+            btn.setStyleSheet(_geo_btn_style)
+            btn.setToolTip(f"{name} geometry for inner field")
+            btn.clicked.connect(lambda checked, idx=i: self._on_geometry_changed(idx))
+            self._chip_effect.apply(btn)
+            self._geo_btns.append(btn)
+            oklch_header.addWidget(btn)
+        self._geo_btns[0].setChecked(True)
+
         oklch_header.addStretch()
         picker_section.add_layout(oklch_header)
         self.oklch_box.clicked.connect(self.slot_oklch_pick)
@@ -2092,6 +2117,11 @@ class ColorManager(QWidget):
         self.oklch_wheel_box = OKLCHWheelContainer()
         self.oklch_wheel_box.setVisible(False)
         self.oklch_wheel_box.clicked.connect(self.slot_oklch_pick)
+        # Restore geometry mode from saved state
+        saved_geom = getattr(self.app, 'geometry_mode', 0)
+        self.oklch_wheel_box.set_geometry_mode(saved_geom)
+        for i, btn in enumerate(self._geo_btns):
+            btn.setChecked(i == saved_geom)
         # Initialise wheel hue from current foreground. Failures are ignored because the picker will still function
         # with the default hue (0.0) if Krita cannot provide a foreground color at startup.
         try:
@@ -2444,6 +2474,16 @@ class ColorManager(QWidget):
         self.oklch_wheel_box.setVisible(checked)
         mode = "GPU (OpenGL)" if checked else "CPU (QPainter)"
         self._show_status(f"OKLCH renderer: {mode}")
+
+    def _on_geometry_changed(self, idx):
+        """Switch inner field geometry: 0=Disc, 1=Square, 2=Wedge."""
+        names = ["Disc", "Square", "Wedge"]
+        self.oklch_wheel_box.set_geometry_mode(idx)
+        self.oklch_wheel_box._wheel.update()
+        for i, btn in enumerate(self._geo_btns):
+            btn.setChecked(i == idx)
+        self.app.geometry_mode = idx
+        self._show_status(f"Geometry: {names[idx]}")
 
     def _on_auto_mix_toggled(self, checked):
         mode = "dab" if checked else "off"

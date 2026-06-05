@@ -106,6 +106,9 @@ class ApplicationState:
         self.__auto_mix_quality = "medium"  # "low", "medium", "high", "ultra"
         self.__auto_mix_strength = 100  # 0-100, default 100
 
+        # GPU Color Field geometry mode: 0=Disc, 1=Square
+        self.__geometry_mode = 0
+
         # Feature toggle for bindings
         self.__material_bindings_enabled = True
 
@@ -487,6 +490,14 @@ class ApplicationState:
     def auto_mix_strength(self, value: int):
         self.__auto_mix_strength = max(0, min(100, int(value)))
 
+    @property
+    def geometry_mode(self) -> int:
+        return self.__geometry_mode
+
+    @geometry_mode.setter
+    def geometry_mode(self, value: int):
+        self.__geometry_mode = max(0, min(2, int(value)))
+
     # ── Local color slots ───────────────────────────────────────────────────────
 
     def add_local_color(self, color: ManagedColor = None, binding: MaterialProfile = None) -> int:
@@ -673,6 +684,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "auto_mix_radius", str(self.__auto_mix_radius))
             k.writeSetting(SETTINGS_KEY, "auto_mix_quality", self.__auto_mix_quality)
             k.writeSetting(SETTINGS_KEY, "auto_mix_strength", str(self.__auto_mix_strength))
+            k.writeSetting(SETTINGS_KEY, "geometry_mode", str(self.__geometry_mode))
 
         except Exception:
             pass
@@ -801,6 +813,7 @@ class ApplicationState:
             if loaded_quality in ("low", "medium", "high", "ultra"):
                 self.__auto_mix_quality = loaded_quality
             self.__auto_mix_strength = int(k.readSetting(SETTINGS_KEY, "auto_mix_strength", "100"))
+            self.__geometry_mode = int(k.readSetting(SETTINGS_KEY, "geometry_mode", "0"))
 
             # Load local colors using Krita's settings API (Flatpak-safe)
             local_colors_count = int(k.readSetting(SETTINGS_KEY, "local_colors_count", "0"))
