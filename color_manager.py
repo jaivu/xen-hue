@@ -1139,8 +1139,8 @@ class OKLCHSlider(QWidget):
     when the user drags the handle. Top = L 1.0, bottom = L 0.0.
     """
     valueChanged = pyqtSignal(float)
-    SLIDER_W = 10
-    HANDLE_R = 6
+    SLIDER_W = 14
+    HANDLE_R = 8
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1150,7 +1150,7 @@ class OKLCHSlider(QWidget):
         self._use_p3 = False
         self._dragging = False
         self._gradient_pix = None
-        self.setFixedWidth(self.SLIDER_W + 8)
+        self.setFixedWidth(self.SLIDER_W + 12)
         self.setMouseTracking(True)
         self.setMinimumHeight(200)
 
@@ -1204,37 +1204,36 @@ class OKLCHSlider(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         w, h = self.width(), self.height()
-        pad = 4
+        pad = 6
         gx, gy = pad, pad
         gh = h - pad * 2
         gw = self.SLIDER_W
 
         if self._gradient_pix and self._gradient_pix.height() > 0:
             scaled = self._gradient_pix.scaled(gw, gh, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            painter.setClipRect(gx, gy, gw, gh)
             painter.drawPixmap(gx, gy, scaled)
+            painter.setClipping(False)
 
         painter.setPen(QPen(QColor(71, 82, 88), 1))
         painter.setBrush(Qt.NoBrush)
-        painter.drawRect(gx, gy, gw, gh)
+        painter.drawRoundedRect(gx, gy, gw, gh, 4, 4)
 
         handle_y = gy + (1.0 - self._L) * gh
         handle_x = gx + gw // 2
         if self._dragging:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(167, 192, 128, 40))
-            painter.drawEllipse(int(handle_x) - 14, int(handle_y) - 14, 28, 28)
-        # Shadow
+            painter.drawEllipse(int(handle_x) - 16, int(handle_y) - 16, 32, 32)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(0, 0, 0, 80))
         painter.drawEllipse(int(handle_x) - self.HANDLE_R + 1, int(handle_y) - self.HANDLE_R + 1,
                             self.HANDLE_R * 2, self.HANDLE_R * 2)
-        # Main handle
-        painter.setPen(QPen(QColor(0, 0, 0, 180), 1.5))
+        painter.setPen(QPen(QColor(0, 0, 0, 200), 1.5))
         painter.setBrush(QColor(255, 255, 255))
         painter.drawEllipse(int(handle_x) - self.HANDLE_R, int(handle_y) - self.HANDLE_R,
                             self.HANDLE_R * 2, self.HANDLE_R * 2)
-        # Inner ring for depth
-        painter.setPen(QPen(QColor(200, 200, 200, 150), 1))
+        painter.setPen(QPen(QColor(220, 220, 220, 120), 1))
         painter.setBrush(Qt.NoBrush)
         painter.drawEllipse(int(handle_x) - self.HANDLE_R + 2, int(handle_y) - self.HANDLE_R + 2,
                             (self.HANDLE_R - 2) * 2, (self.HANDLE_R - 2) * 2)
@@ -1281,7 +1280,7 @@ class OKLCHWheelContainer(QWidget):
         self._slider = OKLCHSlider()
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(2)
         layout.addWidget(self._wheel, 1)
         layout.addWidget(self._slider, 0)
         self._wheel.clicked.connect(self._on_wheel_pick)
