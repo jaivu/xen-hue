@@ -2874,6 +2874,8 @@ class ColorManager(QWidget):
             self._show_status(f"✓ {_qcolor_to_hex(qc)}")
         except Exception:
             pass
+        # Smart auto-mix: immediately update base color from picked chip
+        self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
 
     def _update_cluster_preview(self, cluster):
         """Show [✦ A] | [●][●][●][●] row. Click cluster name toggles clusters, chips set anchor."""
@@ -3940,6 +3942,14 @@ class ColorManager(QWidget):
             self._show_status(f"✓ {_qcolor_to_hex(btn.color)}")
         except Exception:
             pass
+        # Smart auto-mix: immediately update base color from picked chip
+        c = btn.color
+        self._notify_auto_mix_pick(c.red(), c.green(), c.blue())
+
+    def _notify_auto_mix_pick(self, r, g, b):
+        """Push picked color to auto-mix engine as new base color."""
+        if hasattr(self, 'auto_mix_engine') and self.auto_mix_engine._mode != "off":
+            self.auto_mix_engine.set_base_color_from_pick(r, g, b)
 
     def _show_status(self, message: str, duration_ms: int = 2000):
         if not hasattr(self, 'status_label') or self.status_label is None:

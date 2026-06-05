@@ -388,6 +388,22 @@ class AutoMixEngine(QObject):
     def set_target_rgb(self, rgb):
         self._base_color_rgb = tuple(int(max(0, min(255, v))) for v in rgb)
 
+    def set_base_color_from_pick(self, r, g, b):
+        """Called when user explicitly picks a color (chip, palette, etc.).
+
+        Updates base_color immediately and resets mixing cache so the next
+        dab uses the freshly picked color as the artist's intent.
+        """
+        new_rgb = (int(max(0, min(255, r))), int(max(0, min(255, g))), int(max(0, min(255, b))))
+        if new_rgb == self._base_color_rgb:
+            return
+        self._base_color_rgb = new_rgb
+        self._paint_color_rgb = None
+        self._last_fg_rgb = None
+        self._dab_cache_canvas_rgb = None
+        self._dab_cache_result_rgb = None
+        self._dab_cache_cursor_pos = None
+
     def start(self):
         if self._mode != "off":
             self._timer.start(self.POLL_MS)
