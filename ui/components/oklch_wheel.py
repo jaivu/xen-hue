@@ -152,6 +152,13 @@ class OKLCHWheel(QOpenGLWidget):
     INNER_R = 0.72
     RING_R = 0.78
     OUTER_R = 1.0
+    HUE_EASE = 0.25
+    MARKER_EASE = 0.15
+    DOT_EASE = 0.10
+    HUE_EPSILON = 0.001
+    MARKER_EPSILON = 0.001
+    MAGNET_RADIUS = 22
+    MAGNET_STRENGTH = 0.2
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -179,6 +186,8 @@ class OKLCHWheel(QOpenGLWidget):
         self._smooth_hue_rad = 0.0
         self._target_markers = {}
         self._animated_markers = {}
+        self._hue_velocity = 0.0
+        self._marker_velocity = 0.0
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self._on_hide_info)
@@ -187,23 +196,49 @@ class OKLCHWheel(QOpenGLWidget):
         self.setFocusPolicy(Qt.StrongFocus)
 
     def _on_info_timer(self):
-        if self._drag_target != 'inner':
-            self._animated_L += (self._last_L - self._animated_L) * 0.15
-            self._animated_C += (self._last_C - self._animated_C) * 0.15
+        response = 1.0
+        if self._last_C < 0.05:
+            response *= 1.2
+        elif self._last_C > 0.15:
+            response *= 0.85
+        if self._last_L > 0.92 or self._last_L < 0.08:
+            response *= 0.8
 
+        hue_delta = abs(self._hue_rad - self._smooth_hue_rad)
+        self._hue_velocity = self._hue_velocity * 0.85 + hue_delta * 0.15
+        marker_delta = math.hypot(self._last_L - self._animated_L,
+                                  self._last_C - self._animated_C)
+        self._marker_velocity = self._marker_velocity * 0.85 + marker_delta * 0.15
+
+        if self._drag_target != 'ring':
+            hue_ease = self.HUE_EASE * response
+            if self._hue_velocity > 0.01:
+                hue_ease *= 0.85
+            if abs(self._hue_rad - self._smooth_hue_rad) > self.HUE_EPSILON:
+                self._smooth_hue_rad += (self._hue_rad - self._smooth_hue_rad) * hue_ease
+
+        if self._drag_target != 'inner':
+            marker_ease = self.MARKER_EASE * response
+            if self._marker_velocity > 0.01:
+                marker_ease *= 0.85
+            t = 1.0 - (1.0 - marker_ease) ** 3
+            if abs(self._last_L - self._animated_L) > self.MARKER_EPSILON:
+                self._animated_L += (self._last_L - self._animated_L) * t
+            if abs(self._last_C - self._animated_C) > self.MARKER_EPSILON:
+                self._animated_C += (self._last_C - self._animated_C) * t
+
+        dot_ease = self.DOT_EASE * response
         for label, target in self._target_markers.items():
             if label not in self._animated_markers:
                 self._animated_markers[label] = list(target)
             else:
                 old = self._animated_markers[label]
                 for i in range(min(len(old), len(target))):
-                    old[i] += (target[i] - old[i]) * 0.15
+                    if abs(old[i] - target[i]) > self.MARKER_EPSILON:
+                        old[i] += (target[i] - old[i]) * dot_ease
         for label in list(self._animated_markers):
             if label not in self._target_markers:
                 del self._animated_markers[label]
-
-        if self._drag_target != 'ring':
-            self._smooth_hue_rad += (self._hue_rad - self._smooth_hue_rad) * 0.2
 
         diff = self._info_target - self._info_opacity
         if abs(diff) < 0.005:
@@ -213,6 +248,9 @@ class OKLCHWheel(QOpenGLWidget):
         else:
             self._info_opacity += diff * 0.08
 
+        if self._drag_point is not None and self._drag_target == 'inner':
+            self._pulse_phase += 0.15
+
         self.update()
 
         markers_settled = True
@@ -221,16 +259,19 @@ class OKLCHWheel(QOpenGLWidget):
                 old = self._animated_markers[label]
                 new = self._target_markers[label]
                 for i in range(min(len(old), len(new))):
-                    if abs(old[i] - new[i]) > 0.001:
+                    if abs(old[i] - new[i]) > self.MARKER_EPSILON:
                         markers_settled = False
                         break
-        hue_settled = abs(self._smooth_hue_rad - self._hue_rad) < 0.001
+        hue_settled = abs(self._smooth_hue_rad - self._hue_rad) < self.HUE_EPSILON
         fade_settled = abs(self._info_opacity - self._info_target) < 0.005
         marker_pos_settled = (
-            abs(self._animated_L - self._last_L) < 0.001 and
-            abs(self._animated_C - self._last_C) < 0.001
+            abs(self._animated_L - self._last_L) < self.MARKER_EPSILON and
+            abs(self._animated_C - self._last_C) < self.MARKER_EPSILON
         )
-        if markers_settled and hue_settled and fade_settled and marker_pos_settled:
+        velocity_settled = (self._hue_velocity < 0.001 and
+                            self._marker_velocity < 0.001)
+        if (markers_settled and hue_settled and fade_settled and
+                marker_pos_settled and velocity_settled):
             self._info_timer.stop()
 
     def _on_hide_info(self):
@@ -412,7 +453,6 @@ class OKLCHWheel(QOpenGLWidget):
                 int(dp.x()) - dr, int(dp.y()) - dr,
                 dr * 2, dr * 2
             )
-            self._pulse_phase += 0.15
 
         hue_r = sz * (self.RING_R + self.OUTER_R) * 0.5
         dx = math.cos(self._smooth_hue_rad) * hue_r
@@ -491,7 +531,17 @@ class OKLCHWheel(QOpenGLWidget):
         if zone == 'ring':
             if dist < inner_px * 0.3:
                 return
-            raw_hue = math.atan2(dy, dx)
+            hue_r = sz * (self.RING_R + self.OUTER_R) * 0.5
+            hue_dot_x = math.cos(self._hue_rad) * hue_r
+            hue_dot_y = -math.sin(self._hue_rad) * hue_r
+            dist_to_dot = math.hypot(dx - hue_dot_x, dy - hue_dot_y)
+            if dist_to_dot < self.MAGNET_RADIUS:
+                influence = (1.0 - dist_to_dot / self.MAGNET_RADIUS) * self.MAGNET_STRENGTH
+                eff_dx = dx + (hue_dot_x - dx) * influence
+                eff_dy = dy + (hue_dot_y - dy) * influence
+                raw_hue = math.atan2(eff_dy, eff_dx)
+            else:
+                raw_hue = math.atan2(dy, dx)
             if self._last_hue is not None:
                 delta = raw_hue - self._last_hue
                 if delta > math.pi:
