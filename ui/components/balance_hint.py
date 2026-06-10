@@ -9,7 +9,11 @@ except:
 
 from ...core.models import LocalColorSlot
 from ...core.utils import get_managed_color_comps
-from ...lib_xen import to_hsluv
+
+try:
+    from ...lib_xen import to_hsluv
+except ImportError:
+    to_hsluv = None
 
 
 class BalanceStrip(QWidget):

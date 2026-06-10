@@ -2,7 +2,13 @@ import ctypes
 import ctypes.util
 import math
 import time
-import numpy as np
+
+try:
+    import numpy as np
+    _HAS_NUMPY = True
+except ImportError:
+    np = None
+    _HAS_NUMPY = False
 
 try:
     from PyQt6.QtWidgets import QOpenGLWidget
@@ -87,7 +93,35 @@ float srgb_gamma(float x) {
     return 1.055*pow(x, 0.4166667) - 0.055;
 }
 
+float gamut_max_chroma(float L, float hue) {
+    float a_dir = cos(hue);
+    float b_dir = sin(hue);
+    float lo = 0.0;
+    float hi = 0.5;
+    for (int i = 0; i < 6; i++) {
+        float mid = (lo + hi) * 0.5;
+        float a = mid * a_dir;
+        float b = mid * b_dir;
+        float l_ = L + 0.3963377774*a + 0.2158037573*b;
+        float m_ = L - 0.1055613458*a - 0.0638541728*b;
+        float s_ = L - 0.0894841775*a - 1.2914855480*b;
+        float l = l_*l_*l_;
+        float m = m_*m_*m_;
+        float s = s_*s_*s_;
+        float r = 4.0767416621*l - 3.3077115913*m + 0.2309699292*s;
+        float g = -1.2684380046*l + 2.6097574011*m - 0.3413193965*s;
+        float bl = -0.0041960863*l - 0.7034186147*m + 1.7076147010*s;
+        if (r >= -0.001 && r <= 1.001 && g >= -0.001 && g <= 1.001 && bl >= -0.001 && bl <= 1.001) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
 vec3 oklch_to_srgb(float L, float C, float hue) {
+    C = min(C, gamut_max_chroma(L, hue));
     float a = C * cos(hue);
     float bv = C * sin(hue);
     vec3 lin = oklab_to_linear_srgb(vec3(L, a, bv));

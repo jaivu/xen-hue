@@ -8,22 +8,13 @@ import math
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
-
-def _to_lin(c: float) -> float:
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+from .color_kernel import rgb_to_oklch as _rgb_to_oklch_raw
 
 
 def _rgb_to_oklch(r: float, g: float, b: float) -> Tuple[float, float, float]:
-    rl, gl, bl = _to_lin(r), _to_lin(g), _to_lin(b)
-    l_ = (0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl) ** (1 / 3)
-    m_ = (0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl) ** (1 / 3)
-    s_ = (0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl) ** (1 / 3)
-    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
-    a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
-    b_ok = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
-    hue = math.atan2(b_ok, a)
-    chroma = math.sqrt(a * a + b_ok * b_ok)
-    return L, chroma, hue
+    """Canonical rgb_to_oklch returns (L, hue, C); internal convention is (L, C, hue)."""
+    L, hue, C = _rgb_to_oklch_raw(r, g, b)
+    return L, C, hue
 
 
 def _oklch_distance(

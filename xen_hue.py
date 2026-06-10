@@ -210,7 +210,8 @@ class ZenDocker(DockWidget):
             if self.color_manager:
                 self.color_manager._rebuild_locals_row()
                 self.color_manager.palette_observer.refresh(self.app.local_colors)
-                # Reconnect auto-mix signals to new canvas
+                if self.app._state.check_profile_mismatch():
+                    self.color_manager._show_status("Color profile changed — colors may shift")
                 if hasattr(self.color_manager, 'auto_mix_engine'):
                     self.color_manager.auto_mix_engine._connect_painting_signals()
         else:
@@ -317,9 +318,13 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                             is_release = t == release and event.button() == left
 
                             if is_press or is_drag:
-                                self._box._pick_from_pos(local_pos)
+                                target = getattr(self._box, '_area', self._box)
+                                target._pick_from_pos(local_pos)
                                 return True
                             elif is_release:
+                                target = getattr(self._box, '_area', self._box)
+                                if hasattr(target, '_pick_release'):
+                                    target._pick_release()
                                 return True
                     except Exception:
                         pass
@@ -360,6 +365,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self._right_expanded = not self._right_expanded
         self.color_manager.right_container.setVisible(self._right_expanded)
         self.right_toggle_btn.setText("▶" if not self._right_expanded else "◀")
+        self.color_manager.split_widget.updateGeometry()
         target = self._expanded_width if self._right_expanded else self._compact_width
         self._animate_dock_width(target)
 

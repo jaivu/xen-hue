@@ -17,7 +17,12 @@ except:
 
 from typing import List, Callable
 from krita import ManagedColor
-from ...lib_xen import generate_color_gradient, generate_color_gradient_pigment, clamp, match_value
+
+try:
+    from ...lib_xen import generate_color_gradient, generate_color_gradient_pigment, clamp, match_value
+except ImportError:
+    generate_color_gradient = generate_color_gradient_pigment = clamp = match_value = None
+
 from ...app import App
 from ...core.utils import (
     UnimplementedError, 

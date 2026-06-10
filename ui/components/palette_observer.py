@@ -27,7 +27,11 @@ except:
 from ...core.models import LocalColorSlot, PaletteDescription
 from ...compute.interpreter import describe_palette
 from ...core.utils import get_managed_color_comps
-from ...lib_xen import to_hsluv, hue_shift_uv
+
+try:
+    from ...lib_xen import to_hsluv, hue_shift_uv
+except ImportError:
+    to_hsluv = hue_shift_uv = None
 
 
 @dataclass

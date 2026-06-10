@@ -9,7 +9,10 @@ from typing import Union
 import time
 from krita import ManagedColor, Canvas
 
-from ..lib_xen import mix, mix_pigment, relative_color_shift
+try:
+    from ..lib_xen import mix, mix_pigment, relative_color_shift
+except ImportError:
+    mix = mix_pigment = relative_color_shift = None
 
 class UnimplementedError(Exception):
     pass

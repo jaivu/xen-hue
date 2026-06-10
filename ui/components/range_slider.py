@@ -9,12 +9,17 @@ except:
     from PyQt5.QtCore import QPoint, Qt
 
 from krita import ManagedColor
-from ...lib_xen import (
-    generate_color_gradient, 
-    color_shift, 
-    value_shift,
-    saturation_shift
-)
+
+try:
+    from ...lib_xen import (
+        generate_color_gradient, 
+        color_shift, 
+        value_shift,
+        saturation_shift
+    )
+except ImportError:
+    generate_color_gradient = color_shift = value_shift = saturation_shift = None
+
 from ...app import App
 from ...core.utils import UnimplementedError
 

@@ -3,7 +3,11 @@ Color computation engine Layer.
 Handles the color rendering pipeline and color mix computation.
 """
 
-from ..lib_xen import mix, value_shift, saturation_shift, match_value, mix_pigment, hue_shift_uv, to_hsv
+try:
+    from ..lib_xen import mix, value_shift, saturation_shift, match_value, mix_pigment, hue_shift_uv, to_hsv
+except ImportError:
+    mix = value_shift = saturation_shift = match_value = mix_pigment = hue_shift_uv = to_hsv = None
+
 from ..core.utils import (
     get_managed_color_comps,
     set_managed_color_comps,

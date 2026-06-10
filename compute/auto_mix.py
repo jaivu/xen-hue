@@ -31,6 +31,13 @@ try:
 except ImportError:
     _q_to_managed_color = None
 
+try:
+    from .color_kernel import rgb_to_oklch as _rgb_to_oklch
+    from .color_kernel import oklch_to_rgb as _oklch_to_rgb
+except ImportError:
+    _rgb_to_oklch = None
+    _oklch_to_rgb = None
+
 _EMPTY_THRESHOLD = 10
 
 _QUALITY_DIST = {
@@ -77,9 +84,9 @@ def _find_canvas_widget():
         except RuntimeError:
             _canvas_widget = None
     try:
-        from PyQt5.QtWidgets import QApplication
-    except ImportError:
         from PyQt6.QtWidgets import QApplication
+    except ImportError:
+        from PyQt5.QtWidgets import QApplication
     for w in QApplication.allWidgets():
         if type(w).__name__ == 'QOpenGLWidget' and w.width() > 300:
             _canvas_widget = w
@@ -126,6 +133,36 @@ def _distance_xy(p1, p2):
     dx = p1[0] - p2[0]
     dy = p1[1] - p2[1]
     return math.sqrt(dx * dx + dy * dy)
+
+
+def _material_params(app):
+    """Extract mixing modifiers from ApplicationState material properties.
+
+    Returns (contamination, chroma_loss, warmth, roughness_hue_shift).
+    Same logic as compute/mix_engine.py:_material_params().
+    """
+    roughness = app.surface_roughness
+    metallic = app.metallic
+    sss = app.subsurface_scattering
+    warmth = app.hue_shift_warmth
+
+    # Contamination: roughness² × 0.8
+    contamination = roughness * roughness * 0.8
+
+    # Chroma loss: metallic + SSS each contribute
+    chroma_loss = 0.0
+    if metallic > 0.15:
+        chroma_loss += (metallic - 0.15) * 2.0
+    if sss > 0.1:
+        chroma_loss += sss * 0.3
+
+    # Warmth: SSS × hue_shift_warmth
+    warmth_shift = warmth * sss
+
+    # Roughness hue shift: rough surfaces shift hue toward warm/green
+    roughness_hue_shift = max(0.0, (roughness - 0.3) ** 2 * 150.0)
+
+    return contamination, chroma_loss, warmth_shift, roughness_hue_shift
 
 
 class AutoMixEngine(QObject):
@@ -587,11 +624,22 @@ class AutoMixEngine(QObject):
             base_f = (base_rgb[0] / 255.0, base_rgb[1] / 255.0, base_rgb[2] / 255.0)
             cv_f = (canvas_rgb[0] / 255.0, canvas_rgb[1] / 255.0, canvas_rgb[2] / 255.0)
             mixbox_result = _mix_pigment(base_f, cv_f, 1.0)
+
+            # Material modulation: apply after pigment mix, before strength lerp
+            mixbox_int = (
+                max(0, min(255, int(mixbox_result[0] * 255))),
+                max(0, min(255, int(mixbox_result[1] * 255))),
+                max(0, min(255, int(mixbox_result[2] * 255))),
+            )
+            modulated = self._apply_material_modulation(mixbox_int)
+            mod_f = (modulated[0] / 255.0, modulated[1] / 255.0, modulated[2] / 255.0)
+
+            # Strength lerp: base → modulated result
             strength = self._mix_strength / 100.0
             lerped = (
-                base_f[0] + strength * (mixbox_result[0] - base_f[0]),
-                base_f[1] + strength * (mixbox_result[1] - base_f[1]),
-                base_f[2] + strength * (mixbox_result[2] - base_f[2]),
+                base_f[0] + strength * (mod_f[0] - base_f[0]),
+                base_f[1] + strength * (mod_f[1] - base_f[1]),
+                base_f[2] + strength * (mod_f[2] - base_f[2]),
             )
             mr = max(0, min(255, int(lerped[0] * 255)))
             mg = max(0, min(255, int(lerped[1] * 255)))
@@ -599,6 +647,69 @@ class AutoMixEngine(QObject):
             return (mr, mg, mb)
         except Exception:
             return None
+
+    def _apply_material_modulation(self, mixed_rgb):
+        """Apply material modulation to a mixed RGB color.
+
+        Uses the same 4 effects as mix_engine.py:mix_material():
+        1. Contamination: roughness → pull toward neutral
+        2. Chroma loss: metallic/SSS → desaturate
+        3. Warmth: SSS × hue_shift_warmth → OKLCH hue rotation
+        4. Roughness hue shift: roughness → hue rotation toward warm/green
+
+        Returns (r, g, b) as 0-255 integer tuple, or mixed_rgb unchanged
+        if OKLCH functions unavailable or material is at default values.
+        """
+        if _rgb_to_oklch is None or _oklch_to_rgb is None:
+            return mixed_rgb
+
+        # Fast path: if material properties are at defaults, skip entirely
+        # Default: roughness=0.5, metallic=0.0, sss=0.0, hue_shift_warmth=-0.2
+        # This ensures "keep existing behavior when no material is selected"
+        if (self._app.surface_roughness == 0.5
+                and self._app.metallic == 0.0
+                and self._app.subsurface_scattering == 0.0):
+            return mixed_rgb
+
+        contamination, chroma_loss, warmth, roughness_hue = _material_params(self._app)
+
+        # No-op guard: if all effects are negligible
+        if (contamination < 0.01 and chroma_loss < 0.01
+                and abs(warmth) < 0.01 and roughness_hue < 0.01):
+            return mixed_rgb
+
+        r = mixed_rgb[0] / 255.0
+        g = mixed_rgb[1] / 255.0
+        b = mixed_rgb[2] / 255.0
+
+        L, hue, C = _rgb_to_oklch(r, g, b)
+
+        # 1. Contamination: pull chroma toward neutral (desaturate)
+        if contamination > 0.01:
+            pull = min(contamination, 2.0)
+            factor = 1.0 - (1.0 - pull / 2.0) ** 2.0
+            C *= max(0.0, 1.0 - factor)
+
+        # 2. Chroma loss: metallic + SSS desaturation
+        if chroma_loss > 0.01:
+            C *= max(0.0, 1.0 - min(chroma_loss, 1.0))
+
+        # 3. Warmth: SSS × hue_shift_warmth → OKLCH hue rotation
+        if abs(warmth) > 0.01:
+            shift_rad = warmth * math.pi
+            hue += shift_rad
+
+        # 4. Roughness hue shift: rotate toward warm/green
+        if roughness_hue > 0.01:
+            shift_rad = math.radians(roughness_hue)
+            hue += shift_rad
+
+        r_out, g_out, b_out = _oklch_to_rgb(L, C, hue)
+        return (
+            max(0, min(255, int(r_out * 255))),
+            max(0, min(255, int(g_out * 255))),
+            max(0, min(255, int(b_out * 255))),
+        )
 
     def _apply_fg_color(self, canvas, view, rgb_tuple):
         if self._mode != "dab":

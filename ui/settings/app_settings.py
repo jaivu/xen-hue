@@ -22,7 +22,12 @@ import os
 from ...app import App, SETTINGS_KEY, VERSION
 from ..components.dialog import Dialog
 from ..components.range_slider import RangeSlider
-from ...lib_xen import saturation_shift
+
+try:
+    from ...lib_xen import saturation_shift
+except ImportError:
+    saturation_shift = None
+
 from ...core.utils import copy_managed_color
 
 

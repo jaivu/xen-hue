@@ -71,6 +71,7 @@ class ApplicationState:
         self.__contrast         = 1.0
         self.__value_range      = (0.0, 1.0)
         self.__bounce_intensity = 0.20
+        self.__slot_profiles: dict = {}  # Maps slot index to color profile string
 
         # Material properties
         self.__surface_roughness = 0.5
@@ -108,6 +109,9 @@ class ApplicationState:
 
         # GPU Color Field geometry mode: 0=Disc, 1=Square
         self.__geometry_mode = 0
+
+        # Area mode: 0=OKLCH-CL, 1=OKLCH-HC, 2=HSV-SV
+        self.__area_mode = 0
 
         # Feature toggle for bindings
         self.__material_bindings_enabled = True
@@ -504,20 +508,35 @@ class ApplicationState:
         if color is None:
             color = copy_managed_color(self.__current_color)
         raw_rgba = None
+        profile_str = ""
         if self.canvas is not None:
             try:
                 qc = managed_to_q_color(self.canvas, color)
                 raw_rgba = (qc.redF(), qc.greenF(), qc.blueF(), 1.0)
+                doc = Krita.instance().activeDocument()
+                if doc is not None:
+                    profile_str = doc.colorProfile() or ""
             except Exception:
                 pass
         slot = LocalColorSlot(color, binding, raw_rgba=raw_rgba)
         self.__local_colors.append(slot)
-        self.__active_local_idx = len(self.__local_colors) - 1
+        new_idx = len(self.__local_colors) - 1
+        self.__slot_profiles[new_idx] = profile_str
+        self.__active_local_idx = new_idx
         return self.__active_local_idx
 
     def remove_local_color(self, idx: int):
         if 0 <= idx < len(self.__local_colors):
             self.__local_colors.pop(idx)
+            if idx in self.__slot_profiles:
+                del self.__slot_profiles[idx]
+            new_profiles = {}
+            for i, slot_idx in enumerate(sorted(self.__slot_profiles.keys())):
+                if slot_idx > idx:
+                    new_profiles[slot_idx - 1] = self.__slot_profiles[slot_idx]
+                else:
+                    new_profiles[slot_idx] = self.__slot_profiles[slot_idx]
+            self.__slot_profiles = new_profiles
             if not self.__local_colors:
                 self.__active_local_idx = -1
             else:
@@ -525,6 +544,7 @@ class ApplicationState:
 
     def clear_all_local_colors(self):
         self.__local_colors.clear()
+        self.__slot_profiles.clear()
         self.__active_local_idx = -1
 
     def clear_active_local(self):
@@ -685,6 +705,12 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "auto_mix_quality", self.__auto_mix_quality)
             k.writeSetting(SETTINGS_KEY, "auto_mix_strength", str(self.__auto_mix_strength))
             k.writeSetting(SETTINGS_KEY, "geometry_mode", str(self.__geometry_mode))
+            # Area mode persistence
+            try:
+                from ..ui.components.color_area import AreaMode, _save_mode
+                _save_mode(self.__area_mode)
+            except Exception:
+                pass
 
         except Exception:
             pass
@@ -713,6 +739,8 @@ class ApplicationState:
                         k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_binding", json.dumps(slot.material.to_dict()))
                     else:
                         k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_binding", "")
+                    profile_str = self.__slot_profiles.get(idx, "")
+                    k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_profile", profile_str)
                 except Exception:
                     pass
         except Exception:
@@ -814,6 +842,13 @@ class ApplicationState:
                 self.__auto_mix_quality = loaded_quality
             self.__auto_mix_strength = int(k.readSetting(SETTINGS_KEY, "auto_mix_strength", "100"))
             self.__geometry_mode = int(k.readSetting(SETTINGS_KEY, "geometry_mode", "0"))
+            # Load area mode
+            try:
+                from ..ui.components.color_area import AreaMode, _load_mode
+                self.__area_mode = _load_mode()
+            except Exception:
+                from ..ui.components.color_area import AreaMode
+                self.__area_mode = AreaMode.OKLCH_CL
 
             # Load local colors using Krita's settings API (Flatpak-safe)
             local_colors_count = int(k.readSetting(SETTINGS_KEY, "local_colors_count", "0"))
@@ -844,6 +879,8 @@ class ApplicationState:
                             pass
                     slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba)
                     self.__local_colors.append(slot)
+                    profile_str = k.readSetting(SETTINGS_KEY, f"local_color_{idx}_profile", "")
+                    self.__slot_profiles[idx] = profile_str
                 except Exception:
                     pass
 
@@ -954,6 +991,23 @@ class ApplicationState:
                     slot.color = q_to_managed_color(canvas, QColor.fromRgbF(r, g, b, a))
                 except Exception:
                     pass
+
+    def check_profile_mismatch(self) -> bool:
+        """Check if any saved slot profiles differ from current document profile.
+        Returns True if mismatch detected."""
+        canvas = self.canvas
+        if canvas is None:
+            return False
+        doc = Krita.instance().activeDocument()
+        if doc is None:
+            return False
+        current_profile = doc.colorProfile() or ""
+        if not current_profile:
+            return False
+        for idx, saved_profile in self.__slot_profiles.items():
+            if saved_profile and saved_profile != current_profile:
+                return True
+        return False
 
     # ── Color access ────────────────────────────────────────────────────────────
 

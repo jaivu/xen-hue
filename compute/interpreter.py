@@ -6,7 +6,12 @@ Input → Output only.
 
 from typing import List, Tuple
 from ..core.models import LocalColorSlot, ColorRole, PaletteDescription
-from ..lib_xen import to_hsv
+
+try:
+    from ..lib_xen import to_hsv
+except ImportError:
+    to_hsv = None
+
 from ..core.utils import get_managed_color_comps
 
 
