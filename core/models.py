@@ -28,6 +28,11 @@ class ColorRole(Enum):
 class MaterialProfile:
     """Material properties for a local color binding.
 
+    Canonical field names (use these everywhere):
+        roughness, metallic, subsurface_scattering, ao_factor,
+        hue_shift_amount, hue_shift_warmth,
+        shadow_chroma_compression, highlight_expansion
+
     Design philosophy:
     - Serializable to/from dict (for JSON)
     - No methods except to_dict/from_dict

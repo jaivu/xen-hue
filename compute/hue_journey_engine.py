@@ -5,7 +5,7 @@ Generates a sequence of OKLCH keyframes from an anchor colour using
 lighting-aware hue-shift, chroma, and lightness curves.
 
 Material behaviour is derived from Material Properties (roughness,
-metallic, subsurface) rather than hardcoded presets.
+metallic, subsurface_scattering) rather than hardcoded presets.
 """
 
 import math
@@ -23,7 +23,7 @@ class HueJourneyParams:
     warm_cool_bias: float = 0.0
     roughness: float = 0.5
     metallic: float = 0.0
-    subsurface: float = 0.0
+    subsurface_scattering: float = 0.0
     shadow_chroma_compression: float = 1.0
     highlight_expansion: float = 1.0
     hue_shift_amount: float = 0.35
@@ -215,16 +215,16 @@ def generate_hue_journey(
     bounce_strength_eff = bounce_strength * (1.0 + params.metallic * 0.8)
 
     light_h_deg, shadow_h_deg, bounce_h_deg, deep_h_deg = _material_hue_shift(
-        params.metallic, params.subsurface, params.warm_cool_bias,
+        params.metallic, params.subsurface_scattering, params.warm_cool_bias,
         light_intensity, shadow_strength, bounce_strength,
         params.hue_shift_amount,
     )
     light_C_boost, shadow_C_drop, bounce_C_boost, deep_C_boost = _material_chroma(
-        params.metallic, params.roughness, params.subsurface, C0,
+        params.metallic, params.roughness, params.subsurface_scattering, C0,
         params.shadow_chroma_compression, params.highlight_expansion,
     )
     lightness_peak, shadow_scale, deep_scale = _material_lightness(
-        params.metallic, params.subsurface, params.highlight_expansion,
+        params.metallic, params.subsurface_scattering, params.highlight_expansion,
         params.roughness,
     )
 
