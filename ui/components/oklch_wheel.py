@@ -33,7 +33,10 @@ for _lib_name in ['libGLESv2.so.2', 'libGLESv2.so', 'libGL.so.1', 'libGL.so']:
     except Exception:
         _GL_LIB = None
 
-_QUAD_VERTS = np.array([[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]], dtype=np.float32)
+if _HAS_NUMPY:
+    _QUAD_VERTS = np.array([[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]], dtype=np.float32)
+else:
+    _QUAD_VERTS = None
 
 if _GL_LIB is not None:
     _GL_LIB.glClearColor.argtypes = [ctypes.c_float] * 4
