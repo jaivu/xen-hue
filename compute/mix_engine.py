@@ -112,18 +112,12 @@ def mix_strip(a, b, steps=5, mode=MixMode.PERCEPTUAL):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# ══════════════════════════════════════════════════════════════════════════════
-# QUARANTINED — Experimental material-aware mixing functions.
-# These are NOT used in production. auto_mix.py delegates to material_bias.py
-# instead. These functions may be revived for MIX STRIP material-aware preview.
-# Do NOT call from new code without reviewing formula divergence from
-# compute/material_bias.py.  — V3.0 architecture review, 2026-06-14
+# MATERIAL-AWARE MIXING (used by MIX STRIP preview)
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _material_params(material):
     """Extract mixing modifiers from a MaterialProfile.
 
-    QUARANTINED — experimental, not used in production.
     Returns (contamination, chroma_loss, warmth_shift, roughness_hue_shift).
     Four independent visual effects:
     - contamination: roughness → pull toward neutral mix
@@ -157,8 +151,6 @@ def _material_params(material):
 def mix_material(a, b, ratio, mode=MixMode.PERCEPTUAL, material=None):
     """Mix with material-aware adjustments.
 
-    QUARANTINED — experimental, not used in production.
-    Candidate for MIX STRIP material-aware preview.
     Material modifies the mix via four independent effects:
     - contamination: roughness → pull ratio toward 0.5
     - chroma_loss: metallic/sss → desaturate mid-mix
@@ -207,8 +199,7 @@ def mix_material(a, b, ratio, mode=MixMode.PERCEPTUAL, material=None):
 def mix_strip_material(a, b, steps=5, mode=MixMode.PERCEPTUAL, material=None):
     """Generate material-aware gradient strip.
 
-    QUARANTINED — experimental, not used in production.
-    Candidate for MIX STRIP material-aware preview.
+    Returns list of (r, g, b) tuples with material effects applied.
     """
     if steps < 2:
         return [a]

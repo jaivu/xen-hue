@@ -27,7 +27,7 @@ try:
 except ImportError:
     mix_pigment = to_hsluv = value_shift = saturation_shift = hue_shift_uv = None
 
-from .compute.mix_engine import MixMode, mix as mix_colors, mix_strip
+from .compute.mix_engine import MixMode, mix as mix_colors, mix_strip, mix_strip_material
 from .compute.color_kernel import (
     rgb_to_oklch as _rgb_to_oklch,
     oklch_to_rgb as _oklch_to_srgb,
@@ -1125,16 +1125,22 @@ class ColorManager(QWidget):
         a = self._mix_strip_a
         b = self._mix_strip_b
 
+        material = MaterialProfile(
+            roughness=getattr(self.app, 'surface_roughness', 0.5),
+            metallic=getattr(self.app, 'metallic', 0.0),
+            subsurface_scattering=getattr(self.app, 'subsurface_scattering', 0.0),
+            ao_factor=getattr(self.app, 'ao_factor', 1.0),
+        )
+        colors = mix_strip_material(a, b, n, mode=self._mix_mode, material=material)
+
         pixmap = QPixmap(self._mix_strip_label.width(), 18)
         pixmap.fill(Qt.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing, False)
 
         cell_w = pixmap.width() / n
-        for i in range(n):
-            t = i / max(n - 1, 1)
-            mixed = mix_colors(a, b, t, mode=self._mix_mode)
-            painter.setBrush(QColor(int(mixed[0]*255), int(mixed[1]*255), int(mixed[2]*255)))
+        for i, (r, g, bl) in enumerate(colors):
+            painter.setBrush(QColor(int(r*255), int(g*255), int(bl*255)))
             painter.setPen(Qt.NoPen)
             x = int(i * cell_w)
             w = int((i + 1) * cell_w) - x
