@@ -154,6 +154,11 @@ class ColorManager(QWidget):
         self._save_settings_timer.setSingleShot(True)
         self._save_settings_timer.setInterval(500)  # Save 500ms after last change
         self._save_settings_timer.timeout.connect(self._debounce_save_settings_callback)
+
+        self._hue_journey_timer = QTimer()
+        self._hue_journey_timer.setSingleShot(True)
+        self._hue_journey_timer.setInterval(120)  # Debounce rapid slider changes
+        self._hue_journey_timer.timeout.connect(self._regenerate_hue_journey)
         self._prev_active_local_idx = -2  # Sentinel: never matches initial state
         self._mix_mode = MixMode.PERCEPTUAL
         self._mix_strip_a = (0.8, 0.6, 0.2)
@@ -958,8 +963,8 @@ class ColorManager(QWidget):
         self.hue_bounce_slider.setValue(30)
 
         self.hue_warm_slider.valueChanged.connect(self._on_hue_warm_changed)
-        self.hue_shadow_slider.valueChanged.connect(self._regenerate_hue_journey)
-        self.hue_bounce_slider.valueChanged.connect(self._regenerate_hue_journey)
+        self.hue_shadow_slider.valueChanged.connect(self._schedule_hue_journey_regen)
+        self.hue_bounce_slider.valueChanged.connect(self._schedule_hue_journey_regen)
         hsplit.addLayout(right, 1)
 
         layout.addLayout(hsplit)
@@ -968,7 +973,7 @@ class ColorManager(QWidget):
         for attr in ('roughness_slider', 'metallic_slider', 'sss_slider'):
             slider = getattr(self, attr, None)
             if slider:
-                slider.valueChanged.connect(self._regenerate_hue_journey)
+                slider.valueChanged.connect(self._schedule_hue_journey_regen)
 
         # ── Spacing for breathing room ──
         layout.addSpacing(5)
@@ -1310,6 +1315,10 @@ class ColorManager(QWidget):
                 w = item.widget()
                 if w:
                     w.deleteLater()
+
+    def _schedule_hue_journey_regen(self):
+        """Debounced wrapper — coalesces rapid slider changes."""
+        self._hue_journey_timer.start()
 
     def _regenerate_hue_journey(self):
         if not self.app.local_colors:
