@@ -1,3 +1,4 @@
+import ctypes
 import math
 import time
 
@@ -14,12 +15,20 @@ try:
     from PyQt6.QtGui import QOpenGLShader, QOpenGLShaderProgram
     from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QPoint
     from PyQt6.QtGui import QPalette
+    try:
+        from PyQt6.QtGui import QOpenGLFunctions
+    except ImportError:
+        QOpenGLFunctions = None
 except Exception:
     from PyQt5.QtWidgets import QOpenGLWidget
     from PyQt5.QtGui import QPainter, QColor, QFont, QPixmap, QImage, QPen
     from PyQt5.QtGui import QOpenGLShader, QOpenGLShaderProgram
     from PyQt5.QtCore import Qt, pyqtSignal, QPoint, QTimer
     from PyQt5.QtGui import QPalette
+    try:
+        from PyQt5.QtGui import QOpenGLFunctions
+    except ImportError:
+        QOpenGLFunctions = None
 
 _VERT_ES = """#version 100
 attribute vec2 a_pos;
@@ -423,11 +432,37 @@ class OKLCHWheel(QOpenGLWidget):
         self._a_pos_loc = -1
         self._gl_ok = False
         self._glf = None
+        self._gl_draw = None
+        # Strategy 1: context().functions() — Qt-managed, always correct
         try:
-            self._glf = self.context().functions()
+            ctx = self.context()
+            if ctx is not None:
+                self._glf = ctx.functions()
         except Exception:
             pass
+        # Strategy 2: standalone QOpenGLFunctions
+        if self._glf is None and QOpenGLFunctions is not None:
+            try:
+                self._glf = QOpenGLFunctions()
+                self._glf.initializeOpenGLFunctions()
+            except Exception:
+                self._glf = None
+        # Strategy 3: ctypes from process (Qt already loaded the right GL lib)
         if self._glf is None:
+            try:
+                _ctypes_gl = ctypes.CDLL(None)
+                self._gl_clear = _ctypes_gl.glClearColor
+                self._gl_clear.argtypes = [ctypes.c_float] * 4
+                self._gl_clear.restype = None
+                self._gl_clear2 = _ctypes_gl.glClear
+                self._gl_clear2.argtypes = [ctypes.c_uint]
+                self._gl_clear2.restype = None
+                self._gl_draw = _ctypes_gl.glDrawArrays
+                self._gl_draw.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_int]
+                self._gl_draw.restype = None
+            except Exception:
+                pass
+        if self._glf is None and self._gl_draw is None:
             return
         prog = QOpenGLShaderProgram(self)
         if not prog.addShaderFromSourceCode(QOpenGLShader.Vertex, _VERT_ES):
@@ -446,10 +481,13 @@ class OKLCHWheel(QOpenGLWidget):
         w, h = self.width(), self.height()
         if w < 2 or h < 2:
             return
-        glf = self._glf
         bg = self._bg_color
-        glf.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
-        glf.glClear(0x00004000)
+        if self._glf is not None:
+            self._glf.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
+            self._glf.glClear(0x00004000)
+        elif self._gl_draw is not None:
+            self._gl_clear(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
+            self._gl_clear2(0x00004000)
         p = self._program
         if p is None or _QUAD_VERTS is None:
             return
@@ -462,7 +500,10 @@ class OKLCHWheel(QOpenGLWidget):
         p.setUniformValue("u_geom", float(self._geometry_mode))
         p.enableAttributeArray(self._a_pos_loc)
         p.setAttributeArray(self._a_pos_loc, _QUAD_VERTS)
-        glf.glDrawArrays(0x0005, 0, 4)
+        if self._glf is not None:
+            self._glf.glDrawArrays(0x0005, 0, 4)
+        else:
+            self._gl_draw(0x0005, 0, 4)
         p.disableAttributeArray(self._a_pos_loc)
         p.release()
 
