@@ -452,6 +452,7 @@ class OKLCHWheel(QOpenGLWidget):
 
     def initializeGL(self):
         self._program = None
+        self._a_pos_loc = -1
         self._gl_ok = False
         if _GL_LIB is None:
             return
@@ -463,6 +464,7 @@ class OKLCHWheel(QOpenGLWidget):
         if not prog.link():
             return
         self._program = prog
+        self._a_pos_loc = prog.attributeLocation("a_pos")
         self._gl_ok = True
 
     def paintGL(self):
@@ -475,7 +477,7 @@ class OKLCHWheel(QOpenGLWidget):
         _GL_LIB.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
         _GL_LIB.glClear(_GL_COLOR_BUFFER_BIT)
         p = self._program
-        if p is None:
+        if p is None or _QUAD_VERTS is None:
             return
         p.bind()
         p.setUniformValue("u_res", float(w), float(h))
@@ -484,10 +486,10 @@ class OKLCHWheel(QOpenGLWidget):
         p.setUniformValue("u_p3", 1.0 if self._use_p3 else 0.0)
         p.setUniformValue("u_bg", bg.redF(), bg.greenF(), bg.blueF())
         p.setUniformValue("u_geom", float(self._geometry_mode))
-        p.enableAttributeArray("a_pos")
-        p.setAttributeArray("a_pos", _QUAD_VERTS)
+        p.enableAttributeArray(self._a_pos_loc)
+        p.setAttributeArray(self._a_pos_loc, _QUAD_VERTS)
         _GL_LIB.glDrawArrays(_GL_TRIANGLE_STRIP, 0, 4)
-        p.disableAttributeArray("a_pos")
+        p.disableAttributeArray(self._a_pos_loc)
         p.release()
 
     def _get_center_and_sz(self, w, h):

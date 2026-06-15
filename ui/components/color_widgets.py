@@ -1103,6 +1103,8 @@ class OKLCHSlider(QWidget):
         self.update()
 
     def _rebuild_gradient(self):
+        if not _HAS_NUMPY:
+            return
         h = self.height() - 8
         if h < 4:
             return

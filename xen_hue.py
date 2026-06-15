@@ -213,7 +213,9 @@ class ZenDocker(DockWidget):
                 if self.app._state.check_profile_mismatch():
                     self.color_manager._show_status("Color profile changed — colors may shift")
                 if hasattr(self.color_manager, 'auto_mix_engine'):
-                    self.color_manager.auto_mix_engine._connect_painting_signals()
+                    eng = self.color_manager.auto_mix_engine
+                    eng._base_color_rgb = None
+                    eng._connect_painting_signals()
         else:
             if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
                 eng = self.color_manager.auto_mix_engine

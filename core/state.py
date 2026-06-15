@@ -113,9 +113,6 @@ class ApplicationState:
         # Area mode: 0=OKLCH-CL, 1=OKLCH-HC, 2=HSV-SV
         self.__area_mode = 0
 
-        # Feature toggle for bindings
-        self.__material_bindings_enabled = True
-
         # Shortcut settings
         self.__shortcut_lock = "Ctrl+L"
         self.__shortcut_bind = "Ctrl+B"
@@ -647,13 +644,6 @@ class ApplicationState:
         cat, idx = OLD_TO_NEW.get(best_key, ("metals", 0))
         self.__active_category = cat
         self.__active_material_index = idx
-
-    def _get_local_colors_path(self) -> str:
-        """Get path to local colors save file in Krita's config directory."""
-        import os
-        krita_config = os.path.expanduser("~/.config/krita")
-        os.makedirs(krita_config, exist_ok=True)
-        return os.path.join(krita_config, "xen_hue_local_colors.json")
 
     def save_settings(self):
         k = self.__krita_instance

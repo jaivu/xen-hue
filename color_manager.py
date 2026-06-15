@@ -145,17 +145,17 @@ class ColorManager(QWidget):
         except:
             from PyQt5.QtCore import QTimer
         
-        self._update_colors_timer = QTimer()
+        self._update_colors_timer = QTimer(self)
         self._update_colors_timer.setSingleShot(True)
         self._update_colors_timer.setInterval(33)  # ~30fps debounce (33ms)
         self._update_colors_timer.timeout.connect(self._debounce_update_colors_callback)
-        
-        self._save_settings_timer = QTimer()
+
+        self._save_settings_timer = QTimer(self)
         self._save_settings_timer.setSingleShot(True)
         self._save_settings_timer.setInterval(500)  # Save 500ms after last change
         self._save_settings_timer.timeout.connect(self._debounce_save_settings_callback)
 
-        self._hue_journey_timer = QTimer()
+        self._hue_journey_timer = QTimer(self)
         self._hue_journey_timer.setSingleShot(True)
         self._hue_journey_timer.setInterval(120)  # Debounce rapid slider changes
         self._hue_journey_timer.timeout.connect(self._regenerate_hue_journey)
@@ -206,6 +206,15 @@ class ColorManager(QWidget):
         # This ensures colors loaded from load_settings() appear in the chips panel
         self._rebuild_locals_row()
         self.palette_observer.refresh(self.app.local_colors)
+
+        self.destroyed.connect(self._on_destroyed)
+
+    def _on_destroyed(self):
+        """Stop all timers and disconnect signals on widget destruction."""
+        for timer in (self._update_colors_timer, self._save_settings_timer,
+                      self._hue_journey_timer):
+            timer.stop()
+            timer.timeout.disconnect()
 
     def setup_ui(self):
         main_layout = QVBoxLayout()
