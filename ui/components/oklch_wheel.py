@@ -433,21 +433,38 @@ class OKLCHWheel(QOpenGLWidget):
         self._gl_ok = False
         self._glf = None
         self._gl_draw = None
-        # Strategy 1: context().functions() — Qt-managed, always correct
+        self._gl_clear = None
+        self._gl_clear2 = None
+        self._gl_init_error = ""
+        # Strategy 1: context().functions()
         try:
             ctx = self.context()
             if ctx is not None:
                 self._glf = ctx.functions()
-        except Exception:
-            pass
+        except Exception as e:
+            self._gl_init_error = f"ctx: {e}"
         # Strategy 2: standalone QOpenGLFunctions
         if self._glf is None and QOpenGLFunctions is not None:
             try:
                 self._glf = QOpenGLFunctions()
                 self._glf.initializeOpenGLFunctions()
+            except Exception as e:
+                self._gl_init_error += f" qof: {e}"
+        # Strategy 3: PyQt5.QtOpenGL
+        if self._glf is None:
+            try:
+                from PyQt5.QtOpenGL import QGLFunctions
+                self._glf = QGLFunctions()
             except Exception:
-                self._glf = None
-        # Strategy 3: ctypes from process (Qt already loaded the right GL lib)
+                pass
+            if self._glf is None:
+                try:
+                    from PyQt6.QtOpenGL import QOpenGLFunctions as QOF2
+                    self._glf = QOF2()
+                    self._glf.initializeOpenGLFunctions()
+                except Exception:
+                    pass
+        # Strategy 4: ctypes from process
         if self._glf is None:
             try:
                 _ctypes_gl = ctypes.CDLL(None)
@@ -460,16 +477,43 @@ class OKLCHWheel(QOpenGLWidget):
                 self._gl_draw = _ctypes_gl.glDrawArrays
                 self._gl_draw.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_int]
                 self._gl_draw.restype = None
-            except Exception:
-                pass
+            except Exception as e:
+                self._gl_init_error += f" ctn: {e}"
+        # Strategy 5: /proc/self/maps
         if self._glf is None and self._gl_draw is None:
+            try:
+                import os
+                with open('/proc/self/maps') as f:
+                    for line in f:
+                        if 'libEGL' in line or 'libGLES' in line or 'libGL.so' in line:
+                            path = line.split()[-1]
+                            if os.path.isfile(path):
+                                _ctypes_gl = ctypes.CDLL(path)
+                                self._gl_clear = _ctypes_gl.glClearColor
+                                self._gl_clear.argtypes = [ctypes.c_float] * 4
+                                self._gl_clear.restype = None
+                                self._gl_clear2 = _ctypes_gl.glClear
+                                self._gl_clear2.argtypes = [ctypes.c_uint]
+                                self._gl_clear2.restype = None
+                                self._gl_draw = _ctypes_gl.glDrawArrays
+                                self._gl_draw.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_int]
+                                self._gl_draw.restype = None
+                                self._gl_init_error = ""
+                                break
+            except Exception as e:
+                self._gl_init_error += f" maps: {e}"
+        if self._glf is None and self._gl_draw is None:
+            self._gl_init_error = f"NO_GL: {self._gl_init_error}"
             return
         prog = QOpenGLShaderProgram(self)
         if not prog.addShaderFromSourceCode(QOpenGLShader.Vertex, _VERT_ES):
+            self._gl_init_error = f"vert_fail: {prog.log()}"
             return
         if not prog.addShaderFromSourceCode(QOpenGLShader.Fragment, _FRAG_ES):
+            self._gl_init_error = f"frag_fail: {prog.log()}"
             return
         if not prog.link():
+            self._gl_init_error = f"link_fail: {prog.log()}"
             return
         self._program = prog
         self._a_pos_loc = prog.attributeLocation("a_pos")
@@ -571,6 +615,11 @@ class OKLCHWheel(QOpenGLWidget):
         w, h = self.width(), self.height()
         if not self._gl_ok:
             painter.fillRect(0, 0, w, h, self._bg_color)
+            err = getattr(self, '_gl_init_error', '')
+            if err:
+                painter.setPen(QColor(255, 100, 100))
+                painter.setFont(QFont("monospace", 8))
+                painter.drawText(10, 20, f"GL init failed: {err[:80]}")
         cx, cy, sz = self._get_center_and_sz(w, h)
         inner_px = sz * self.INNER_R
 
