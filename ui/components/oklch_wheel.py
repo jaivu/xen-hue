@@ -33,6 +33,23 @@ for _lib_name in ['libGLESv2.so.2', 'libGLESv2.so', 'libGL.so.1', 'libGL.so']:
     except Exception:
         _GL_LIB = None
 
+if _GL_LIB is None:
+    try:
+        import os
+        with open('/proc/self/maps') as _f:
+            for _line in _f:
+                if 'libEGL' in _line or 'libGLESv2' in _line or 'libGL.so' in _line:
+                    _path = _line.split()[-1]
+                    if os.path.isfile(_path):
+                        try:
+                            _GL_LIB = ctypes.CDLL(_path)
+                            if _GL_LIB:
+                                break
+                        except Exception:
+                            _GL_LIB = None
+    except Exception:
+        pass
+
 if _HAS_NUMPY:
     _QUAD_VERTS = np.array([[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]], dtype=np.float32)
 else:
@@ -389,8 +406,16 @@ class OKLCHWheel(QOpenGLWidget):
             self._info_timer.start(16)
 
     def changeEvent(self, event):
-        if event.type() == event.Type.PaletteChange:
-            self._bg_color = self.palette().color(QPalette.Window)
+        try:
+            if event.type() == event.Type.PaletteChange:
+                self._bg_color = self.palette().color(QPalette.Window)
+        except AttributeError:
+            try:
+                from PyQt5.QtCore import QEvent as _QE
+                if event.type() == _QE.PaletteChange:
+                    self._bg_color = self.palette().color(QPalette.Window)
+            except Exception:
+                pass
         super().changeEvent(event)
 
     @property
@@ -457,15 +482,27 @@ class OKLCHWheel(QOpenGLWidget):
         if _GL_LIB is None:
             return
         prog = QOpenGLShaderProgram(self)
-        if not prog.addShaderFromSourceCode(QOpenGLShader.Vertex, _VERT_ES):
-            return
-        if not prog.addShaderFromSourceCode(QOpenGLShader.Fragment, _FRAG_ES):
-            return
-        if not prog.link():
-            return
-        self._program = prog
-        self._a_pos_loc = prog.attributeLocation("a_pos")
-        self._gl_ok = True
+        # Try GLES #version 100 first, fall back to desktop #version 120
+        if prog.addShaderFromSourceCode(QOpenGLShader.Vertex, _VERT_ES):
+            if prog.addShaderFromSourceCode(QOpenGLShader.Fragment, _FRAG_ES):
+                if prog.link():
+                    self._program = prog
+                    self._a_pos_loc = prog.attributeLocation("a_pos")
+                    self._gl_ok = True
+                    return
+        # Desktop GL fallback
+        prog2 = QOpenGLShaderProgram(self)
+        _VERT_DESKTOP = _VERT_ES.replace("#version 100", "#version 120").replace("attribute", "varying")
+        _FRAG_DESKTOP = (_FRAG_ES
+            .replace("#version 100", "#version 120")
+            .replace("precision mediump float;", ""))
+        if prog2.addShaderFromSourceCode(QOpenGLShader.Vertex, _VERT_DESKTOP):
+            if prog2.addShaderFromSourceCode(QOpenGLShader.Fragment, _FRAG_DESKTOP):
+                if prog2.link():
+                    self._program = prog2
+                    self._a_pos_loc = prog2.attributeLocation("a_pos")
+                    self._gl_ok = True
+                    return
 
     def paintGL(self):
         if not self._gl_ok:
