@@ -479,6 +479,7 @@ class OKLCHWheel(QOpenGLWidget):
         self._program = None
         self._a_pos_loc = -1
         self._gl_ok = False
+        self._gl_debug = f"GL_LIB={'OK' if _GL_LIB else 'NONE'}"
         if _GL_LIB is None:
             return
         prog = QOpenGLShaderProgram(self)
@@ -490,6 +491,12 @@ class OKLCHWheel(QOpenGLWidget):
                     self._a_pos_loc = prog.attributeLocation("a_pos")
                     self._gl_ok = True
                     return
+                else:
+                    self._gl_debug += f" link_err={prog.log()[:60]}"
+            else:
+                self._gl_debug += f" frag_err={prog.log()[:60]}"
+        else:
+            self._gl_debug += f" vert_err={prog.log()[:60]}"
         # Desktop GL fallback
         prog2 = QOpenGLShaderProgram(self)
         _VERT_DESKTOP = _VERT_ES.replace("#version 100", "#version 120").replace("attribute", "varying")
@@ -503,6 +510,12 @@ class OKLCHWheel(QOpenGLWidget):
                     self._a_pos_loc = prog2.attributeLocation("a_pos")
                     self._gl_ok = True
                     return
+                else:
+                    self._gl_debug += f" desk_link={prog2.log()[:60]}"
+            else:
+                self._gl_debug += f" desk_frag={prog2.log()[:60]}"
+        else:
+            self._gl_debug += f" desk_vert={prog2.log()[:60]}"
 
     def paintGL(self):
         if not self._gl_ok:
@@ -593,6 +606,16 @@ class OKLCHWheel(QOpenGLWidget):
         w, h = self.width(), self.height()
         if not self._gl_ok:
             painter.fillRect(0, 0, w, h, self._bg_color)
+            dbg = []
+            dbg.append(f"GL_LIB={'OK' if _GL_LIB else 'NONE'}")
+            dbg.append(f"quads={'OK' if _QUAD_VERTS is not None else 'NONE'}")
+            dbg.append(getattr(self, '_gl_debug', 'no debug'))
+            painter.setPen(QColor(255, 60, 60))
+            painter.setFont(QFont("monospace", 9))
+            y = 30
+            for line in dbg:
+                painter.drawText(10, y, line)
+                y += 14
         cx, cy, sz = self._get_center_and_sz(w, h)
         inner_px = sz * self.INNER_R
 
