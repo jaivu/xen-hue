@@ -5,8 +5,11 @@ Each cluster becomes a mini Hue Journey with its own anchor.
 """
 
 import math
+import time as _time
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
+
+from ..prof import P as _P, t as _pt
 
 from .color_kernel import rgb_to_oklch as _rgb_to_oklch_raw
 
@@ -76,6 +79,7 @@ def cluster_colors(
     Returns:
         List of ColorCluster objects
     """
+    _t0 = _time.perf_counter()
     n = len(local_colors)
     if n == 0:
         return []
@@ -144,6 +148,7 @@ def cluster_colors(
             name=cluster_names[idx] if idx < len(cluster_names) else f"Cluster {idx+1}",
         ))
 
+    _P.a("cluster_colors", _t0)
     return result
 
 

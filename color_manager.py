@@ -7,7 +7,8 @@ try:
     )
     from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
     from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QByteArray, QTimer, QEvent
-except:
+    from PyQt6.QtSvg import QSvgRenderer
+except Exception:
     from PyQt5.QtWidgets import (
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
@@ -25,18 +26,30 @@ from .app import App
 try:
     from .lib_xen import mix_pigment, to_hsluv, value_shift, saturation_shift, hue_shift_uv
 except ImportError:
-    mix_pigment = to_hsluv = value_shift = saturation_shift = hue_shift_uv = None
+    mix_pigment = None
+    def to_hsluv(rgb):
+        return (0.5, 0.0, 0.0)
+    def value_shift(rgb, v):
+        return rgb
+    def saturation_shift(rgb, s):
+        return rgb
+    def hue_shift_uv(rgb, h):
+        return rgb
 
 from .compute.mix_engine import MixMode, mix as mix_colors, mix_strip, mix_strip_material
 from .compute.color_kernel import (
     rgb_to_oklch as _rgb_to_oklch,
-    oklch_to_rgb as _oklch_to_srgb,
-    oklch_to_srgb_array as _oklch_to_srgb_array,
-    oklch_to_p3_array as _oklch_to_p3_array,
+    oklch_to_rgb as _oklch_to_rgb,
 )
-from .ui.components.color_area import AmploContainer
+from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
+from .frame_prof import fprof as _fprof
 import math
 import time
+
+
+
+from .prof import P as _P, t as _pt
+from .anim_prof import anim as _anim
 
 try:
     import numpy as np
@@ -45,18 +58,7 @@ except ImportError:
     np = None
     _HAS_NUMPY = False
 
-try:
-    from PyQt6.QtWidgets import QOpenGLWidget
-    from PyQt6.QtGui import QOpenGLShader, QOpenGLShaderProgram, QImage
-    _HAS_QOPENGL = True
-except Exception:
-    try:
-        from PyQt5.QtWidgets import QOpenGLWidget
-        from PyQt5.QtGui import QOpenGLShader, QOpenGLShaderProgram, QImage
-        _HAS_QOPENGL = True
-    except Exception:
-        _HAS_QOPENGL = False
-        QOpenGLWidget = None
+
 
 from .core.utils import (
     q_to_managed_color,
@@ -72,18 +74,18 @@ from .core.models import (
     CATEGORY_LABELS, get_material_profile, get_category_materials,
 )
 from .ui.components.palette_observer import PaletteObserver, RippleMixin
-from .ui.components.oklch_wheel import OKLCHWheel
+
 from .core.models import PaletteDescription
 from .ui.components.toggle_switch import ToggleSwitch
 from .ui.components.chip_effect import ChipEffect
 from .ui.components.parameter_slider import ParameterSlider
-from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
+from .ui.components.oklch_picker import OklchPicker
 from .compute.cluster_engine import cluster_colors, ColorCluster
 from .compute.auto_mix import AutoMixEngine
 from .ui.components.color_widgets import (
     JourneyChip, MiniChip, BalanceHint, IconManager, HoverIconBtn,
     CategoryButton, MaterialCycler, CollapsibleSection,
-    create_divider, OKLCHSlider, OKLCHWheelContainer, ColorBtn,
+    create_divider, ColorBtn,
     _qcolor_to_hex,
 )
 
@@ -133,7 +135,12 @@ class ColorManager(QWidget):
         self.bind_clear_btn = None
         self.bind_status_lbl = None
         self.color_btns = [ColorBtn(QColor.fromRgbF(1.0, 1.0, 1.0), SWATCH_LABELS[i], self) for i in range(4)]
-        self.oklch_box = AmploContainer(self)
+        self.oklch_picker = OklchPicker(self)
+        self.oklch_picker.colorChanged.connect(self._on_picker_color_changed)
+        self.oklch_picker.pickStarted.connect(self._on_picker_pick_started)
+        self.oklch_picker.pickEnded.connect(self._on_picker_pick_ended)
+        self._picker_dragging = False
+        self._pending_picker_color = (0.65, 0.15, 0.0)
         self.status_label = QLabel("")
         self.status_label.setStyleSheet("font-size: 9px; color: #9DA9A0; font-style: italic;")
         self.status_label.setAlignment(Qt.AlignCenter)
@@ -149,6 +156,11 @@ class ColorManager(QWidget):
         self._update_colors_timer.setSingleShot(True)
         self._update_colors_timer.setInterval(33)  # ~30fps debounce (33ms)
         self._update_colors_timer.timeout.connect(self._debounce_update_colors_callback)
+
+        self._picker_fg_timer = QTimer(self)
+        self._picker_fg_timer.setSingleShot(True)
+        self._picker_fg_timer.setInterval(50)
+        self._picker_fg_timer.timeout.connect(self._apply_picker_fg)
 
         self._save_settings_timer = QTimer(self)
         self._save_settings_timer.setSingleShot(True)
@@ -212,9 +224,16 @@ class ColorManager(QWidget):
     def _on_destroyed(self):
         """Stop all timers and disconnect signals on widget destruction."""
         for timer in (self._update_colors_timer, self._save_settings_timer,
-                      self._hue_journey_timer):
+                      self._hue_journey_timer, self._picker_fg_timer):
             timer.stop()
             timer.timeout.disconnect()
+        for sec in getattr(self, '_right_sections', []):
+            w = getattr(sec, '_section_watcher', None)
+            if w is not None:
+                w._debounce_timer.stop()
+        sf = getattr(self, '_split_filter', None)
+        if sf is not None:
+            sf._timer.stop()
 
     def setup_ui(self):
         main_layout = QVBoxLayout()
@@ -329,98 +348,6 @@ class ColorManager(QWidget):
         hueshift_warm_row.addWidget(self.hueshift_warm_slider)
         self.hueshift_warm_label = self.hueshift_warm_slider.value_widget
         hueshift_section.add_layout(hueshift_warm_row)
-
-        # ── COLOR PICKER (LEFT - 60%) ────────────────────────────────────────
-        picker_section = CollapsibleSection("COLOR PICKER")
-        oklch_header = QHBoxLayout()
-        oklch_lbl = QLabel("OKLCH Color Space")
-        oklch_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; font-weight: bold;")
-        info_btn = HoverIconBtn(self.icons, "info", 13)
-        info_btn.setFixedSize(16, 16)
-        info_btn.setToolTip("<b>OKLCH Color Space</b><br>Perceptually uniform color picker<br><br><b>L</b> (Lightness) ↕ vertical axis<br><b>C</b> (Chroma) → horizontal axis<br><b>H</b> (Hue) auto-tracked<br><br><b>sRGB</b> grey = out of sRGB gamut<br><b>Display P3</b> grey = out of P3 gamut")
-        oklch_header.addWidget(oklch_lbl)
-        oklch_header.addWidget(info_btn)
-        self._gamut_btn = QPushButton("P3")
-        self._gamut_btn.setCheckable(True)
-        self._gamut_btn.setFixedSize(32, 16)
-        self._gamut_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 7px; font-weight: bold; padding: 0 4px;
-                border: 1px solid #4F585E; border-radius: 2px;
-                background: #343F44; color: #859289;
-            }
-            QPushButton:checked {
-                background: #4A444E; color: #D3C6AA; border-color: #4A444E;
-            }
-        """)
-        self._gamut_btn.toggled.connect(self._on_gamut_toggle)
-        self._chip_effect.apply(self._gamut_btn)
-        # Ensure initial state reflects default sRGB gamut
-        self._gamut_btn.setChecked(False)  # triggers _on_gamut_toggle(False)
-        oklch_header.addWidget(self._gamut_btn)
-        self._gpu_btn = QPushButton("GPU")
-        self._gpu_btn.setCheckable(True)
-        self._gpu_btn.setFixedSize(36, 16)
-        self._gpu_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 7px; font-weight: bold; padding: 0 4px;
-                border: 1px solid #4F585E; border-radius: 2px;
-                background: #343F44; color: #859289;
-            }
-            QPushButton:checked {
-                background: #343F44; color: #D3C6AA; border-color: #A7C080;
-            }
-        """)
-        self._gpu_btn.toggled.connect(self._on_gpu_toggle)
-        self._chip_effect.apply(self._gpu_btn)
-        oklch_header.addWidget(self._gpu_btn)
-
-        _geo_btn_style = (
-            "QPushButton { font-size: 8px; padding: 0 3px; border: 1px solid #4F585E; "
-            "border-radius: 2px; background: #343F44; color: #859289; min-width: 14px; } "
-            "QPushButton:checked { background: #343F44; color: #D3C6AA; border-color: #A7C080; }"
-        )
-        self._geo_btns = []
-        for i, (sym, name) in enumerate([("\u25cb", "Disc"), ("\u25a1", "Square"), ("\u25b3", "Wedge")]):
-            btn = QPushButton(sym)
-            btn.setCheckable(True)
-            btn.setFixedSize(18, 16)
-            btn.setStyleSheet(_geo_btn_style)
-            btn.setToolTip(f"{name} geometry for inner field")
-            btn.clicked.connect(lambda checked, idx=i: self._on_geometry_changed(idx))
-            self._chip_effect.apply(btn)
-            self._geo_btns.append(btn)
-            oklch_header.addWidget(btn)
-        self._geo_btns[0].setChecked(True)
-
-        oklch_header.addStretch()
-        picker_section.add_layout(oklch_header)
-        self.oklch_box.clicked.connect(self.slot_oklch_pick)
-        self.oklch_box.hueChanged.connect(self._on_box_hue_changed)
-        picker_section.add_widget(self.oklch_box)
-        self.oklch_wheel_box = OKLCHWheelContainer()
-        self.oklch_wheel_box.setVisible(False)
-        self.oklch_wheel_box.clicked.connect(self.slot_oklch_pick)
-        # Restore geometry mode from saved state
-        saved_geom = getattr(self.app, 'geometry_mode', 0)
-        self.oklch_wheel_box.set_geometry_mode(saved_geom)
-        for i, btn in enumerate(self._geo_btns):
-            btn.setChecked(i == saved_geom)
-        # Initialise wheel hue from current foreground. Failures are ignored because the picker will still function
-        # with the default hue (0.0) if Krita cannot provide a foreground color at startup.
-        try:
-            initial = self.app.foregroundColor()
-            r, g, b, _ = get_managed_color_comps(initial)
-            _, hue, _ = _rgb_to_oklch(r, g, b)
-            self.oklch_wheel_box._hue_rad = hue
-            self.oklch_box.update_hue(hue)
-        except Exception:
-            pass
-        picker_section.add_widget(self.oklch_wheel_box)
-        self.oklch_status = QLabel("Click/drag to pick color")
-        self.oklch_status.setStyleSheet("font-size: 8px; color: #7A8478; font-style: italic;")
-        self.oklch_status.setAlignment(Qt.AlignCenter)
-        picker_section.add_widget(self.oklch_status)
 
         # ── LOCAL PALETTE (toolbar collapsible) ───────────────────────────
         self.locals_row_layout = QHBoxLayout()
@@ -598,7 +525,7 @@ class ColorManager(QWidget):
         # ── LEFT (60%): COLOR PICKER ─────────────────────────────────────
         left_side = QVBoxLayout()
         left_side.setSpacing(0)
-        left_side.addWidget(picker_section)
+        left_side.addWidget(self.oklch_picker, 1)
         self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
         self._build_hue_journey_ui()
         left_side.addWidget(self.hue_journey_section)
@@ -731,25 +658,57 @@ class ColorManager(QWidget):
                 self._left = left
                 self._right = right
                 self._container = container
+                self._applying = False
+                self._pending = False
+                self._timer = QTimer(self)
+                self._timer.setSingleShot(True)
+                self._timer.setInterval(0)
+                self._timer.timeout.connect(self._apply_layout)
 
             def eventFilter(self, obj, event):
-                if event.type() == QEvent.Resize:
-                    w = self._container.width()
-                    gap = 8
-                    right_visible = self._right.isVisible()
-                    if right_visible:
-                        left_w = int(w * 0.60)
-                        right_w = w - left_w - gap
-                        right_h = self._right.sizeHint().height()
-                        self._right.setGeometry(left_w + gap, 0, right_w, right_h)
-                    else:
-                        left_w = w
-                        right_h = 0
-                        self._right.setGeometry(0, 0, 0, 0)
-                    left_h = self._left.sizeHint().height()
-                    self._left.setGeometry(0, 0, left_w, left_h)
-                    self._container.setMinimumHeight(max(left_h, right_h))
+                if event.type() == QEvent.Resize and not self._applying:
+                    if not self._pending:
+                        self._pending = True
+                        self._timer.start()
                 return False
+
+            def _apply_layout(self):
+                self._pending = False
+                self._applying = True
+                _lt0 = time.perf_counter()
+                container_w_at_start = self._container.width()
+                try:
+                    try:
+                        w = container_w_at_start
+                        gap = 8
+                        right_visible = self._right.isVisible()
+                        if right_visible:
+                            left_w = int(w * 0.60)
+                            right_w = w - left_w - gap
+                            _sh0 = time.perf_counter()
+                            right_h = self._right.sizeHint().height()
+                            _fprof.record_sizehint((time.perf_counter() - _sh0) * 1000)
+                            self._right.setGeometry(left_w + gap, 0, right_w, right_h)
+                        else:
+                            left_w = w
+                            right_h = 0
+                            self._right.setGeometry(0, 0, 0, 0)
+                        _sh1 = time.perf_counter()
+                        left_h = self._left.sizeHint().height()
+                        _fprof.record_sizehint((time.perf_counter() - _sh1) * 1000)
+                        self._left.setGeometry(0, 0, left_w, left_h)
+                        self._container.setMinimumHeight(max(left_h, right_h))
+
+                    except RuntimeError:
+                        pass
+                finally:
+                    _anim.record_split_filter((time.perf_counter() - _lt0) * 1000)
+                    _fprof.record_split_filter((time.perf_counter() - _lt0) * 1000)
+                    self._applying = False
+                    if self._container.width() != container_w_at_start:
+                        self._pending = True
+                        self._timer.start()
+                        _anim.record_split_reschedule()
 
         self._split_filter = _SplitFilter(left_widget, self.right_container, self.split_widget)
         self.split_widget.installEventFilter(self._split_filter)
@@ -788,36 +747,11 @@ class ColorManager(QWidget):
         row.addWidget(ivs, 1)
         return row
 
-    def _on_gamut_toggle(self, checked):
-        """Toggle sRGB ↔ Display P3 gamut for OKLCH picker."""
-        self.oklch_box.set_gamut(checked)
-        self.oklch_wheel_box.set_gamut(checked)
-        self._gamut_btn.setText("P3" if checked else "sRGB")
-        mode = "Display P3" if checked else "sRGB"
-        self._show_status(f"OKLCH gamut: {mode}")
-
-    def _on_gpu_toggle(self, checked):
-        """Toggle Amplo area ↔ GPU (OKLCHWheel) rendering."""
-        self.oklch_box.setVisible(not checked)
-        self.oklch_wheel_box.setVisible(checked)
-        mode = "GPU (OpenGL)" if checked else "CPU (QPainter)"
-        self._show_status(f"OKLCH renderer: {mode}")
-
-    def _on_geometry_changed(self, idx):
-        """Switch inner field geometry: 0=Disc, 1=Square, 2=Wedge."""
-        names = ["Disc", "Square", "Wedge"]
-        self.oklch_wheel_box.set_geometry_mode(idx)
-        self.oklch_wheel_box._wheel.update()
-        for i, btn in enumerate(self._geo_btns):
-            btn.setChecked(i == idx)
-        self.app.geometry_mode = idx
-        self._show_status(f"Geometry: {names[idx]}")
-
     def _install_right_height_watchers(self):
         try:
-            from PyQt6.QtCore import QEvent, QObject
+            from PyQt6.QtCore import QEvent, QObject, QTimer
         except ImportError:
-            from PyQt5.QtCore import QEvent, QObject
+            from PyQt5.QtCore import QEvent, QObject, QTimer
 
         left = self._split_left
         right = self._split_right
@@ -826,15 +760,33 @@ class ColorManager(QWidget):
         class _SectionWatcher(QObject):
             def __init__(self):
                 super().__init__()
+                self._pending = False
+                self._debounce_timer = QTimer(self)
+                self._debounce_timer.setSingleShot(True)
+                self._debounce_timer.setInterval(0)
+                self._debounce_timer.timeout.connect(self._apply_height)
 
             def eventFilter(self, obj, event):
                 if event.type() in (QEvent.Show, QEvent.Hide):
+                    if not self._pending:
+                        self._pending = True
+                        self._debounce_timer.start()
+                return False
+
+            def _apply_height(self):
+                self._pending = False
+                _ht0 = time.perf_counter()
+                try:
                     left_h = left.sizeHint().height()
                     right_h = right.sizeHint().height()
                     h = max(left_h, right_h)
                     sw.setMinimumHeight(h)
                     sw.setMaximumHeight(h)
-                return False
+
+                except RuntimeError:
+                    pass
+                _anim.record_section_watcher((time.perf_counter() - _ht0) * 1000)
+                _fprof.record_section_watcher((time.perf_counter() - _ht0) * 1000)
 
         for sec in self._right_sections:
             w = _SectionWatcher()
@@ -1243,24 +1195,75 @@ class ColorManager(QWidget):
         self.hue_material_badge.setPixmap(pm)
 
     def _update_cluster_tabs(self):
+        _t0 = time.perf_counter()
+        _n_deleted = 0
+        _n_reused = 0
+        if not hasattr(self, '_cluster_row_layout') or self._cluster_row_layout is None:
+            _P.a("_update_cluster_tabs", _t0)
+            return
+
+        n_clusters = len(self._clusters) if self._clusters else 0
+        n_btns = len(self._cluster_btns)
+
+        if n_clusters == 0:
+            for btn in self._cluster_btns:
+                btn.deleteLater()
+                _n_deleted += 1
+                _P.w_destroy()
+                _P.w_deletelater()
+            self._cluster_btns.clear()
+            while self._cluster_row_layout.count():
+                item = self._cluster_row_layout.takeAt(0)
+                if item and item.widget():
+                    item.widget().deleteLater()
+                    _n_deleted += 1
+                    _P.w_destroy()
+                    _P.w_deletelater()
+            lbl = QLabel("No clusters")
+            lbl.setStyleSheet("font-size:8px; color:#4F585E; font-style:italic;")
+            self._cluster_row_layout.addWidget(lbl)
+            _P.w_create()
+            _P.w_add()
+            self._cluster_row_layout.addStretch()
+            _P.a("_update_cluster_tabs", _t0)
+            return
+
+        if n_clusters == n_btns:
+            for i, (btn, cluster) in enumerate(zip(self._cluster_btns, self._clusters)):
+                btn.setText(f"{cluster.name} ({len(cluster.colors)})")
+                is_active = i == self._active_cluster_idx
+                if is_active:
+                    btn.setStyleSheet(
+                        "QPushButton { font-size:8px; color:#D3C6AA; background:#4a6a8a; "
+                        "border:1px solid #6a8aaa; border-radius:3px; padding:0px 6px; }"
+                    )
+                else:
+                    btn.setStyleSheet(
+                        "QPushButton { font-size:8px; color:#859289; background:#343F44; "
+                        "border:1px solid #475258; border-radius:3px; padding:0px 6px; }"
+                        "QPushButton:hover { background:#3D484D; color:#D3C6AA; }"
+                    )
+                _n_reused += 1
+            _P.a("_update_cluster_tabs", _t0)
+            return
+
         for btn in self._cluster_btns:
             btn.deleteLater()
+            _n_deleted += 1
+            _P.w_destroy()
+            _P.w_deletelater()
         self._cluster_btns.clear()
-        if not hasattr(self, '_cluster_row_layout') or self._cluster_row_layout is None:
-            return
         while self._cluster_row_layout.count():
             item = self._cluster_row_layout.takeAt(0)
             if item and item.widget():
                 item.widget().deleteLater()
-        if not self._clusters:
-            lbl = QLabel("No clusters")
-            lbl.setStyleSheet("font-size:8px; color:#4F585E; font-style:italic;")
-            self._cluster_row_layout.addWidget(lbl)
-            self._cluster_row_layout.addStretch()
-            return
+                _n_deleted += 1
+                _P.w_destroy()
+                _P.w_deletelater()
         for i, cluster in enumerate(self._clusters):
             btn = QPushButton(f"{cluster.name} ({len(cluster.colors)})")
             btn.setFixedHeight(20)
+            _P.w_create()
             is_active = i == self._active_cluster_idx
             if is_active:
                 btn.setStyleSheet(
@@ -1276,7 +1279,9 @@ class ColorManager(QWidget):
             btn.clicked.connect(lambda checked, idx=i: self._on_cluster_selected(idx))
             self._cluster_btns.append(btn)
             self._cluster_row_layout.addWidget(btn)
+            _P.w_add()
         self._cluster_row_layout.addStretch()
+        _P.a("_update_cluster_tabs", _t0)
 
     def _on_cluster_selected(self, idx):
         if idx < 0 or idx >= len(self._clusters):
@@ -1330,6 +1335,7 @@ class ColorManager(QWidget):
         self._hue_journey_timer.start()
 
     def _regenerate_hue_journey(self):
+        _t_rj = time.perf_counter()
         if not self.app.local_colors:
             self._clusters = []
             self._update_cluster_tabs()
@@ -1395,6 +1401,7 @@ class ColorManager(QWidget):
             self.hue_journey_section.set_indicator(has_journey and not self._journey_used_this_session)
         except Exception:
             self._show_status("❌ Journey generation failed", 3000)
+        _P.a("_regenerate_hue_journey", _t_rj)
 
     def _make_clickable_chip(self, qc, tooltip, on_click=None):
         def wrapped_click():
@@ -1526,53 +1533,6 @@ class ColorManager(QWidget):
             chip = self._make_clickable_chip(qc, tooltip)
             self.hue_preview_layout.addWidget(chip)
 
-    @pyqtSlot(float, float)
-    def slot_oklch_pick(self, L_norm, C_norm):
-        try:
-            active = self.oklch_wheel_box if self.oklch_wheel_box.isVisible() else self.oklch_box
-            C = C_norm * active.C_MAX
-            use_p3 = active._use_p3 if hasattr(active, '_use_p3') else False
-            hue = active._hue_rad if hasattr(active, '_hue_rad') else 0.0
-            if use_p3:
-                r, g, b = _oklch_to_p3_array(np.array([L_norm]), np.array([C]), np.array([hue]))
-                r, g, b = float(np.clip(r[0], 0, 1)), float(np.clip(g[0], 0, 1)), float(np.clip(b[0], 0, 1))
-            else:
-                r, g, b = _oklch_to_srgb(L_norm, C, hue)
-            picked = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
-            self.app.try_set_foreground_color(picked)
-            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
-            self._show_status(f"✓ Picked: {hex_color}")
-            if hasattr(self, 'oklch_status'):
-                self.oklch_status.setText(f"L: {L_norm:.2f}  C: {C_norm:.2f}")
-        except Exception:
-            self._show_status("❌ Color pick failed", 3000)
-
-    def update_oklch_box(self, lo_oklch=None, ill_oklch=None, sh_oklch=None, bo_oklch=None):
-        try:
-            if lo_oklch is None:
-                return
-            L0, hue_rad, _ = lo_oklch
-            self.oklch_box.update_hue(hue_rad)
-            self.oklch_wheel_box.update_hue(hue_rad)
-            
-            # Use pre-computed OKLCH for markers
-            markers = {}
-            all_oklch = [
-                (SWATCH_LABELS[0], lo_oklch),
-                (SWATCH_LABELS[1], ill_oklch),
-                (SWATCH_LABELS[2], sh_oklch),
-                (SWATCH_LABELS[3], bo_oklch),
-            ]
-            for label, oklch in all_oklch:
-                if oklch is not None:
-                    L, hue, C = oklch
-                    markers[label] = (max(0, min(1, L)), max(0, min(1, C / self.oklch_box.C_MAX)), hue)
-            
-            self.oklch_box.set_markers(markers)
-            self.oklch_wheel_box.set_markers(markers)
-        except Exception:
-            pass
-
     @pyqtSlot()
     def slot_set_key_light(self):
         try:
@@ -1606,26 +1566,6 @@ class ColorManager(QWidget):
         self.color_lock = checked
         status = "locked" if self.color_lock else "unlocked"
         self._show_status(f"🔒 Swatches {status}")
-
-    def _on_box_hue_changed(self, hue_rad):
-        """Set foreground after hue strip drag release."""
-        try:
-            area = getattr(self.oklch_box, '_area', self.oklch_box)
-            L = getattr(area, '_cursor_L', 0.5)
-            C = getattr(area, '_cursor_C', 0.0)
-            if C < 0.001 and "Local" in self.oklch_box._markers:
-                L = self.oklch_box._markers["Local"][0]
-                C_norm = self.oklch_box._markers["Local"][1]
-                C = C_norm * self.oklch_box.C_MAX
-            if self.oklch_box._use_p3:
-                r, g, b = _oklch_to_p3_array(np.array([L]), np.array([C]), np.array([hue_rad]))
-            else:
-                r, g, b = _oklch_to_srgb_array(np.array([L]), np.array([C]), np.array([hue_rad]))
-            r, g, b = float(np.clip(r[0], 0, 1)), float(np.clip(g[0], 0, 1)), float(np.clip(b[0], 0, 1))
-            picked = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
-            self.app.try_set_foreground_color(picked)
-        except Exception:
-            pass
 
     def _set_value_range_mode(self, mode):
         self.app.value_range_mode = mode
@@ -1834,15 +1774,15 @@ class ColorManager(QWidget):
         """Called when update timer fires (33ms after last change)."""
         try:
             self.update_color_row()
-        except Exception as e:
-            print(f"Error in debounced color update: {e}")
+        except Exception:
+            pass
 
     def _debounce_save_settings_callback(self):
         """Called when save timer fires (500ms after last change)."""
         try:
             self.app.save_settings()
-        except Exception as e:
-            print(f"Error in debounced save: {e}")
+        except Exception:
+            pass
 
     def apply_preset(self, key_rgb, key_i, amb_rgb, amb_i):
         if self.app.canvas is not None:
@@ -2017,65 +1957,52 @@ class ColorManager(QWidget):
     def _on_palette_selected(self, hex_colors: list):
         """Handle Palette Observer strip selection."""
         try:
-            print(f"DEBUG: Palette selected with colors: {hex_colors}")
-            
             if not hex_colors or len(hex_colors) == 0:
-                print("DEBUG: hex_colors is empty!")
-                self._show_status("⚠️ No colors in strip")
+                self._show_status("No colors in strip")
                 return
             
             if self.app.canvas is None:
-                print("DEBUG: app.canvas is None!")
-                self._show_status("⚠️ No active canvas")
+                self._show_status("No active canvas")
                 return
             
-            # Apply first color as main foreground
             hex_color = hex_colors[0]
-            print(f"DEBUG: Applying color: {hex_color}")
             
             try:
                 from PyQt6.QtGui import QColor
-            except:
+            except Exception:
                 from PyQt5.QtGui import QColor
             
             first_color = QColor(hex_color)
-            print(f"DEBUG: QColor valid: {first_color.isValid()}")
             
             if first_color.isValid():
                 from .core.utils import q_to_managed_color
                 managed = q_to_managed_color(self.app.canvas, first_color)
-                print(f"DEBUG: Created managed color")
                 
                 self.app.set_current_color(managed)
-                print(f"DEBUG: Set app current color")
                 
                 try:
                     self.app.try_set_foreground_color(managed)
-                    print(f"DEBUG: Set Krita foreground color")
-                except Exception as e:
-                    print(f"DEBUG: Could not set foreground: {e}")
+                except Exception:
+                    pass
                 
                 self.update_color_row()
-                print(f"DEBUG: Updated color row")
                 
-                self._show_status(f"✓ Applied: {hex_color}")
+                self._show_status(f"Applied: {hex_color}")
             else:
-                print(f"DEBUG: QColor invalid for {hex_color}")
-                self._show_status(f"⚠️ Invalid color: {hex_color}")
+                self._show_status(f"Invalid color: {hex_color}")
                 
-        except Exception as e:
-            print(f"DEBUG: Exception in _on_palette_selected: {e}")
-            import traceback
-            traceback.print_exc()
-            self._show_status(f"⚠️ Failed: {str(e)[:40]}")
+        except Exception:
+            self._show_status(f"Failed to apply color")
 
 
     @pyqtSlot(int)
     def slot_select_local_color(self, idx):
         """Select local color and restore binding if attached."""
+        _t_slot = time.perf_counter()
         binding_restored = self.app.set_active_local(idx)
-        self.update_journey_strip()
 
+        _t0 = time.perf_counter()
+        self.update_journey_strip()
         try:
             slot = self.app.local_colors[idx]
             if slot.color is not None:
@@ -2089,15 +2016,21 @@ class ColorManager(QWidget):
         except Exception:
             pass
 
+        _t0 = time.perf_counter()
         self._refresh_chip_borders()
-
         if binding_restored:
+            _t0 = time.perf_counter()
             self._sync_ui_from_app()
-
+        _t0 = time.perf_counter()
         self._refresh_pbr_preset_indicators()
+        _t0 = time.perf_counter()
         self.update_color_row()
+        _t0 = time.perf_counter()
         self._update_binding_status()
-        self._regenerate_hue_journey()
+        if not binding_restored:
+            _t0 = time.perf_counter()
+            self._regenerate_hue_journey()
+        _P.a("slot_select_local_color", _t_slot)
 
         if binding_restored:
             self._show_status("✓ Material binding restored")
@@ -2254,11 +2187,14 @@ class ColorManager(QWidget):
         self.material_cycler.set_recent_keys(self.app.recent_materials[:10])
 
     def _refresh_chip_borders(self):
+        _t0 = time.perf_counter()
         active_idx = self.app.active_local_idx
         if active_idx == self._prev_active_local_idx:
+            _P.a("_refresh_chip_borders", _t0)
             return
         self._prev_active_local_idx = active_idx
         chip_index = 0
+        _n_updated = 0
         for row_idx in range(self.locals_chips_main_layout.count()):
             row_layout = self.locals_chips_main_layout.itemAt(row_idx)
             if row_layout:
@@ -2271,6 +2207,8 @@ class ColorManager(QWidget):
                         else:
                             chip.clear_border()
                         chip_index += 1
+                        _n_updated += 1
+        _P.a("_refresh_chip_borders", _t0)
 
     def _update_chip_badge(self, idx):
         """Update the material binding badge on a single chip without rebuild."""
@@ -2296,7 +2234,9 @@ class ColorManager(QWidget):
 
     def _rebuild_locals_row(self):
         """Rebuild local color chip buttons with wrapping."""
+        _t_rlr = time.perf_counter()
         self._prev_active_local_idx = -2  # Force border refresh after rebuild
+        _n_deleted = 0
         while self.locals_chips_main_layout.count():
             row_layout = self.locals_chips_main_layout.takeAt(0)
             if row_layout:
@@ -2304,11 +2244,17 @@ class ColorManager(QWidget):
                     item = row_layout.takeAt(0)
                     if item and item.widget():
                         item.widget().deleteLater()
+                        _n_deleted += 1
+                        _P.w_destroy()
+                        _P.w_deletelater()
                 row_layout.deleteLater()
+
+        _t_destroy = time.perf_counter()
 
         active_idx = self.app.active_local_idx
         CHIPS_PER_ROW = 8
         current_row_layout = None
+        _n_created = 0
 
         for i, slot in enumerate(self.app.local_colors):
             if i % CHIPS_PER_ROW == 0:
@@ -2332,6 +2278,7 @@ class ColorManager(QWidget):
 
             chip = ColorBtn(qc, "", self)
             chip.setFixedSize(22, 22)
+            _P.w_create()
 
             if slot.has_binding():
                 chip.setToolTip(f"<b>Color {i+1}</b> 🔗<br><span style='color: #D699B6'>Material bound</span>")
@@ -2347,9 +2294,12 @@ class ColorManager(QWidget):
             chip.right_clicked.connect(lambda pos, idx=i: self._show_local_context_menu(pos, idx))
 
             current_row_layout.addWidget(chip)
+            _n_created += 1
+            _P.w_add()
 
             if slot.has_binding():
                 badge = QLabel("M", chip)
+                _P.w_create()
                 badge.setStyleSheet("QLabel { color: #E67E80; font-size: 7px; font-weight: bold; background: #4A444E; border-radius: 2px; padding: 1px 2px; }")
                 badge.move(11, 11)
                 badge.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -2368,6 +2318,7 @@ class ColorManager(QWidget):
                             chip._cluster_dot_color = dot_colors[ci % len(dot_colors)]
                         break
 
+        _P.a("_rebuild_locals_row", _t_rlr)
         self._refresh_chip_borders()
 
     def _show_local_context_menu(self, pos, idx):
@@ -2407,6 +2358,7 @@ class ColorManager(QWidget):
     def update_color_row(self):
         if self.color_lock:
             return
+        _t_ucr = time.perf_counter()
         try:
             managed_colors = self.app.current_color_mix
 
@@ -2425,12 +2377,6 @@ class ColorManager(QWidget):
             ill_hsluv = to_hsluv((ill_r, ill_g, ill_b))
             sh_hsluv = to_hsluv((sh_r, sh_g, sh_b))
 
-            # ── Phase 3: Convert once — OKLCH (4 swatches) ──
-            lo_oklch = _rgb_to_oklch(lo_r, lo_g, lo_b)
-            ill_oklch = _rgb_to_oklch(ill_r, ill_g, ill_b)
-            sh_oklch = _rgb_to_oklch(sh_r, sh_g, sh_b)
-            bo_oklch = _rgb_to_oklch(*bo_comps[:3])
-
             # ── Phase 4: Update main swatch buttons ──
             for i, btn in enumerate(self.color_btns):
                 r, g, b, a = (lo_comps, ill_comps, sh_comps, bo_comps)[i]
@@ -2439,7 +2385,9 @@ class ColorManager(QWidget):
             ill_v = ill_hsluv[2]
             self.color_btns[1].set_warning(ill_v >= ColorBtn.WARN_THRESHOLD)
 
+            _t1 = time.perf_counter()
             self._refresh_chip_borders()
+            _t1 = time.perf_counter()
             if hasattr(self, "balance_hint"):
                 self.balance_hint.refresh(
                     self.app.local_colors,
@@ -2447,32 +2395,29 @@ class ColorManager(QWidget):
                     active_cluster_idx=self._active_cluster_idx if hasattr(self, '_active_cluster_idx') else -1,
                     on_select=self._on_cluster_legend_clicked if hasattr(self, '_on_cluster_legend_clicked') else None,
                 )
-
             # ── Phase 5: Pass pre-computed values to callees ──
-            self.update_oklch_box(
-                lo_oklch=lo_oklch,
-                ill_oklch=ill_oklch, sh_oklch=sh_oklch, bo_oklch=bo_oklch,
-            )
+            _t1 = time.perf_counter()
             self.update_value_range(
                 lo_hsluv=lo_hsluv, ill_hsluv=ill_hsluv, sh_hsluv=sh_hsluv,
                 lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
             )
+            _t1 = time.perf_counter()
             self.update_halftone_grid(
                 lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
                 lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
             )
+            _t1 = time.perf_counter()
             self.update_health_checker(
                 lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
             )
-
             # Only update journey strip if no chip is selected
             # This prevents the indicator from being cleared
+            _t1 = time.perf_counter()
             if JourneyChip._selected_chip is None:
                 self.update_journey_strip()
             else:
                 # Just update the selected chip's style
                 JourneyChip._selected_chip.update_style()
-
             # ── Update mix strip endpoints from 4-color swatches ──
             if hasattr(self, '_mix_strip_label'):
                 try:
@@ -2488,6 +2433,7 @@ class ColorManager(QWidget):
             with open(_log, "a") as _f:
                 _f.write(f"[XEN-HUE update_color_row] ERROR: {_err}\n")
                 _f.write(traceback.format_exc() + "\n")
+        _P.a("update_color_row", _t_ucr)
 
     def update_health_checker(self, lo_hsluv=None, sh_hsluv=None, ill_hsluv=None):
         try:
@@ -2703,6 +2649,39 @@ class ColorManager(QWidget):
         """Push picked color to auto-mix engine as new base color."""
         if hasattr(self, 'auto_mix_engine') and self.auto_mix_engine._mode != "off":
             self.auto_mix_engine.set_base_color_from_pick(r, g, b)
+
+    def _on_picker_pick_started(self):
+        self._picker_dragging = True
+
+    def _on_picker_color_changed(self, L, C, H_rad, A):
+        if self._picker_dragging:
+            return
+        self._pending_picker_color = (L, C, H_rad)
+        self._picker_fg_timer.start()
+
+    def _apply_picker_fg(self):
+        L, C, H_rad = self._pending_picker_color
+        try:
+            r, g, b = _oklch_to_rgb(L, C, H_rad)
+            color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(color)
+            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
+            self._show_status(f"✓ {hex_color}")
+        except Exception:
+            self._show_status("❌ Color pick failed", 3000)
+
+    def _on_picker_pick_ended(self):
+        self._picker_dragging = False
+        self._picker_fg_timer.stop()
+        try:
+            state = self.oklch_picker.current_state()
+            r, g, b = _oklch_to_rgb(state.L, state.C, state.H)
+            color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(color)
+            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
+            self._show_status(f"✓ {hex_color}")
+        except Exception:
+            pass
 
     def _show_status(self, message: str, duration_ms: int = 2000):
         if not hasattr(self, 'status_label') or self.status_label is None:

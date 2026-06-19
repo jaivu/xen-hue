@@ -5,7 +5,10 @@ Input → Output only.
 """
 
 from typing import List, Tuple
+import time as _time
 from ..core.models import LocalColorSlot, ColorRole, PaletteDescription
+
+from ..prof import P as _P, t as _pt
 
 try:
     from ..lib_xen import to_hsv
@@ -38,6 +41,7 @@ _ROLE_WEIGHT = {
 
 def describe_palette(slots: List[LocalColorSlot]) -> PaletteDescription:
     """Describe palette behavior from local color slots."""
+    _t0 = _time.perf_counter()
     if len(slots) < 2:
         return PaletteDescription(
             mood="Add colors to observe palette",
@@ -46,7 +50,7 @@ def describe_palette(slots: List[LocalColorSlot]) -> PaletteDescription:
 
     colors = _extract(slots)
 
-    return PaletteDescription(
+    result = PaletteDescription(
         mood=describe_mood(colors),
         harmony=describe_harmony(colors),
         temperature=describe_temperature(colors),
@@ -54,6 +58,8 @@ def describe_palette(slots: List[LocalColorSlot]) -> PaletteDescription:
         focal_note=describe_focal(colors),
         observations=observe(colors),
     )
+    _P.a("describe_palette", _t0)
+    return result
 
 
 # ═════════════════════════════════════════════════════════════════════════════

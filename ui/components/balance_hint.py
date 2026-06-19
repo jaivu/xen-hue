@@ -1,4 +1,7 @@
 from typing import List
+import time as _time
+from ...anim_prof import anim as _anim
+from ...frame_prof import fprof as _fprof, _widget_id
 
 try:
     from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
@@ -13,7 +16,8 @@ from ...core.utils import get_managed_color_comps
 try:
     from ...lib_xen import to_hsluv
 except ImportError:
-    to_hsluv = None
+    def to_hsluv(rgb):
+        return (0.5, 0.0, 0.0)
 
 
 class BalanceStrip(QWidget):
@@ -32,12 +36,16 @@ class BalanceStrip(QWidget):
         self.update()
 
     def paintEvent(self, event):
+        _pt0 = _time.perf_counter()
         painter = QPainter(self)
         w, h = self.width(), self.height()
 
         if not self._colors:
             painter.fillRect(0, 0, w, h, QColor(50, 50, 50))
             painter.end()
+            _dt_ms = (_time.perf_counter() - _pt0) * 1000
+            _anim.end_paint("BalanceStrip", _dt_ms)
+            _fprof.record_paint(_widget_id(self), _dt_ms, self)
             return
 
         # Draw dark background
@@ -75,6 +83,9 @@ class BalanceStrip(QWidget):
         painter.drawRect(0, 0, w - 1, h - 1)
 
         painter.end()
+        _dt_ms = (_time.perf_counter() - _pt0) * 1000
+        _anim.end_paint("BalanceStrip", _dt_ms)
+        _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
 
 class BalanceHint(QWidget):

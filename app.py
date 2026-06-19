@@ -28,6 +28,7 @@ try:
 except ImportError:
     from PyQt5.QtGui import QColor
 from .core.utils import q_to_managed_color
+import time as _time
 
 # Re-export for backward compatibility
 __all__ = ['App', 'SETTINGS_KEY', 'VERSION']
@@ -425,8 +426,7 @@ class App:
     def sync(self):
         canvas = self.canvas
         if canvas is None or canvas.view() is None:
-            return
-        active_view = self.krita_instance.activeWindow().activeView()
+            return False
         new_color = self.intent_color()
 
         if self._state.active_local_idx >= 0:
@@ -449,7 +449,19 @@ class App:
             except Exception:
                 pass
 
+        old_managed = self._state.current_color()
+        old_rgb = get_managed_color_comps(old_managed)[:3]
+        new_rgb = get_managed_color_comps(new_color)[:3]
+
+        dR = abs(new_rgb[0] - old_rgb[0])
+        dG = abs(new_rgb[1] - old_rgb[1])
+        dB = abs(new_rgb[2] - old_rgb[2])
+        max_delta = max(dR, dG, dB)
+        THRESHOLD = 0.004
+        color_changed = max_delta > THRESHOLD
+
         self.set_current_color(new_color)
+        return color_changed
     
     # ── Local Color Utilities ──────────────────────────────────────────────
     

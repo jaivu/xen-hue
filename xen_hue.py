@@ -1,3 +1,5 @@
+from .frame_prof import fprof as _fprof
+
 try:
     from PyQt6.QtGui import QKeySequence
     from PyQt6.QtWidgets import (
@@ -31,6 +33,9 @@ from krita import (
 from .app import App, SETTINGS_KEY
 from .color_manager import ColorManager
 from .ui.settings.app_settings import AppSettingsUI
+from .prof import P as _P, t as _pt
+from .anim_prof import anim as _anim
+import time
 
 # constants
 PLUGIN_NAME = "Xen-Hue"
@@ -113,6 +118,10 @@ class ZenDocker(DockWidget):
 
     def closeEvent(self, event):
         """Save settings when dock closes."""
+        try:
+            _P.dump()
+        except Exception:
+            pass
         try:
             if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
                 eng = self.color_manager.auto_mix_engine
@@ -285,56 +294,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.color_manager.update_journey_strip()
         self._right_expanded = True
         self.scroll_area.viewport().installEventFilter(self)
-        # Forward mouse events to OKLCHBox through scroll_area viewport
-        try:
-            from PyQt6.QtCore import QObject, QEvent
-        except:
-            from PyQt5.QtCore import QObject, QEvent
-
-        oklch_box = self.color_manager.oklch_box
-
-        class OklchMouseFilter(QObject):
-            def __init__(self, box, scroll_vp):
-                super().__init__()
-                self._box = box
-                self._vp  = scroll_vp
-
-            def eventFilter(self, obj, event):
-                t = event.type()
-                press   = QEvent.Type.MouseButtonPress   if hasattr(QEvent.Type, 'MouseButtonPress') else QEvent.MouseButtonPress
-                move    = QEvent.Type.MouseMove          if hasattr(QEvent.Type, 'MouseMove')         else QEvent.MouseMove
-                release = QEvent.Type.MouseButtonRelease if hasattr(QEvent.Type, 'MouseButtonRelease') else QEvent.MouseButtonRelease
-
-                if t in (press, move, release):  # ← ADDED release
-                    try:
-                        global_pos = self._vp.mapToGlobal(event.pos())
-                        local_pos  = self._box.mapFromGlobal(global_pos)
-                        if self._box.rect().contains(local_pos):
-                            try:
-                                left = Qt.MouseButton.LeftButton
-                            except AttributeError:
-                                left = Qt.LeftButton
-
-                            is_press = t == press and event.button() == left
-                            is_drag  = t == move and bool(event.buttons() & left)
-                            is_release = t == release and event.button() == left
-
-                            if is_press or is_drag:
-                                target = getattr(self._box, '_area', self._box)
-                                target._pick_from_pos(local_pos)
-                                return True
-                            elif is_release:
-                                target = getattr(self._box, '_area', self._box)
-                                if hasattr(target, '_pick_release'):
-                                    target._pick_release()
-                                return True
-                    except Exception:
-                        pass
-                return False
-
-        self._oklch_filter = OklchMouseFilter(oklch_box, self.scroll_area.viewport())
-        self.scroll_area.viewport().installEventFilter(self._oklch_filter)
-        self.scroll_area.viewport().installEventFilter(self)
 
 
         # compose elements
@@ -364,36 +323,75 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.setWidget(self.widget)
 
     def _toggle_right_panel(self):
+        _t0 = time.perf_counter()
+        phase = "expand" if not self._right_expanded else "collapse"
+        _anim.start(phase)
+        _fprof.start(phase)
+        old_expanded = self._right_expanded
         self._right_expanded = not self._right_expanded
         self.color_manager.right_container.setVisible(self._right_expanded)
         self.right_toggle_btn.setText("▶" if not self._right_expanded else "◀")
-        self.color_manager.split_widget.updateGeometry()
         target = self._expanded_width if self._right_expanded else self._compact_width
         self._animate_dock_width(target)
+        _P.a("_toggle_right_panel", _t0)
 
-    def _animate_dock_width(self, target: int):
-        if self._resize_anim is not None:
-            self._resize_anim.stop()
-        self._resize_anim = QPropertyAnimation(self, b'minimumWidth')
+    def _animate_dock_width(self, target):
+        _t0 = time.perf_counter()
+        anim = self._resize_anim
+        if anim is not None:
+            anim.stop()
+            try:
+                anim.valueChanged.disconnect(self._on_resize_value_changed)
+            except (TypeError, RuntimeError):
+                pass
+            try:
+                anim.finished.disconnect(self._on_resize_finished)
+            except (TypeError, RuntimeError):
+                pass
+            anim.deleteLater()
+            _P.w_deletelater()
+
+        start = self.width()
+
+        self._resize_anim = QPropertyAnimation(self, b"minimumWidth")
         self._resize_anim.setDuration(180)
         try:
             self._resize_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         except AttributeError:
             self._resize_anim.setEasingCurve(QEasingCurve.OutCubic)
-        start = max(self.minimumWidth(), self.width())
         self._resize_anim.setStartValue(start)
         self._resize_anim.setEndValue(target)
-        self._resize_anim.valueChanged.connect(lambda v: self.widget.setMaximumWidth(v + 50))
-        self._resize_anim.finished.connect(lambda: self.widget.setMaximumWidth(target + 50))
+        self._resize_anim.valueChanged.connect(self._on_resize_value_changed)
+        self._resize_anim.finished.connect(self._on_resize_finished)
         self._resize_anim.start()
+        _P.a("_animate_dock_width", _t0)
+
+    def _on_resize_value_changed(self, value):
+        _fprof.begin_frame()
+        _anim.begin_frame()
+        _sw0 = time.perf_counter()
+        self.setFixedWidth(value)
+        _fprof.record_set_width((time.perf_counter() - _sw0) * 1000)
+        _fprof.mark_set_width_end()
+        _fprof.end_frame()
+
+    def _on_resize_finished(self):
+        _anim.stop()
+        _fprof.stop()
+        if self._right_expanded:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(16777215)
+        else:
+            self.setMinimumWidth(self._compact_width)
+            self.setMaximumWidth(self._compact_width)
 
     def _check_collapse(self):
-        """Auto-collapse/expand right panel based on dock width with hysteresis."""
-        if self._resize_anim is not None and self._resize_anim.state() == QPropertyAnimation.State.Running:
+        anim = self._resize_anim
+        if anim is not None and anim.state() == QPropertyAnimation.State.Running:
             return
         dock_w = self.width()
-        COLLAPSE_AT = 500
-        EXPAND_AT = 560
+        COLLAPSE_AT = (self._compact_width + self._expanded_width) // 2
+        EXPAND_AT = COLLAPSE_AT + 60
         if self._right_expanded and dock_w < COLLAPSE_AT:
             self._right_expanded = False
             self.color_manager.right_container.setVisible(False)
@@ -404,25 +402,13 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             self.color_manager.right_container.setVisible(True)
             self.right_toggle_btn.setText("◀")
             self._animate_dock_width(self._expanded_width)
-            
-    def _calculate_hysteresis_margin(self, viewport_width: int) -> int:
-        """
-        Calculate hysteresis margin for collapse/expand thresholds.
-        Prevents thrashing when width is near the boundary.
-        
-        Args:
-            viewport_width: Width of the viewport in pixels
-            
-        Returns:
-            Margin in pixels (clamped between 5-20px, 2% of viewport width)
-        """
-        # Margin: 2% of viewport width, clamped 5-20px prevents thrashing at boundaries
-        return max(5, min(20, int(viewport_width * 0.02)))
 
     def eventFilter(self, obj, event):
         resize = QEvent.Type.Resize if hasattr(QEvent.Type, 'Resize') else QEvent.Resize
         if event.type() == resize:
+            _et0 = time.perf_counter()
             self._check_collapse()
+            _anim.record_event_filter((time.perf_counter() - _et0) * 1000)
         return False
 
     def Init_Sync_Timer(self):
@@ -432,9 +418,10 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
 
     def Sync(self):
-        self.app.sync()
-        self.app.save_settings()  # Save settings on every sync
-        if hasattr(self, 'color_manager') and self.color_manager is not None:
+        color_changed = self.app.sync()
+        # Only refresh UI when Krita's FG color changed externally (e.g. native picker)
+        # update_color_row has its own debounce timer for normal slider-driven updates
+        if color_changed and hasattr(self, 'color_manager') and self.color_manager is not None:
             try:
                 self.color_manager.update_color_row()
             except RuntimeError:

@@ -6,7 +6,13 @@ Handles the color rendering pipeline and color mix computation.
 try:
     from ..lib_xen import mix, value_shift, saturation_shift, match_value, mix_pigment, hue_shift_uv, to_hsv
 except ImportError:
-    mix = value_shift = saturation_shift = match_value = mix_pigment = hue_shift_uv = to_hsv = None
+    mix = match_value = mix_pigment = to_hsv = None
+    def value_shift(rgb, v):
+        return rgb
+    def saturation_shift(rgb, s):
+        return rgb
+    def hue_shift_uv(rgb, h):
+        return rgb
 
 from ..core.utils import (
     get_managed_color_comps,

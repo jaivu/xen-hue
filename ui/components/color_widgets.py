@@ -5,7 +5,8 @@ try:
     )
     from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QFont, QIcon, QPen
     from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer
-except:
+    from PyQt6.QtSvg import QSvgRenderer
+except Exception:
     from PyQt5.QtWidgets import (
         QHBoxLayout, QVBoxLayout, QWidget, QPushButton,
         QMenu, QFrame, QApplication,
@@ -15,6 +16,9 @@ except:
     from PyQt5.QtSvg import QSvgRenderer
 
 import math
+import time as _time
+from ...anim_prof import anim as _anim
+from ...frame_prof import fprof as _fprof, _widget_id
 
 try:
     import numpy as np
@@ -28,10 +32,7 @@ from ...core.models import (
     CATEGORY_LABELS, MATERIAL_LIBRARY,
 )
 from .palette_observer import RippleMixin
-from ...compute.color_kernel import (
-    oklch_to_srgb_array as _oklch_to_srgb_array,
-    oklch_to_p3_array as _oklch_to_p3_array,
-)
+
 
 
 def _qcolor_to_hex(qcolor: QColor) -> str:
@@ -104,43 +105,38 @@ class JourneyChip(QPushButton, RippleMixin):
             pass
 
     def paintEvent(self, event):
+        _pt0 = _time.perf_counter()
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setClipRect(self.rect())
         self.paint_ripples(p)
         p.end()
+        _dt_ms = (_time.perf_counter() - _pt0) * 1000
+        _anim.end_paint("JourneyChip", _dt_ms)
+        _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
     @pyqtSlot()
     def on_clicked(self):
         """Handle chip click - set foreground color with visual feedback."""
-        print(f"on_clicked called on Chip {self.index} ({self.path_type})")
-
         if not self.journey_color:
-            print("  No journey_color, returning")
             return
 
         try:
-            # Clear previous selection
             if JourneyChip._selected_chip is not None and JourneyChip._selected_chip != self:
                 JourneyChip._selected_chip._clear_selection_internal()
 
-            # Set the foreground color
             self.color_manager.app.try_set_foreground_color(self.journey_color)
 
-            # Set this chip as selected
             JourneyChip._selected_chip = self
             self._show_selection()
 
-            # Clear journey discoverability indicator on first interaction
             if not self.color_manager._journey_used_this_session:
                 self.color_manager._journey_used_this_session = True
                 self.color_manager.hue_journey_section.set_indicator(False)
 
-            print(f"  Success! _selected_chip = {JourneyChip._selected_chip}")
-
-        except Exception as e:
-            print(f"  Error: {e}")
+        except Exception:
+            pass
 
     def _show_selection(self):
         if not self.journey_color:
@@ -276,6 +272,7 @@ class MiniChip(QPushButton):
             p.drawRect(w - 1 - thick, h - 1 - ins - corner_len, thick, corner_len)
 
     def paintEvent(self, event):
+        _pt0 = _time.perf_counter()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
@@ -337,6 +334,9 @@ class MiniChip(QPushButton):
             self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "br")
 
         p.end()
+        _dt_ms = (_time.perf_counter() - _pt0) * 1000
+        _anim.end_paint("MiniChip", _dt_ms)
+        _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
 
 class BalanceHint(QWidget):
@@ -701,6 +701,8 @@ class MaterialCycler(QWidget):
         self._font_bold = QFont("Arial")
         self._font_bold.setPixelSize(9)
         self._font_bold.setBold(True)
+        self._font_star = QFont("Arial")
+        self._font_star.setPixelSize(8)
 
     def set_category(self, category: str, materials: list, index: int = 0):
         self._category = category
@@ -773,9 +775,7 @@ class MaterialCycler(QWidget):
         key = self.current_key()
         if key in self._favorites:
             painter.setPen(QPen(QColor("#D4A843")))
-            f = QFont("Arial")
-            f.setPixelSize(8)
-            painter.setFont(f)
+            painter.setFont(self._font_star)
             painter.drawText(QRect(self.width() - 22, 0, 14, self.height()),
                              align, "\u2605")
 
@@ -956,8 +956,8 @@ class CollapsibleSection(QWidget):
         self.header.setFixedHeight(16)
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.mousePressEvent = lambda e: self._toggle()
-        self.header.enterEvent = lambda e: setattr(self, '_hovered', True) or self.header.update()
-        self.header.leaveEvent = lambda e: setattr(self, '_hovered', False) or self.header.update()
+        self.header.enterEvent = lambda e: (setattr(self, '_hovered', True) or self.header.update())
+        self.header.leaveEvent = lambda e: (setattr(self, '_hovered', False) or self.header.update())
         self.header.paintEvent = self._paint_header
 
         main_layout.addWidget(self.header)
@@ -1002,6 +1002,7 @@ class CollapsibleSection(QWidget):
         self.header.update()
 
     def _paint_header(self, event):
+        _pt0 = _time.perf_counter()
         p = QPainter(self.header)
         w, h = self.header.width(), self.header.height()
         p.setPen(Qt.NoPen)
@@ -1051,6 +1052,9 @@ class CollapsibleSection(QWidget):
             p.setBrush(QColor(0xD3, 0xC6, 0xAA, dot_alpha))
             p.drawEllipse(dot_x, h // 2 - dot_size // 2, dot_size, dot_size)
         p.end()
+        _dt_ms = (_time.perf_counter() - _pt0) * 1000
+        _anim.end_paint("SectionHeader", _dt_ms)
+        _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
     def add_widget(self, widget):
         self.content_layout.addWidget(widget)
@@ -1066,217 +1070,6 @@ def create_divider():
     line.setStyleSheet("background: #232A2E; margin: 3px 0;")
     line.setMaximumHeight(2)
     return line
-
-class OKLCHSlider(QWidget):
-    """Vertical lightness slider for OKLCHWheel.
-
-    Renders a gradient for the current hue/chroma. Emits ``valueChanged(L)``
-    when the user drags the handle. Top = L 1.0, bottom = L 0.0.
-    """
-    valueChanged = pyqtSignal(float)
-    SLIDER_W = 14
-    HANDLE_R = 8
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._L = 0.65
-        self._hue_rad = 0.0
-        self._C_norm = 0.0
-        self._use_p3 = False
-        self._dragging = False
-        self._gradient_pix = None
-        self.setFixedWidth(self.SLIDER_W + 12)
-        self.setMouseTracking(True)
-        self.setMinimumHeight(200)
-
-    def set_params(self, L, hue_rad, C_norm, use_p3):
-        changed = (abs(L - self._L) > 0.005 or
-                   abs(hue_rad - self._hue_rad) > 0.01 or
-                   abs(C_norm - self._C_norm) > 0.005 or
-                   use_p3 != self._use_p3)
-        self._L = L
-        self._hue_rad = hue_rad
-        self._C_norm = C_norm
-        self._use_p3 = use_p3
-        if changed:
-            self._rebuild_gradient()
-        self.update()
-
-    def _rebuild_gradient(self):
-        if not _HAS_NUMPY:
-            return
-        h = self.height() - 8
-        if h < 4:
-            return
-        sw = self.SLIDER_W
-        C_val = min(self._C_norm, 1.0) * (0.50 if self._use_p3 else 0.37)
-        ys = np.arange(h, dtype=np.float64)
-        L_vals = 1.0 - ys / max(h - 1, 1)
-        H_vals = np.full(h, self._hue_rad)
-        C_vals = np.full(h, C_val)
-        if self._use_p3:
-            r, g, b = _oklch_to_p3_array(L_vals, C_vals, H_vals)
-        else:
-            r, g, b = _oklch_to_srgb_array(L_vals, C_vals, H_vals)
-        r = np.clip(r, 0, 1)
-        g = np.clip(g, 0, 1)
-        b = np.clip(b, 0, 1)
-        r_col = (r * 255).astype(np.uint8)[:, np.newaxis].repeat(sw, axis=1)
-        g_col = (g * 255).astype(np.uint8)[:, np.newaxis].repeat(sw, axis=1)
-        b_col = (b * 255).astype(np.uint8)[:, np.newaxis].repeat(sw, axis=1)
-        pixels = np.stack([r_col, g_col, b_col], axis=2)
-        try:
-            from PyQt6.QtGui import QImage
-            fmt = QImage.Format.Format_RGB888
-        except Exception:
-            from PyQt5.QtGui import QImage
-            fmt = QImage.Format_RGB888
-        qimg = QImage(pixels.tobytes(), sw, h, sw * 3, fmt)
-        self._gradient_pix = QPixmap.fromImage(qimg)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._rebuild_gradient()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        w, h = self.width(), self.height()
-        pad = 6
-        gx, gy = pad, pad
-        gh = h - pad * 2
-        gw = self.SLIDER_W
-
-        if self._gradient_pix and self._gradient_pix.height() > 0:
-            scaled = self._gradient_pix.scaled(gw, gh, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            painter.setClipRect(gx, gy, gw, gh)
-            painter.drawPixmap(gx, gy, scaled)
-            painter.setClipping(False)
-
-        painter.setPen(QPen(QColor(71, 82, 88), 1))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(gx, gy, gw, gh, 4, 4)
-
-        handle_y = gy + (1.0 - self._L) * gh
-        handle_x = gx + gw // 2
-        if self._dragging:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(167, 192, 128, 40))
-            painter.drawEllipse(int(handle_x) - 16, int(handle_y) - 16, 32, 32)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 80))
-        painter.drawEllipse(int(handle_x) - self.HANDLE_R + 1, int(handle_y) - self.HANDLE_R + 1,
-                            self.HANDLE_R * 2, self.HANDLE_R * 2)
-        painter.setPen(QPen(QColor(0, 0, 0, 200), 1.5))
-        painter.setBrush(QColor(255, 255, 255))
-        painter.drawEllipse(int(handle_x) - self.HANDLE_R, int(handle_y) - self.HANDLE_R,
-                            self.HANDLE_R * 2, self.HANDLE_R * 2)
-        painter.setPen(QPen(QColor(220, 220, 220, 120), 1))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(int(handle_x) - self.HANDLE_R + 2, int(handle_y) - self.HANDLE_R + 2,
-                            (self.HANDLE_R - 2) * 2, (self.HANDLE_R - 2) * 2)
-        painter.end()
-
-    def mousePressEvent(self, event):
-        try:
-            left = event.button() == Qt.MouseButton.LeftButton
-        except AttributeError:
-            left = event.button() == Qt.LeftButton
-        if left:
-            self._dragging = True
-            self._pick_from_y(event.pos().y())
-
-    def mouseMoveEvent(self, event):
-        if self._dragging:
-            self._pick_from_y(event.pos().y())
-
-    def mouseReleaseEvent(self, event):
-        self._dragging = False
-        self.update()
-
-    def _pick_from_y(self, y):
-        pad = 4
-        gh = self.height() - pad * 2
-        t = max(0.0, min(1.0, (y - pad) / max(gh, 1)))
-        self._L = 1.0 - t
-        self.valueChanged.emit(self._L)
-        self.update()
-
-
-class OKLCHWheelContainer(QWidget):
-    """Container wrapping OKLCHWheel + vertical L slider.
-
-    Layout: [ OKLCHWheel | OKLCHSlider ]
-    Emits ``clicked(L, C)`` combining wheel's H/C with slider's L.
-    """
-    clicked = pyqtSignal(float, float)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        from .oklch_wheel import OKLCHWheel
-        self._wheel = OKLCHWheel()
-        self._slider = OKLCHSlider()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        layout.addWidget(self._wheel, 1)
-        layout.addWidget(self._slider, 0)
-        self._wheel.clicked.connect(self._on_wheel_pick)
-        self._slider.valueChanged.connect(self._on_slider_change)
-
-    @property
-    def _hue_rad(self):
-        return self._wheel._hue_rad
-
-    @_hue_rad.setter
-    def _hue_rad(self, v):
-        self._wheel._hue_rad = v
-
-    @property
-    def C_MAX(self):
-        return self._wheel.C_MAX
-
-    @property
-    def _use_p3(self):
-        return self._wheel._use_p3
-
-    @property
-    def _markers(self):
-        return self._wheel._markers
-
-    def _on_wheel_pick(self, L, C):
-        self._slider.set_params(L, self._wheel._hue_rad, C, self._wheel._use_p3)
-        self.clicked.emit(L, C)
-
-    def _on_slider_change(self, L):
-        C = self._wheel._last_C
-        self._wheel._last_L = L
-        self.clicked.emit(L, C)
-
-    def set_gamut(self, use_p3):
-        self._wheel.set_gamut(use_p3)
-        self._slider._use_p3 = use_p3
-        self._slider._rebuild_gradient()
-        self._slider.update()
-
-    def set_geometry_mode(self, mode):
-        self._wheel.set_geometry_mode(mode)
-
-    def geometry_mode(self):
-        return self._wheel.geometry_mode()
-
-    def update_hue(self, hue_rad):
-        self._wheel.update_hue(hue_rad)
-        self._slider.set_params(self._slider._L, hue_rad, self._slider._C_norm, self._slider._use_p3)
-
-    def set_markers(self, markers):
-        self._wheel.set_markers(markers)
-
-    def setVisible(self, visible):
-        super().setVisible(visible)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-
 
 class ColorBtn(QWidget, RippleMixin):
     clicked = pyqtSignal()
@@ -1407,6 +1200,7 @@ class ColorBtn(QWidget, RippleMixin):
             painter.drawRect(w - 1 - thick, h - 1 - ins - corner_len, thick, corner_len)
 
     def paintEvent(self, event):
+        _pt0 = _time.perf_counter()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
@@ -1506,6 +1300,9 @@ class ColorBtn(QWidget, RippleMixin):
             self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "br")
 
         painter.end()
+        _dt_ms = (_time.perf_counter() - _pt0) * 1000
+        _anim.end_paint("ColorBtn", _dt_ms)
+        _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:

@@ -12,7 +12,12 @@ Core responsibility:
 """
 
 import math
+import time as _time
 from typing import List
+
+from ...prof import P as _P, t as _pt
+from ...anim_prof import anim as _anim
+from ...frame_prof import fprof as _fprof, _widget_id
 from dataclasses import dataclass
 
 try:
@@ -31,7 +36,10 @@ from ...core.utils import get_managed_color_comps
 try:
     from ...lib_xen import to_hsluv, hue_shift_uv
 except ImportError:
-    to_hsluv = hue_shift_uv = None
+    def to_hsluv(rgb):
+        return (0.5, 0.0, 0.0)
+    def hue_shift_uv(rgb, h):
+        return rgb
 
 
 @dataclass
@@ -52,6 +60,7 @@ class HarmonyGenerator:
     
     def generate(self, profile: PaletteDescription, base_colors: List[str]) -> List[HarmonyStrip]:
         """Generate 4-7 harmony strips from character profile."""
+        _t0 = _time.perf_counter()
         
         # Parse character traits
         traits = self._parse_traits(profile)
@@ -87,6 +96,7 @@ class HarmonyGenerator:
         if 'multiple' in profile.focal_note.lower() or len(base_colors) > 2:
             strips.append(self._generate_multi_focus(base_colors, traits))
         
+        _P.a("HarmonyGenerator.generate", _t0)
         return strips
     
     def _parse_traits(self, profile: PaletteDescription) -> dict:
@@ -415,6 +425,7 @@ class ColorChipWidget(QFrame, RippleMixin):
         self.chip_clicked.emit(self.hex_color)
     
     def paintEvent(self, event):
+        _pt0 = _time.perf_counter()
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -448,6 +459,9 @@ class ColorChipWidget(QFrame, RippleMixin):
         
         self.paint_ripples(p)
         p.end()
+        _dt_ms = (_time.perf_counter() - _pt0) * 1000
+        _anim.end_paint("ColorChipWidget", _dt_ms)
+        _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
 
 class HarmonyStripWidget(QFrame):
@@ -567,15 +581,18 @@ class PaletteObserver(QWidget):
     
     def _do_refresh(self):
         """Execute refresh if palette changed."""
+        _t0 = _time.perf_counter()
         slots = self._pending_slots
         key = self._make_cache_key(slots)
         
         if key == self._cache_key and len(self._current_strips) > 0:
+            _P.a("_do_refresh", _t0)
             return
         
         self._cache_key = key
         
         # Parse palette
+        _t1 = _time.perf_counter()
         profile = describe_palette(slots)
         base_colors = []
         for slot in slots:
@@ -588,11 +605,15 @@ class PaletteObserver(QWidget):
             base_colors.append(self._rgb_to_hex(*comps))
         
         # Generate harmony strips
+        _t1 = _time.perf_counter()
         self._current_strips = self._harmony_generator.generate(profile, base_colors)
+        _t1 = _time.perf_counter()
         self._render(profile)
+        _P.a("_do_refresh", _t0)
     
     def _render(self, profile: PaletteDescription):
         """Render character profile labels + harmony strips."""
+        _t0 = _time.perf_counter()
         # Update character profile
         self._mood_label.setText(f"Mood: {profile.mood.capitalize()}")
         self._temperature_label.setText(f"Temperature: {profile.temperature.capitalize()}")
@@ -600,17 +621,29 @@ class PaletteObserver(QWidget):
         self._value_label.setText(f"Structure: {profile.value_structure.capitalize()}")
         self._focal_label.setText(f"Focus: {profile.focal_note.capitalize()}")
         
-        # Clear old strips
-        while self._strips_layout.count():
-            item = self._strips_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        existing_count = self._strips_layout.count()
+        new_count = len(self._current_strips)
         
-        # Add harmony strips
-        for strip in self._current_strips:
-            strip_widget = HarmonyStripWidget(strip)
-            strip_widget.chip_clicked.connect(self._on_chip_clicked)
-            self._strips_layout.addWidget(strip_widget)
+        if existing_count != new_count:
+            while self._strips_layout.count():
+                item = self._strips_layout.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+                    _P.w_destroy()
+            for strip in self._current_strips:
+                strip_widget = HarmonyStripWidget(strip)
+                strip_widget.chip_clicked.connect(self._on_chip_clicked)
+                self._strips_layout.addWidget(strip_widget)
+                _P.w_create()
+                _P.w_add()
+        else:
+            for i, strip in enumerate(self._current_strips):
+                item = self._strips_layout.itemAt(i)
+                if item and item.widget():
+                    item.widget().strip = strip
+                    item.widget().update()
+                    _P.w_update()
+        _P.a("_render", _t0)
     
     def _on_chip_clicked(self, hex_color: str):
         """Handle individual chip selection."""
