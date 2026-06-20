@@ -88,6 +88,7 @@ from .ui.components.color_widgets import (
     create_divider, ColorBtn,
     _qcolor_to_hex,
 )
+from .ui.components.color_health_visual import ColorHealthVisual
 
 # Light presets — scientifically accurate color temperatures
 # Key colors from CIE standard illuminants, ambient from sky/blackbody
@@ -499,18 +500,7 @@ class ColorManager(QWidget):
         self.grid_section.add_layout(grid_container)
 
         # ── COLOR HEALTH (RIGHT - 40%) ───────────────────────────────────────
-        health_section = CollapsibleSection("COLOR HEALTH")
-        self.health_labels = []
-        health_layout = QVBoxLayout()
-        health_layout.setSpacing(3)
-        for _ in range(4):
-            lbl = QLabel("")
-            lbl.setStyleSheet("font-size: 9px; padding: 2px;")
-            lbl.setWordWrap(True)
-            lbl.setMaximumHeight(28)
-            health_layout.addWidget(lbl)
-            self.health_labels.append(lbl)
-        health_section.add_layout(health_layout)
+        self.health_visual = ColorHealthVisual()
 
         # ── PALETTE OBSERVER (BOTTOM - 100%) ─────────────────────────────────
         character_section = CollapsibleSection("PALETTE OBSERVER")
@@ -632,12 +622,12 @@ class ColorManager(QWidget):
         right_side.addWidget(create_divider())
         right_side.addWidget(hueshift_section)
         right_side.addWidget(self.grid_section)
-        right_side.addWidget(health_section)
+        right_side.addWidget(self.health_visual)
         self.right_container = QWidget()
         self.right_container.setLayout(right_side)
         self._right_sections = [
             lighting_section, automix_section, material_section,
-            hueshift_section, health_section,
+            hueshift_section,
         ]
 
         # ── SPLIT CONTAINER (manual geometry, no height equalization) ───
@@ -2409,6 +2399,7 @@ class ColorManager(QWidget):
             _t1 = time.perf_counter()
             self.update_health_checker(
                 lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
+                lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
             )
             # Only update journey strip if no chip is selected
             # This prevents the indicator from being cleared
@@ -2427,6 +2418,14 @@ class ColorManager(QWidget):
                 except Exception:
                     pass
 
+            # ── Sync OKLCH picker to current foreground ──
+            try:
+                _fg = self.app.current_color()
+                _r, _g, _b, _a = get_managed_color_comps(_fg)
+                self.oklch_picker.set_from_rgb(_r, _g, _b, _a)
+            except Exception:
+                pass
+
         except Exception as _err:
             import traceback, os
             _log = os.path.expanduser("~/xen_hue_shift_debug.log")
@@ -2435,47 +2434,20 @@ class ColorManager(QWidget):
                 _f.write(traceback.format_exc() + "\n")
         _P.a("update_color_row", _t_ucr)
 
-    def update_health_checker(self, lo_hsluv=None, sh_hsluv=None, ill_hsluv=None):
+    def update_health_checker(self, lo_hsluv=None, sh_hsluv=None, ill_hsluv=None,
+                              lo_rgb=None, sh_rgb=None, ill_rgb=None):
         try:
             if lo_hsluv is None:
                 return
-            lo_h, lo_s, lo_v = lo_hsluv
-            sh_h, sh_s, sh_v = sh_hsluv
-            il_h, il_s, il_v = ill_hsluv
-            checks = []
-            v_spread = il_v - sh_v
-            if v_spread < 0.25:
-                checks.append(("⚠️", "#E69875", "Value range narrow"))
-            elif v_spread > 0.80:
-                checks.append(("⚠️", "#E69875", "Value range very wide"))
-            else:
-                checks.append(("✅", "#A7C080", "Value range good"))
-            if sh_v < 0.05:
-                checks.append(("ℹ️", "#9DA9A0", "Shadow very dark"))
-            elif sh_s < 0.08:
-                checks.append(("⚠️", "#E69875", "Shadow too grey"))
-            else:
-                checks.append(("✅", "#A7C080", "Shadow chromatic"))
-            if lo_s < 0.05 or sh_v < 0.05:
-                checks.append(("ℹ️", "#9DA9A0", "Hue shift N/A"))
-            else:
-                hue_diff = abs(lo_h - sh_h)
-                hue_diff = min(hue_diff, 1.0 - hue_diff)
-                if hue_diff < 0.022:
-                    checks.append(("⚠️", "#E69875", "Shadow same hue"))
-                else:
-                    checks.append(("✅", "#A7C080", "Hue shift present"))
-            if il_v >= 0.95:
-                checks.append(("⚠️", "#E67E80", "Overexposed"))
-            else:
-                checks.append(("✅", "#A7C080", "No overexposure"))
-            for i, lbl in enumerate(self.health_labels):
-                if i < len(checks):
-                    icon, color, msg = checks[i]
-                    lbl.setText(f"{icon} {msg}")
-                    lbl.setStyleSheet(f"font-size: 9px; color: {color}; padding: 2px;")
-                else:
-                    lbl.setText("")
+            colors = []
+            if lo_rgb:
+                colors.append(lo_rgb[:3])
+            if ill_rgb:
+                colors.append(ill_rgb[:3])
+            if sh_rgb:
+                colors.append(sh_rgb[:3])
+            if hasattr(self, 'health_visual') and self.health_visual is not None:
+                self.health_visual.update_colors(colors)
         except Exception:
             pass
 

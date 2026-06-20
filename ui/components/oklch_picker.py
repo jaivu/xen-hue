@@ -10,18 +10,18 @@ import time as _time
 try:
     from PyQt6.QtWidgets import (
         QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-        QSizePolicy,
+        QSizePolicy, QPushButton,
     )
-    from PyQt6.QtGui import QPainter, QColor, QPen, QImage, QDoubleValidator
-    from PyQt6.QtCore import pyqtSignal, Qt, QRect
+    from PyQt6.QtGui import QPainter, QColor, QPen, QImage, QDoubleValidator, QPolygonF
+    from PyQt6.QtCore import pyqtSignal, Qt, QRect, QPointF
     _QT6 = True
 except Exception:
     from PyQt5.QtWidgets import (
         QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-        QSizePolicy,
+        QSizePolicy, QPushButton,
     )
-    from PyQt5.QtGui import QPainter, QColor, QPen, QImage, QDoubleValidator
-    from PyQt5.QtCore import pyqtSignal, Qt, QRect
+    from PyQt5.QtGui import QPainter, QColor, QPen, QImage, QDoubleValidator, QPolygonF
+    from PyQt5.QtCore import pyqtSignal, Qt, QRect, QPointF
     _QT6 = False
 
 from ...compute.color_kernel import rgb_to_oklch as _rgb_to_oklch
@@ -34,6 +34,7 @@ from ...frame_prof import fprof as _fprof, _widget_id
 
 _TWO_PI = 2.0 * math.pi
 _C_MAX_SRGB = 0.37
+_C_MAX_P3 = 0.47
 _HUE_SLIDER_HEIGHT = 20
 _AREA_MIN_H = 180
 
@@ -99,13 +100,89 @@ def _oklch_to_srgb_fast(L, C, cos_h, sin_h):
     )
 
 
+def _oklch_to_linear_p3_fast(L, C, cos_h, sin_h):
+    """OKLCH → linear Display P3 (unclamped). Inlined for speed."""
+    a = C * cos_h
+    b = C * sin_h
+    l_ = L + _C1 * a + _C2 * b
+    m_ = L + _C3 * a + _C4 * b
+    s_ = L + _C5 * a + _C6 * b
+    l3 = l_ * l_ * l_
+    m3 = m_ * m_ * m_
+    s3 = s_ * s_ * s_
+    r_lin = _M11 * l3 + _M12 * m3 + _M13 * s3
+    g_lin = _M21 * l3 + _M22 * m3 + _M23 * s3
+    b_lin = _M31 * l3 + _M32 * m3 + _M33 * s3
+    return (
+        0.822461 * r_lin + 0.177538 * g_lin,
+        0.033194 * r_lin + 0.966805 * g_lin,
+        0.017083 * r_lin - 0.120389 * g_lin + 1.103306 * b_lin,
+    )
+
+
+def _oklch_to_display_p3_fast(L, C, cos_h, sin_h):
+    """OKLCH → sRGB-gamma Display P3 (clamped to [0,255]).
+    Converts via linear P3 → linear sRGB → sRGB gamma.
+    P3 colors outside sRGB appear as their closest sRGB approximation.
+    """
+    rp, gp, bp = _oklch_to_linear_p3_fast(L, C, cos_h, sin_h)
+    r = max(0.0, min(1.0, rp))
+    g = max(0.0, min(1.0, gp))
+    b = max(0.0, min(1.0, bp))
+    return (
+        max(0, min(255, int(_linear_to_srgb(r) * 255 + 0.5))),
+        max(0, min(255, int(_linear_to_srgb(g) * 255 + 0.5))),
+        max(0, min(255, int(_linear_to_srgb(b) * 255 + 0.5))),
+    )
+
+
+def _srgb_max_chroma(L, h):
+    """Binary search for max chroma inside sRGB gamut at (L, h).
+    Uses inline OKLCH→linear sRGB for speed (no function call overhead).
+    """
+    cos_h = math.cos(h)
+    sin_h = math.sin(h)
+    a0 = 0.0
+    b0 = 0.0
+    l_ = L + _C1 * a0 + _C2 * b0
+    m_ = L + _C3 * a0 + _C4 * b0
+    s_ = L + _C5 * a0 + _C6 * b0
+    l3 = l_ * l_ * l_
+    m3 = m_ * m_ * m_
+    s3 = s_ * s_ * s_
+    r0 = _M11 * l3 + _M12 * m3 + _M13 * s3
+    g0 = _M21 * l3 + _M22 * m3 + _M23 * s3
+    b0 = _M31 * l3 + _M32 * m3 + _M33 * s3
+    if r0 < -1e-6 or r0 > 1.000001 or g0 < -1e-6 or g0 > 1.000001 or b0 < -1e-6 or b0 > 1.000001:
+        return 0.0
+    lo, hi = 0.0, 0.5
+    for _ in range(30):
+        mid = (lo + hi) * 0.5
+        a = mid * cos_h
+        b = mid * sin_h
+        l_ = L + _C1 * a + _C2 * b
+        m_ = L + _C3 * a + _C4 * b
+        s_ = L + _C5 * a + _C6 * b
+        l3 = l_ * l_ * l_
+        m3 = m_ * m_ * m_
+        s3 = s_ * s_ * s_
+        r = _M11 * l3 + _M12 * m3 + _M13 * s3
+        g = _M21 * l3 + _M22 * m3 + _M23 * s3
+        b_ = _M31 * l3 + _M32 * m3 + _M33 * s3
+        if -1e-6 <= r <= 1.000001 and -1e-6 <= g <= 1.000001 and -1e-6 <= b_ <= 1.000001:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
 # ═══════════════════════════════════════════════════════════════════
 # 1. OKLCH COLOR STATE
 # ═══════════════════════════════════════════════════════════════════
 
 class OklchColorState:
     """Internal OKLCH color state."""
-    __slots__ = ('L', 'C', 'H', 'A', 'c_max')
+    __slots__ = ('L', 'C', 'H', 'A', 'c_max', 'p3_mode')
 
     def __init__(self, L=0.65, C=0.15, H=0.0, A=1.0, c_max=_C_MAX_SRGB):
         self.L = max(0.0, min(1.0, L))
@@ -113,6 +190,7 @@ class OklchColorState:
         self.H = H % _TWO_PI
         self.A = max(0.0, min(1.0, A))
         self.c_max = c_max
+        self.p3_mode = False
 
     def to_hex(self):
         cos_h = math.cos(self.H)
@@ -124,7 +202,9 @@ class OklchColorState:
         return math.degrees(self.H)
 
     def clone(self):
-        return OklchColorState(self.L, self.C, self.H, self.A, self.c_max)
+        c = OklchColorState(self.L, self.C, self.H, self.A, self.c_max)
+        c.p3_mode = self.p3_mode
+        return c
 
     @classmethod
     def from_rgb(cls, r, g, b, A=1.0):
@@ -155,8 +235,10 @@ class OklchGradientRenderer:
     """Generates QImage gradients. All static, stateless."""
 
     @staticmethod
-    def render_area(hue_rad, width, height, c_max=_C_MAX_SRGB):
-        """C×L area for fixed hue. X=C, Y=L (top=light)."""
+    def render_area(hue_rad, width, height, c_max=_C_MAX_SRGB, p3_mode=False):
+        """C×L area for fixed hue. X=C, Y=L (top=light).
+        When p3_mode=True, renders Display P3 (wider gamut, clamped to sRGB for display).
+        """
         if width < 1 or height < 1:
             return QImage(), None
         try:
@@ -171,12 +253,14 @@ class OklchGradientRenderer:
         stride = width * 3
         data = bytearray(stride * height)
 
+        _convert = _oklch_to_display_p3_fast if p3_mode else _oklch_to_srgb_fast
+
         for y in range(height):
             L = 1.0 - y * inv_h
             row_off = y * stride
             for x in range(width):
                 C = x * inv_w * c_max
-                ri, gi, bi = _oklch_to_srgb_fast(L, C, cos_h, sin_h)
+                ri, gi, bi = _convert(L, C, cos_h, sin_h)
                 off = row_off + x * 3
                 data[off] = ri
                 data[off + 1] = gi
@@ -231,6 +315,9 @@ class OklchAreaWidget(QWidget):
         self._gradient_img = None
         self._gradient_data = None  # keep bytearray alive
         self._dragging = False
+        self._p3_mode = False
+        self._srgb_boundary = None  # cached list of (x_frac, L) for current hue
+        self._boundary_hue = None   # hue at which boundary was computed
         self.setMinimumHeight(_AREA_MIN_H)
         self.setMinimumWidth(120)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -241,6 +328,7 @@ class OklchAreaWidget(QWidget):
             return
         self._hue_rad = hue_rad
         self._gradient_img = None
+        self._srgb_boundary = None  # invalidate boundary cache
         self.update()
 
     def set_c_max(self, c_max):
@@ -248,6 +336,15 @@ class OklchAreaWidget(QWidget):
             return
         self._c_max = c_max
         self._gradient_img = None
+        self.update()
+
+    def set_p3_mode(self, enabled):
+        if enabled == self._p3_mode:
+            return
+        self._p3_mode = enabled
+        self._c_max = _C_MAX_P3 if enabled else _C_MAX_SRGB
+        self._gradient_img = None
+        self._srgb_boundary = None
         self.update()
 
     def set_cursor(self, L, C):
@@ -264,8 +361,23 @@ class OklchAreaWidget(QWidget):
         rw = min(w, 128)
         rh = min(h, 128)
         self._gradient_img, self._gradient_data = OklchGradientRenderer.render_area(
-            self._hue_rad, rw, rh, self._c_max
+            self._hue_rad, rw, rh, self._c_max, self._p3_mode
         )
+
+    def _ensure_srgb_boundary(self):
+        """Compute sRGB boundary curve for current hue. Cached per hue."""
+        if self._srgb_boundary is not None and self._boundary_hue == self._hue_rad:
+            return
+        steps = 32
+        inv_steps = 1.0 / steps
+        curve = []
+        for i in range(steps + 1):
+            L = i * inv_steps
+            max_c = _srgb_max_chroma(L, self._hue_rad)
+            x_frac = max_c / max(self._c_max, 0.001)
+            curve.append((x_frac, L))
+        self._srgb_boundary = curve
+        self._boundary_hue = self._hue_rad
 
     def paintEvent(self, event):
         _pt0 = _time.perf_counter()
@@ -278,6 +390,24 @@ class OklchAreaWidget(QWidget):
         else:
             painter.fillRect(0, 0, w, h, QColor(50, 50, 50))
 
+        # ── Draw sRGB gamut boundary in P3 mode ──
+        if self._p3_mode:
+            self._ensure_srgb_boundary()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            pen = QPen(QColor(255, 255, 255, 153), 1.5)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            points = []
+            for x_frac, L in self._srgb_boundary:
+                px = x_frac * w
+                py = (1.0 - L) * h
+                points.append(QPointF(px, py))
+            if len(points) >= 2:
+                polygon = QPolygonF(points)
+                painter.drawPolyline(polygon)
+            painter.setRenderHint(QPainter.Antialiasing, False)
+
+        # ── Cursor ──
         cx = self._cursor_C / max(self._c_max, 0.001) * w
         cy = (1.0 - self._cursor_L) * h
         cx_i, cy_i = int(cx), int(cy)
@@ -451,6 +581,20 @@ class OklchPicker(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
 
+        # P3 gamut toggle — above the picker
+        self._p3_btn = QPushButton("P3")
+        self._p3_btn.setCheckable(True)
+        self._p3_btn.setFixedWidth(28)
+        self._p3_btn.setFixedHeight(16)
+        self._p3_btn.setStyleSheet(
+            "QPushButton { font-size: 9px; font-weight: bold; padding: 0px;"
+            " background: #2B3338; color: #9DA9A0; border: 1px solid #475258; border-radius: 3px; }"
+            "QPushButton:checked { background: #475258; color: #D3C6AA; border-color: #7F9E8E; }"
+            "QPushButton:hover { border-color: #7F9E8E; }"
+        )
+        self._p3_btn.clicked.connect(self._on_p3_toggle)
+        layout.addWidget(self._p3_btn, 0)
+
         self._area = OklchAreaWidget(self)
         self._area.colorPicked.connect(self._on_area_pick)
         self._area.pickStarted.connect(self._on_pick_started)
@@ -596,6 +740,18 @@ class OklchPicker(QWidget):
             self.colorChanged.emit(self._state.L, self._state.C, self._state.H, self._state.A)
         except (ValueError, ZeroDivisionError):
             pass
+
+    def _on_p3_toggle(self, checked):
+        self.set_p3_mode(checked)
+
+    def set_p3_mode(self, enabled):
+        self._state.p3_mode = enabled
+        self._state.c_max = _C_MAX_P3 if enabled else _C_MAX_SRGB
+        self._state.C = min(self._state.C, self._state.c_max)
+        self._area.set_p3_mode(enabled)
+        self._area.set_cursor(self._state.L, self._state.C)
+        self._p3_btn.setChecked(enabled)
+        self._sync_inputs()
 
     # ── Public API ──
 
