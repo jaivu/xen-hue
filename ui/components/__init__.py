@@ -1,7 +1,6 @@
 """UI Components - reusable PyQt widgets."""
 
 from .dialog import Dialog
-from .balance_hint import BalanceHint
 from .character_panel import CharacterPanel
 from .palette_observer import PaletteObserver
 from .color_slider import ColorSlider
@@ -22,7 +21,6 @@ from .color_widgets import (
 
 __all__ = [
     'Dialog',
-    'BalanceHint',
     'CharacterPanel',
     'PaletteObserver',
     'ColorSlider',
