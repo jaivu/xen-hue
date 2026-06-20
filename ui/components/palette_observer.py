@@ -1,4 +1,4 @@
-"""Palette Observer — Simplified 4-swatch chip display."""
+"""Palette Observer — 4-swatch chips + 2 harmony strips (complementary, analogous)."""
 
 import time as _time
 from typing import List
@@ -18,6 +18,25 @@ except ImportError:
 
 from ...core.models import LocalColorSlot
 from ...core.utils import get_managed_color_comps
+
+try:
+    from ...lib_xen import hue_shift_uv
+except ImportError:
+    def hue_shift_uv(rgb, h):
+        return rgb
+
+
+def _hex_to_rgb(hex_color):
+    h = hex_color.lstrip('#')
+    return tuple(int(h[i:i+2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def _rgb_to_hex(r, g, b):
+    return '#{:02x}{:02x}{:02x}'.format(
+        max(0, min(255, int(r * 255))),
+        max(0, min(255, int(g * 255))),
+        max(0, min(255, int(b * 255)))
+    )
 
 
 class RippleEffect:
@@ -174,7 +193,7 @@ class ColorChipWidget(QFrame, RippleMixin):
 
 
 class PaletteObserver(QWidget):
-    """Simplified palette display — 4 swatch chips with labels."""
+    """4-swatch chips + complementary/analogous harmony strips."""
     
     palette_selected = pyqtSignal(list)  # Emits list of HEX colors
     
@@ -183,7 +202,9 @@ class PaletteObserver(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._chips: List[ColorChipWidget] = []
-        self._labels: List[QLabel] = []
+        self._chip_labels: List[QLabel] = []
+        self._comp_chips: List[ColorChipWidget] = []
+        self._ana_chips: List[ColorChipWidget] = []
         self._cache_key: int = 0
         self._debounce_timer = QTimer()
         self._debounce_timer.setSingleShot(True)
@@ -196,6 +217,7 @@ class PaletteObserver(QWidget):
         layout.setSpacing(4)
         layout.setContentsMargins(6, 4, 6, 4)
         
+        # ── 4 Swatch chips ──
         chips_layout = QHBoxLayout()
         chips_layout.setSpacing(6)
         
@@ -215,12 +237,46 @@ class PaletteObserver(QWidget):
             lbl = QLabel(name)
             lbl.setStyleSheet("font-size: 8px; color: #9DA9A0;")
             lbl.setAlignment(Qt.AlignCenter)
-            self._labels.append(lbl)
+            self._chip_labels.append(lbl)
             col.addWidget(lbl)
             
             chips_layout.addLayout(col)
         
         layout.addLayout(chips_layout)
+        
+        # ── Complementary strip ──
+        comp_row = QHBoxLayout()
+        comp_row.setSpacing(4)
+        comp_lbl = QLabel("Comp")
+        comp_lbl.setStyleSheet("font-size: 8px; color: #D699B6; font-weight: bold;")
+        comp_lbl.setFixedWidth(30)
+        comp_row.addWidget(comp_lbl)
+        for _ in range(3):
+            chip = ColorChipWidget("#555555")
+            chip.setMinimumHeight(20)
+            chip.setMaximumHeight(26)
+            chip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            chip.chip_clicked.connect(self._on_chip_clicked)
+            self._comp_chips.append(chip)
+            comp_row.addWidget(chip)
+        layout.addLayout(comp_row)
+        
+        # ── Analogous strip ──
+        ana_row = QHBoxLayout()
+        ana_row.setSpacing(4)
+        ana_lbl = QLabel("Ana")
+        ana_lbl.setStyleSheet("font-size: 8px; color: #A7C080; font-weight: bold;")
+        ana_lbl.setFixedWidth(30)
+        ana_row.addWidget(ana_lbl)
+        for _ in range(3):
+            chip = ColorChipWidget("#555555")
+            chip.setMinimumHeight(20)
+            chip.setMaximumHeight(26)
+            chip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            chip.chip_clicked.connect(self._on_chip_clicked)
+            self._ana_chips.append(chip)
+            ana_row.addWidget(chip)
+        layout.addLayout(ana_row)
     
     def refresh(self, slots: List[LocalColorSlot]):
         """Request refresh with debounce."""
@@ -235,6 +291,9 @@ class PaletteObserver(QWidget):
             return
         self._cache_key = key
         
+        base_hex = None
+        
+        # Update swatch chips
         for i, slot in enumerate(slots):
             if i >= len(self._chips):
                 break
@@ -244,13 +303,48 @@ class PaletteObserver(QWidget):
                 comps = slot._raw_rgba[:3]
             else:
                 comps = (0.5, 0.5, 0.5)
-            hex_c = self._rgb_to_hex(*comps)
+            hex_c = _rgb_to_hex(*comps)
             self._chips[i].hex_color = hex_c
             self._chips[i].setStyleSheet(f"background-color: {hex_c}; border: 1px solid #111;")
+            if i == 0:
+                base_hex = hex_c
         
         for i in range(len(slots), len(self._chips)):
             self._chips[i].hex_color = "#555555"
             self._chips[i].setStyleSheet("background-color: #555555; border: 1px solid #111;")
+        
+        # Generate harmony strips from first swatch
+        if base_hex and base_hex != "#555555":
+            self._update_comp_strip(base_hex)
+            self._update_ana_strip(base_hex)
+        else:
+            for chip in self._comp_chips + self._ana_chips:
+                chip.hex_color = "#555555"
+                chip.setStyleSheet("background-color: #555555; border: 1px solid #111;")
+    
+    def _update_comp_strip(self, base_hex):
+        """Complementary: 180° hue shift."""
+        r, g, b = _hex_to_rgb(base_hex)
+        cr, cg, cb = hue_shift_uv((r, g, b), 180)
+        comp = _rgb_to_hex(cr, cg, cb)
+        colors = [comp, base_hex, _rgb_to_hex(
+            max(0, min(1, cr * 0.6)),
+            max(0, min(1, cg * 0.6)),
+            max(0, min(1, cb * 0.6)),
+        )]
+        for chip, c in zip(self._comp_chips, colors):
+            chip.hex_color = c
+            chip.setStyleSheet(f"background-color: {c}; border: 1px solid #111;")
+    
+    def _update_ana_strip(self, base_hex):
+        """Analogous: ±30° hue shift."""
+        r, g, b = _hex_to_rgb(base_hex)
+        a1r, a1g, a1b = hue_shift_uv((r, g, b), 30)
+        a2r, a2g, a2b = hue_shift_uv((r, g, b), -30)
+        colors = [_rgb_to_hex(a2r, a2g, a2b), base_hex, _rgb_to_hex(a1r, a1g, a1b)]
+        for chip, c in zip(self._ana_chips, colors):
+            chip.hex_color = c
+            chip.setStyleSheet(f"background-color: {c}; border: 1px solid #111;")
     
     def _on_chip_clicked(self, hex_color: str):
         """Handle individual chip selection."""
@@ -268,11 +362,3 @@ class PaletteObserver(QWidget):
                 comps = (0.5, 0.5, 0.5, 1.0)
             comps_list.append(tuple(round(c, 4) for c in comps))
         return hash((len(slots), tuple(comps_list)))
-    
-    @staticmethod
-    def _rgb_to_hex(r: float, g: float, b: float) -> str:
-        return '#{:02x}{:02x}{:02x}'.format(
-            max(0, min(255, int(r * 255))),
-            max(0, min(255, int(g * 255))),
-            max(0, min(255, int(b * 255)))
-        )
