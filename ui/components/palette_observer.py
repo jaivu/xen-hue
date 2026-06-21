@@ -193,16 +193,12 @@ class ColorChipWidget(QFrame, RippleMixin):
 
 
 class PaletteObserver(QWidget):
-    """4-swatch chips + complementary/analogous harmony strips."""
+    """Complementary + analogous harmony strips from Local swatch."""
     
     palette_selected = pyqtSignal(list)  # Emits list of HEX colors
     
-    _LABELS = ["Local", "Shadow", "Illuminate", "Bounce"]
-    
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._chips: List[ColorChipWidget] = []
-        self._chip_labels: List[QLabel] = []
         self._comp_chips: List[ColorChipWidget] = []
         self._ana_chips: List[ColorChipWidget] = []
         self._cache_key: int = 0
@@ -216,33 +212,6 @@ class PaletteObserver(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(4)
         layout.setContentsMargins(6, 4, 6, 4)
-        
-        # ── 4 Swatch chips ──
-        chips_layout = QHBoxLayout()
-        chips_layout.setSpacing(6)
-        
-        for i, name in enumerate(self._LABELS):
-            col = QVBoxLayout()
-            col.setSpacing(2)
-            col.setAlignment(Qt.AlignCenter)
-            
-            chip = ColorChipWidget("#555555")
-            chip.setMinimumHeight(32)
-            chip.setMaximumHeight(40)
-            chip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            chip.chip_clicked.connect(self._on_chip_clicked)
-            self._chips.append(chip)
-            col.addWidget(chip)
-            
-            lbl = QLabel(name)
-            lbl.setStyleSheet("font-size: 8px; color: #9DA9A0;")
-            lbl.setAlignment(Qt.AlignCenter)
-            self._chip_labels.append(lbl)
-            col.addWidget(lbl)
-            
-            chips_layout.addLayout(col)
-        
-        layout.addLayout(chips_layout)
         
         # ── Complementary strip ──
         comp_row = QHBoxLayout()
@@ -291,29 +260,15 @@ class PaletteObserver(QWidget):
             return
         self._cache_key = key
         
+        # Get first swatch color (Local)
         base_hex = None
+        if slots and slots[0].color is not None:
+            comps = get_managed_color_comps(slots[0].color)[:3]
+            base_hex = _rgb_to_hex(*comps)
+        elif slots and slots[0]._raw_rgba is not None:
+            comps = slots[0]._raw_rgba[:3]
+            base_hex = _rgb_to_hex(*comps)
         
-        # Update swatch chips
-        for i, slot in enumerate(slots):
-            if i >= len(self._chips):
-                break
-            if slot.color is not None:
-                comps = get_managed_color_comps(slot.color)[:3]
-            elif slot._raw_rgba is not None:
-                comps = slot._raw_rgba[:3]
-            else:
-                comps = (0.5, 0.5, 0.5)
-            hex_c = _rgb_to_hex(*comps)
-            self._chips[i].hex_color = hex_c
-            self._chips[i].setStyleSheet(f"background-color: {hex_c}; border: 1px solid #111;")
-            if i == 0:
-                base_hex = hex_c
-        
-        for i in range(len(slots), len(self._chips)):
-            self._chips[i].hex_color = "#555555"
-            self._chips[i].setStyleSheet("background-color: #555555; border: 1px solid #111;")
-        
-        # Generate harmony strips from first swatch
         if base_hex and base_hex != "#555555":
             self._update_comp_strip(base_hex)
             self._update_ana_strip(base_hex)
