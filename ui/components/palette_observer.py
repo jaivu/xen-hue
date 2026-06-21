@@ -201,6 +201,7 @@ class PaletteObserver(QWidget):
         super().__init__(parent)
         self._comp_chips: List[ColorChipWidget] = []
         self._ana_chips: List[ColorChipWidget] = []
+        self._focus_hex: str = None  # specific color from clicked chip
         self._cache_key: int = 0
         self._debounce_timer = QTimer()
         self._debounce_timer.setSingleShot(True)
@@ -247,6 +248,13 @@ class PaletteObserver(QWidget):
             ana_row.addWidget(chip)
         layout.addLayout(ana_row)
     
+    def set_focus_color(self, hex_color):
+        """Set specific color for strips (from clicked chip)."""
+        self._focus_hex = hex_color
+        if hex_color:
+            self._update_comp_strip(hex_color)
+            self._update_ana_strip(hex_color)
+    
     def refresh(self, slots: List[LocalColorSlot]):
         """Request refresh with debounce."""
         self._pending_slots = slots
@@ -260,23 +268,30 @@ class PaletteObserver(QWidget):
             return
         self._cache_key = key
         
-        # Collect all RGB from palette slots
-        colors = []
-        for slot in slots:
-            if slot.color is not None:
-                comps = get_managed_color_comps(slot.color)[:3]
-            elif slot._raw_rgba is not None:
-                comps = slot._raw_rgba[:3]
+        # If a specific chip was clicked, use that color
+        if self._focus_hex:
+            base_hex = self._focus_hex
+        else:
+            # Collect all RGB from palette slots and average
+            colors = []
+            for slot in slots:
+                if slot.color is not None:
+                    comps = get_managed_color_comps(slot.color)[:3]
+                elif slot._raw_rgba is not None:
+                    comps = slot._raw_rgba[:3]
+                else:
+                    continue
+                colors.append(comps)
+            
+            if colors:
+                avg_r = sum(c[0] for c in colors) / len(colors)
+                avg_g = sum(c[1] for c in colors) / len(colors)
+                avg_b = sum(c[2] for c in colors) / len(colors)
+                base_hex = _rgb_to_hex(avg_r, avg_g, avg_b)
             else:
-                continue
-            colors.append(comps)
+                base_hex = None
         
-        if colors:
-            # Average all palette colors
-            avg_r = sum(c[0] for c in colors) / len(colors)
-            avg_g = sum(c[1] for c in colors) / len(colors)
-            avg_b = sum(c[2] for c in colors) / len(colors)
-            base_hex = _rgb_to_hex(avg_r, avg_g, avg_b)
+        if base_hex and base_hex != "#555555":
             self._update_comp_strip(base_hex)
             self._update_ana_strip(base_hex)
         else:

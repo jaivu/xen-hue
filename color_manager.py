@@ -1997,8 +1997,11 @@ class ColorManager(QWidget):
             slot = self.app.local_colors[idx]
             if slot.color is not None:
                 self.app.try_set_foreground_color(slot.color)
+                comps = get_managed_color_comps(slot.color)[:3]
+                self.palette_observer.set_focus_color(_qcolor_to_hex(QColor.fromRgbF(*comps)))
             elif slot._raw_rgba is not None:
                 qc = QColor.fromRgbF(*slot._raw_rgba)
+                self.palette_observer.set_focus_color(_qcolor_to_hex(qc))
                 if self.app.canvas:
                     from .core.utils import q_to_managed_color
                     managed = q_to_managed_color(self.app.canvas, qc)
