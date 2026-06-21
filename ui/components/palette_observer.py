@@ -260,16 +260,23 @@ class PaletteObserver(QWidget):
             return
         self._cache_key = key
         
-        # Get first swatch color (Local)
-        base_hex = None
-        if slots and slots[0].color is not None:
-            comps = get_managed_color_comps(slots[0].color)[:3]
-            base_hex = _rgb_to_hex(*comps)
-        elif slots and slots[0]._raw_rgba is not None:
-            comps = slots[0]._raw_rgba[:3]
-            base_hex = _rgb_to_hex(*comps)
+        # Collect all RGB from palette slots
+        colors = []
+        for slot in slots:
+            if slot.color is not None:
+                comps = get_managed_color_comps(slot.color)[:3]
+            elif slot._raw_rgba is not None:
+                comps = slot._raw_rgba[:3]
+            else:
+                continue
+            colors.append(comps)
         
-        if base_hex and base_hex != "#555555":
+        if colors:
+            # Average all palette colors
+            avg_r = sum(c[0] for c in colors) / len(colors)
+            avg_g = sum(c[1] for c in colors) / len(colors)
+            avg_b = sum(c[2] for c in colors) / len(colors)
+            base_hex = _rgb_to_hex(avg_r, avg_g, avg_b)
             self._update_comp_strip(base_hex)
             self._update_ana_strip(base_hex)
         else:
