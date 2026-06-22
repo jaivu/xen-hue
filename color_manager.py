@@ -117,14 +117,13 @@ class FloatingNotification(QWidget):
         super().__init__(parent)
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
-        self._label.setWordWrap(True)
         self._label.setStyleSheet(
             "font-size: 12px; font-weight: bold; background: transparent; padding: 6px 20px;"
         )
         self.setStyleSheet(
             "border-radius: 16px; padding: 0px;"
         )
-        self.setMinimumHeight(36)
+        self.setFixedHeight(36)
         self.hide()
 
         # Opacity effect for fade
@@ -164,21 +163,15 @@ class FloatingNotification(QWidget):
         self._hide_timer.timeout.connect(self.dismiss)
 
     def _fit_to_content(self):
-        """Size to label content with proper word-wrap height."""
+        """Size pill to fit text on one line, clamped to parent."""
         pw = self.parent()
         if pw is None:
             return
-        max_w = pw.width() - 60
-        # Use QFontMetrics to compute wrapped text height
-        try:
-            from PyQt6.QtGui import QFontMetrics
-        except:
-            from PyQt5.QtGui import QFontMetrics
-        fm = QFontMetrics(self._label.font())
-        text_rect = fm.boundingRect(0, 0, max_w - 40, 16777215, Qt.TextWordWrap, self._label.text())
-        h = text_rect.height() + 20  # padding
-        h = max(h, 36)
-        self.setFixedSize(max_w, h)
+        self.adjustSize()
+        # Clamp width to parent
+        max_w = pw.width() - 40
+        if self.width() > max_w:
+            self.setFixedWidth(max_w)
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
@@ -194,6 +187,7 @@ class FloatingNotification(QWidget):
             return
 
         # Dynamic sizing: let label determine dimensions
+        self.setFixedHeight(36)
         self._fit_to_content()
 
         pw_w = pw.width()
