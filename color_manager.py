@@ -132,7 +132,7 @@ class FloatingNotification(QWidget):
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setStyleSheet(
             "font-size: 11px; font-weight: bold; background: transparent;"
-            "padding: 6px 20px; border: none; letter-spacing: 0.5px;"
+            "padding: 6px 24px; border: none;"
         )
         self.setFixedHeight(32)
         self.hide()
@@ -179,7 +179,7 @@ class FloatingNotification(QWidget):
         except:
             from PyQt5.QtGui import QFontMetrics
         fm = QFontMetrics(self._label.font())
-        text_w = fm.horizontalAdvance(self._label.text()) + 56  # 20px label pad + 8px accent + margin
+        text_w = fm.horizontalAdvance(self._label.text()) + 64  # 24px*2 label pad + 8px accent + buffer
         max_w = pw.width() - 40
         w = min(text_w, max_w)
         self.setFixedWidth(w)

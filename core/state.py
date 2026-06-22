@@ -558,6 +558,8 @@ class ApplicationState:
     def bind_active_local(self, binding: MaterialProfile = None):
         if self.__active_local_idx < 0:
             raise ValueError("No active local color selected")
+        if self.__active_local_idx >= len(self.__local_colors):
+            raise ValueError("Active local index out of bounds")
         if binding is None:
             # Determine base_material from current PBR settings
             if self.__metallic > 0.5:
@@ -585,6 +587,8 @@ class ApplicationState:
     def unbind_active_local(self):
         if self.__active_local_idx < 0:
             raise ValueError("No active local color selected")
+        if self.__active_local_idx >= len(self.__local_colors):
+            raise ValueError("Active local index out of bounds")
         slot = self.__local_colors[self.__active_local_idx]
         slot.material = None
 
