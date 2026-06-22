@@ -415,7 +415,7 @@ class ColorManager(QWidget):
             btn.setFixedSize(29, 23)
             btn.setCheckable(True)
             btn.setToolTip(f"<b>{name}</b><br>Key: {int(key_i*100)}%<br>Ambient: {int(amb_i*100)}%")
-            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i: self._apply_light_preset(b, k, ki, a, ai))
+            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i, n=name: self._apply_light_preset(b, k, ki, a, ai, n))
             btn.toggled.connect(lambda checked, b=btn: self._on_light_preset_toggled(b, checked))
             self._chip_effect.apply(btn)
             preset_row.addWidget(btn)
@@ -1923,10 +1923,10 @@ class ColorManager(QWidget):
         QTimer.singleShot(400, lambda: self.main_light_color_btn.clear_border())
         self.update_color_row()
         self.app.save_settings()
-        self._show_status("✓ Light preset applied", level="success")
 
-    def _apply_light_preset(self, btn, key_rgb, key_i, amb_rgb, amb_i):
+    def _apply_light_preset(self, btn, key_rgb, key_i, amb_rgb, amb_i, name=""):
         self.apply_preset(key_rgb, key_i, amb_rgb, amb_i)
+        self._show_status(f"{name} preset applied", level="success")
 
     def _on_light_preset_toggled(self, btn, checked):
         if checked:
