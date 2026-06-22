@@ -123,6 +123,9 @@ class FloatingNotification(QWidget):
             "font-size: 11px; font-weight: bold; background: transparent;"
             "padding: 6px 24px; border: none;"
         )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._label)
         self.setFixedHeight(32)
         self.hide()
 
