@@ -164,13 +164,21 @@ class FloatingNotification(QWidget):
         self._hide_timer.timeout.connect(self.dismiss)
 
     def _fit_to_content(self):
-        """Size to label content, allow wrapping if needed."""
+        """Size to label content with proper word-wrap height."""
         pw = self.parent()
         if pw is None:
             return
         max_w = pw.width() - 60
-        self.setMaximumWidth(max_w)
-        self.adjustSize()
+        # Use QFontMetrics to compute wrapped text height
+        try:
+            from PyQt6.QtGui import QFontMetrics
+        except:
+            from PyQt5.QtGui import QFontMetrics
+        fm = QFontMetrics(self._label.font())
+        text_rect = fm.boundingRect(0, 0, max_w - 40, 16777215, Qt.TextWordWrap, self._label.text())
+        h = text_rect.height() + 20  # padding
+        h = max(h, 36)
+        self.setFixedSize(max_w, h)
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
