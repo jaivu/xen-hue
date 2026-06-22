@@ -121,7 +121,6 @@ class FloatingNotification(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
 
         # Accent bar (left edge color indicator)
@@ -142,34 +141,28 @@ class FloatingNotification(QWidget):
         self._shadow = QGraphicsDropShadowEffect(self)
         self._shadow.setBlurRadius(16)
         self._shadow.setOffset(0, 2)
-        self._shadow.setColor(QColor(0, 0, 0, 0))
+        self._shadow.setColor(QColor(0, 0, 0, 90))
         self.setGraphicsEffect(self._shadow)
-
-        # Shadow alpha animation (also acts as visibility)
-        self._shadow_anim = QPropertyAnimation(self._shadow, b"color")
-        self._shadow_anim.setDuration(300)
-        self._shadow_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
         # Slide-up animation
         self._slide_anim = QPropertyAnimation(self, b"geometry")
         self._slide_anim.setDuration(300)
         self._slide_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
-        # Show group: slide + shadow fade in
+        # Fade in via opacity
+        self._opacity = QGraphicsOpacityEffect(self)
+        self._opacity.setOpacity(0.0)
+
+        # Show group: slide
         self._show_group = QParallelAnimationGroup(self)
         self._show_group.addAnimation(self._slide_anim)
-        self._show_group.addAnimation(self._shadow_anim)
 
         # Hide group
         self._hide_group = QParallelAnimationGroup(self)
         self._hide_slide = QPropertyAnimation(self, b"geometry")
         self._hide_slide.setDuration(250)
         self._hide_slide.setEasingCurve(QEasingCurve.Type.InCubic)
-        self._hide_fade = QPropertyAnimation(self._shadow, b"color")
-        self._hide_fade.setDuration(200)
-        self._hide_fade.setEasingCurve(QEasingCurve.Type.InCubic)
         self._hide_group.addAnimation(self._hide_slide)
-        self._hide_group.addAnimation(self._hide_fade)
         self._hide_group.finished.connect(self.hide)
 
         self._hide_timer = QTimer(self)
@@ -186,7 +179,7 @@ class FloatingNotification(QWidget):
         except:
             from PyQt5.QtGui import QFontMetrics
         fm = QFontMetrics(self._label.font())
-        text_w = fm.horizontalAdvance(self._label.text()) + 40  # 20px padding each side
+        text_w = fm.horizontalAdvance(self._label.text()) + 56  # 20px label pad + 8px accent + margin
         max_w = pw.width() - 40
         w = min(text_w, max_w)
         self.setFixedWidth(w)
@@ -228,8 +221,6 @@ class FloatingNotification(QWidget):
 
         self._slide_anim.setStartValue(QRect(x, start_y, w, h))
         self._slide_anim.setEndValue(QRect(x, center_y, w, h))
-        self._shadow_anim.setStartValue(QColor(0, 0, 0, 0))
-        self._shadow_anim.setEndValue(QColor(0, 0, 0, 90))
         self._show_group.start()
 
         self._hide_timer.start(duration_ms)
@@ -241,8 +232,6 @@ class FloatingNotification(QWidget):
         r = self.geometry()
         self._hide_slide.setStartValue(r)
         self._hide_slide.setEndValue(QRect(r.x(), r.y() + 25, r.width(), r.height()))
-        self._hide_fade.setStartValue(QColor(0, 0, 0, 90))
-        self._hide_fade.setEndValue(QColor(0, 0, 0, 0))
         self._hide_group.start()
 
     def eventFilter(self, obj, event):
