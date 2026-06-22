@@ -558,27 +558,21 @@ class AutoMixEngine(QObject):
         try:
             base_f = (base_rgb[0] / 255.0, base_rgb[1] / 255.0, base_rgb[2] / 255.0)
             cv_f = (canvas_rgb[0] / 255.0, canvas_rgb[1] / 255.0, canvas_rgb[2] / 255.0)
-            mixbox_result = _mix_pigment(base_f, cv_f, 1.0)
+            # ratio: 0.0 = all base, 1.0 = all canvas
+            # Mixbox does subtractive pigment mixing in latent space
+            strength = self._mix_strength / 100.0
+            mixbox_result = _mix_pigment(base_f, cv_f, strength)
 
-            # Material modulation: apply after pigment mix, before strength lerp
+            # Material modulation
             mixbox_int = (
                 max(0, min(255, int(mixbox_result[0] * 255))),
                 max(0, min(255, int(mixbox_result[1] * 255))),
                 max(0, min(255, int(mixbox_result[2] * 255))),
             )
             modulated = self._apply_material_modulation(mixbox_int)
-            mod_f = (modulated[0] / 255.0, modulated[1] / 255.0, modulated[2] / 255.0)
-
-            # Strength lerp: base → modulated result
-            strength = self._mix_strength / 100.0
-            lerped = (
-                base_f[0] + strength * (mod_f[0] - base_f[0]),
-                base_f[1] + strength * (mod_f[1] - base_f[1]),
-                base_f[2] + strength * (mod_f[2] - base_f[2]),
-            )
-            mr = max(0, min(255, int(lerped[0] * 255)))
-            mg = max(0, min(255, int(lerped[1] * 255)))
-            mb = max(0, min(255, int(lerped[2] * 255)))
+            mr = max(0, min(255, int(modulated[0])))
+            mg = max(0, min(255, int(modulated[1])))
+            mb = max(0, min(255, int(modulated[2])))
             return (mr, mg, mb)
         except Exception:
             return None
