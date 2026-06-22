@@ -107,29 +107,41 @@ class FloatingNotification(QWidget):
     """Floating pill notification that slides up and fades in with easing."""
 
     _STYLES = {
-        "info":    "background: #343F44; color: #D3C6AA;",
-        "success": "background: #2D3B2D; color: #A7C080;",
-        "warning": "background: #3B3528; color: #DBBC7F;",
-        "error":   "background: #3B2D2D; color: #E67E80;",
+        "info":    "background: #2B3338; color: #D3C6AA;",
+        "success": "background: #2B3338; color: #A7C080;",
+        "warning": "background: #2B3338; color: #DBBC7F;",
+        "error":   "background: #2B3338; color: #E67E80;",
+    }
+    _ACCENTS = {
+        "info":    "#7FBBB3",
+        "success": "#A7C080",
+        "warning": "#DBBC7F",
+        "error":   "#E67E80",
     }
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
+
+        # Accent bar (left edge color indicator)
+        self._accent_bar = QWidget(self)
+        self._accent_bar.setFixedWidth(3)
+        self._accent_bar.setStyleSheet("border-radius: 1px; background: #A7C080;")
+
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setStyleSheet(
-            "font-size: 12px; font-weight: bold; background: transparent;"
-            "padding: 6px 24px; border: none;"
+            "font-size: 11px; font-weight: bold; background: transparent;"
+            "padding: 6px 20px; border: none; letter-spacing: 0.5px;"
         )
-        self.setFixedHeight(36)
+        self.setFixedHeight(32)
         self.hide()
 
-        # Drop shadow + fade (uses shadow alpha for fade-in/out)
+        # Drop shadow
         self._shadow = QGraphicsDropShadowEffect(self)
-        self._shadow.setBlurRadius(20)
-        self._shadow.setOffset(0, 4)
+        self._shadow.setBlurRadius(16)
+        self._shadow.setOffset(0, 2)
         self._shadow.setColor(QColor(0, 0, 0, 0))
         self.setGraphicsEffect(self._shadow)
 
@@ -186,20 +198,26 @@ class FloatingNotification(QWidget):
 
         self._label.setText(message)
         style = self._STYLES.get(level, self._STYLES["info"])
-        self.setStyleSheet(f"border-radius: 16px; {style}")
+        accent = self._ACCENTS.get(level, self._ACCENTS["info"])
+        self.setStyleSheet(f"border-radius: 14px; {style}")
+        self._accent_bar.setStyleSheet(f"border-radius: 1px; background: {accent};")
 
         pw = self.parent()
         if pw is None:
             return
 
-        # Dynamic sizing: let label determine dimensions
-        self.setFixedHeight(36)
+        # Dynamic sizing
+        self.setFixedHeight(32)
         self._fit_to_content()
+
+        # Position accent bar
+        h = self.height()
+        self._accent_bar.setFixedHeight(h - 12)
+        self._accent_bar.move(4, 6)
 
         pw_w = pw.width()
         pw_h = pw.height()
         w = self.width()
-        h = self.height()
         x = (pw_w - w) // 2
         center_y = (pw_h - h) // 2
         start_y = center_y + 30
@@ -211,7 +229,7 @@ class FloatingNotification(QWidget):
         self._slide_anim.setStartValue(QRect(x, start_y, w, h))
         self._slide_anim.setEndValue(QRect(x, center_y, w, h))
         self._shadow_anim.setStartValue(QColor(0, 0, 0, 0))
-        self._shadow_anim.setEndValue(QColor(0, 0, 0, 120))
+        self._shadow_anim.setEndValue(QColor(0, 0, 0, 90))
         self._show_group.start()
 
         self._hide_timer.start(duration_ms)
@@ -223,7 +241,7 @@ class FloatingNotification(QWidget):
         r = self.geometry()
         self._hide_slide.setStartValue(r)
         self._hide_slide.setEndValue(QRect(r.x(), r.y() + 25, r.width(), r.height()))
-        self._hide_fade.setStartValue(QColor(0, 0, 0, 120))
+        self._hide_fade.setStartValue(QColor(0, 0, 0, 90))
         self._hide_fade.setEndValue(QColor(0, 0, 0, 0))
         self._hide_group.start()
 
