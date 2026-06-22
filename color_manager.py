@@ -3,7 +3,7 @@ try:
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect
+        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
     )
     from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
     from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
@@ -13,7 +13,7 @@ except Exception:
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect
+        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
     )
     from PyQt5.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
     from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
@@ -115,43 +115,45 @@ class FloatingNotification(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WA_TranslucentBackground, False)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setStyleSheet(
             "font-size: 12px; font-weight: bold; background: transparent;"
-            "padding: 6px 20px; border: none;"
+            "padding: 6px 24px; border: none;"
         )
         self.setFixedHeight(36)
         self.hide()
 
-        # Opacity effect for fade
-        self._opacity = QGraphicsOpacityEffect(self)
-        self._opacity.setOpacity(0.0)
-        self.setGraphicsEffect(self._opacity)
+        # Drop shadow + fade (uses shadow alpha for fade-in/out)
+        self._shadow = QGraphicsDropShadowEffect(self)
+        self._shadow.setBlurRadius(20)
+        self._shadow.setOffset(0, 4)
+        self._shadow.setColor(QColor(0, 0, 0, 0))
+        self.setGraphicsEffect(self._shadow)
+
+        # Shadow alpha animation (also acts as visibility)
+        self._shadow_anim = QPropertyAnimation(self._shadow, b"color")
+        self._shadow_anim.setDuration(300)
+        self._shadow_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
         # Slide-up animation
         self._slide_anim = QPropertyAnimation(self, b"geometry")
         self._slide_anim.setDuration(300)
         self._slide_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
-        # Fade animation
-        self._fade_anim = QPropertyAnimation(self._opacity, b"opacity")
-        self._fade_anim.setDuration(250)
-        self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-        # Parallel group for show
+        # Show group: slide + shadow fade in
         self._show_group = QParallelAnimationGroup(self)
         self._show_group.addAnimation(self._slide_anim)
-        self._show_group.addAnimation(self._fade_anim)
+        self._show_group.addAnimation(self._shadow_anim)
 
-        # Parallel group for hide
+        # Hide group
         self._hide_group = QParallelAnimationGroup(self)
         self._hide_slide = QPropertyAnimation(self, b"geometry")
         self._hide_slide.setDuration(250)
         self._hide_slide.setEasingCurve(QEasingCurve.Type.InCubic)
-        self._hide_fade = QPropertyAnimation(self._opacity, b"opacity")
+        self._hide_fade = QPropertyAnimation(self._shadow, b"color")
         self._hide_fade.setDuration(200)
         self._hide_fade.setEasingCurve(QEasingCurve.Type.InCubic)
         self._hide_group.addAnimation(self._hide_slide)
@@ -208,8 +210,8 @@ class FloatingNotification(QWidget):
 
         self._slide_anim.setStartValue(QRect(x, start_y, w, h))
         self._slide_anim.setEndValue(QRect(x, center_y, w, h))
-        self._fade_anim.setStartValue(0.0)
-        self._fade_anim.setEndValue(1.0)
+        self._shadow_anim.setStartValue(QColor(0, 0, 0, 0))
+        self._shadow_anim.setEndValue(QColor(0, 0, 0, 120))
         self._show_group.start()
 
         self._hide_timer.start(duration_ms)
@@ -221,8 +223,8 @@ class FloatingNotification(QWidget):
         r = self.geometry()
         self._hide_slide.setStartValue(r)
         self._hide_slide.setEndValue(QRect(r.x(), r.y() + 25, r.width(), r.height()))
-        self._hide_fade.setStartValue(self._opacity.opacity())
-        self._hide_fade.setEndValue(0.0)
+        self._hide_fade.setStartValue(QColor(0, 0, 0, 120))
+        self._hide_fade.setEndValue(QColor(0, 0, 0, 0))
         self._hide_group.start()
 
     def eventFilter(self, obj, event):
