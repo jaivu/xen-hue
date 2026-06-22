@@ -94,6 +94,7 @@ class BalanceHint(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._visible = False
+        self._cache_key = 0
         self._label = QLabel("")
         self._label.setStyleSheet("QLabel{font-size:7px;color:#555;font-style:italic;}")
         layout = QVBoxLayout(self)
@@ -102,18 +103,27 @@ class BalanceHint(QWidget):
         self._strip = BalanceStrip()
         layout.addWidget(self._strip)
         layout.addWidget(self._label)
-
+    
     def setVisible(self, visible):
         self._visible = visible
         super().setVisible(visible)
-
+    
     def refresh(self, slots):
         """Update balance from local color slots."""
         if not self._visible or len(slots) < 2:
             self._label.setText("")
             self._strip.set_colors([])
             return
-
+        
+        # Cache check — skip if slots unchanged
+        key = hash(tuple(
+            tuple(round(c, 4) for c in (get_managed_color_comps(s.color)[:3] if s.color is not None else s._raw_rgba[:3] if s._raw_rgba is not None else (0.5, 0.5, 0.5)))
+            for s in slots
+        ))
+        if key == self._cache_key:
+            return
+        self._cache_key = key
+        
         colors = []
         weights = []
         for slot in slots:

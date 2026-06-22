@@ -474,7 +474,11 @@ class _FrameProfiler:
 
 
 def _widget_id(w):
-    """Generate a unique identity string for a widget."""
+    """Generate a unique identity string for a widget.
+    Returns empty string when profiling is off (avoids C++ bridge calls).
+    """
+    if not fprof._active and not fprof._guard_enabled:
+        return ""
     cls = type(w).__name__
     name = w.objectName() or ""
     try:

@@ -9,11 +9,11 @@ import math
 
 try:
     from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
-    from PyQt6.QtGui import QPainter, QColor, QPen
+    from PyQt6.QtGui import QPainter, QColor, QPen, QLinearGradient, QBrush
     from PyQt6.QtCore import Qt, QRect
 except ImportError:
     from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
-    from PyQt5.QtGui import QPainter, QColor, QPen
+    from PyQt5.QtGui import QPainter, QColor, QPen, QLinearGradient, QBrush
     from PyQt5.QtCore import Qt, QRect
 
 from ...anim_prof import anim as _anim
@@ -117,29 +117,17 @@ class ColorHealthVisual(QWidget):
         _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
     def _paint_gradient_strip(self, p, x, y, w, h, c_left, c_right):
-        for i in range(w):
-            t = i / max(w - 1, 1)
-            r = int(c_left.redF() + t * (c_right.redF() - c_left.redF()) * 255 + 0.5)
-            g = int(c_left.greenF() + t * (c_right.greenF() - c_left.greenF()) * 255 + 0.5)
-            b = int(c_left.blueF() + t * (c_right.blueF() - c_left.blueF()) * 255 + 0.5)
-            p.setPen(QColor(max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))))
-            p.drawLine(x + i, y, x + i, y + h - 1)
+        grad = QLinearGradient(x, 0, x + w, 0)
+        grad.setColorAt(0, c_left)
+        grad.setColorAt(1, c_right)
+        p.fillRect(x, y, w, h, QBrush(grad))
 
     def _paint_temp_strip(self, p, x, y, w, h):
-        for i in range(w):
-            t = i / max(w - 1, 1)
-            if t < 0.5:
-                s = t * 2
-                r = int(80 + s * 120 + 0.5)
-                g = int(130 + s * 40 + 0.5)
-                b = int(210 - s * 80 + 0.5)
-            else:
-                s = (t - 0.5) * 2
-                r = int(200 + s * 55 + 0.5)
-                g = int(170 - s * 90 + 0.5)
-                b = int(130 - s * 100 + 0.5)
-            p.setPen(QColor(max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))))
-            p.drawLine(x + i, y, x + i, y + h - 1)
+        grad = QLinearGradient(x, 0, x + w, 0)
+        grad.setColorAt(0.0, QColor(80, 130, 210))   # blue (cool)
+        grad.setColorAt(0.5, QColor(200, 170, 130))   # neutral
+        grad.setColorAt(1.0, QColor(255, 80, 30))     # orange (warm)
+        p.fillRect(x, y, w, h, QBrush(grad))
 
     def _paint_dot(self, p, cx, cy, r, g, b):
         ri, gi, bi = int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5)
