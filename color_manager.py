@@ -125,7 +125,6 @@ class FloatingNotification(QWidget):
             "border-radius: 16px; padding: 0px;"
         )
         self.setMinimumHeight(36)
-        self.setMaximumHeight(80)
         self.hide()
 
         # Opacity effect for fade
@@ -170,9 +169,7 @@ class FloatingNotification(QWidget):
         if pw is None:
             return
         max_w = pw.width() - 60
-        # Reset constraints so adjustSize can compute naturally
         self.setMaximumWidth(max_w)
-        self._label.setMaximumWidth(max_w - 40)
         self.adjustSize()
 
     def show_message(self, message, duration_ms=2000, level="info"):
