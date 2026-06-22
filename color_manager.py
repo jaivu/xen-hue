@@ -3,20 +3,20 @@ try:
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QSpinBox
+        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect
     )
     from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
-    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QByteArray, QTimer, QEvent
+    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
     from PyQt6.QtSvg import QSvgRenderer
 except Exception:
     from PyQt5.QtWidgets import (
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QSpinBox
+        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect
     )
     from PyQt5.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
-    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QByteArray, QTimer, QEvent
+    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
     from PyQt5.QtSvg import QSvgRenderer
 
 from krita import ManagedColor, Krita
@@ -102,6 +102,136 @@ LIGHT_PRESETS = [
 SWATCH_LABELS = ["Local", "Key", "Shadow", "Bounce"]
 DUPLICATE_SLOT_THRESHOLD = 1.5
 
+
+class FloatingNotification(QWidget):
+    """Floating pill notification that slides up and fades in with easing."""
+
+    _STYLES = {
+        "info":    "background: #3A4540; color: #C8D0C8; border: 1px solid #4A5A50;",
+        "success": "background: #2D3F2D; color: #A3D9A5; border: 1px solid #5A8A5A;",
+        "warning": "background: #3F3528; color: #E69875; border: 1px solid #8A6A4A;",
+        "error":   "background: #3F2828; color: #E67E80; border: 1px solid #8A4A4A;",
+    }
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._label = QLabel(self)
+        self._label.setAlignment(Qt.AlignCenter)
+        self._label.setStyleSheet(
+            "font-size: 10px; font-weight: bold; background: transparent; padding: 2px 10px;"
+        )
+        self._label.setFixedHeight(22)
+        self.setStyleSheet(
+            "border-radius: 11px; padding: 0px;"
+        )
+        self.setFixedHeight(24)
+        self.setMinimumWidth(100)
+        self.setMaximumWidth(340)
+        self.hide()
+
+        # Opacity effect for fade
+        self._opacity = QGraphicsOpacityEffect(self)
+        self._opacity.setOpacity(0.0)
+        self.setGraphicsEffect(self._opacity)
+
+        # Slide-up animation
+        self._slide_anim = QPropertyAnimation(self, b"geometry")
+        self._slide_anim.setDuration(300)
+        self._slide_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        # Fade animation
+        self._fade_anim = QPropertyAnimation(self._opacity, b"opacity")
+        self._fade_anim.setDuration(250)
+        self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        # Parallel group for show
+        self._show_group = QParallelAnimationGroup(self)
+        self._show_group.addAnimation(self._slide_anim)
+        self._show_group.addAnimation(self._fade_anim)
+
+        # Parallel group for hide
+        self._hide_group = QParallelAnimationGroup(self)
+        self._hide_slide = QPropertyAnimation(self, b"geometry")
+        self._hide_slide.setDuration(250)
+        self._hide_slide.setEasingCurve(QEasingCurve.Type.InCubic)
+        self._hide_fade = QPropertyAnimation(self._opacity, b"opacity")
+        self._hide_fade.setDuration(200)
+        self._hide_fade.setEasingCurve(QEasingCurve.Type.InCubic)
+        self._hide_group.addAnimation(self._hide_slide)
+        self._hide_group.addAnimation(self._hide_fade)
+        self._hide_group.finished.connect(self.hide)
+
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.dismiss)
+
+    def _reposition(self):
+        """Center horizontally at the bottom of the parent."""
+        pw = self.parent()
+        if pw is None:
+            return
+        vw = pw.viewport() if hasattr(pw, 'viewport') else pw
+        px = vw.width()
+        self.setFixedWidth(min(max(100, px - 40), 340))
+
+    def show_message(self, message, duration_ms=2000, level="info"):
+        self._hide_timer.stop()
+        self._show_group.stop()
+        self._hide_group.stop()
+
+        self._label.setText(message)
+        style = self._STYLES.get(level, self._STYLES["info"])
+        self.setStyleSheet(f"border-radius: 11px; padding: 0px; {style}")
+
+        pw = self.parent()
+        if pw is None:
+            return
+        vw = pw.viewport() if hasattr(pw, 'viewport') else pw
+        pw_h = vw.height()
+        pw_w = vw.width()
+
+        self._reposition()
+        w = self.width()
+        x = (pw_w - w) // 2
+        final_y = pw_h - 32
+        start_y = final_y + 30
+
+        self.move(x, start_y)
+        self.show()
+        self.raise_()
+
+        self._slide_anim.setStartValue(QRect(x, start_y, w, self.height()))
+        self._slide_anim.setEndValue(QRect(x, final_y, w, self.height()))
+        self._fade_anim.setStartValue(0.0)
+        self._fade_anim.setEndValue(1.0)
+        self._show_group.start()
+
+        self._hide_timer.start(duration_ms)
+
+    def dismiss(self):
+        self._hide_timer.stop()
+        self._show_group.stop()
+
+        r = self.geometry()
+        self._hide_slide.setStartValue(r)
+        self._hide_slide.setEndValue(QRect(r.x(), r.y() + 25, r.width(), r.height()))
+        self._hide_fade.setStartValue(self._opacity.opacity())
+        self._hide_fade.setEndValue(0.0)
+        self._hide_group.start()
+
+    def eventFilter(self, obj, event):
+        if event.type() in (QEvent.Resize, QEvent.Show):
+            if self.isVisible():
+                self._reposition()
+                pw = self.parent()
+                vw = pw.viewport() if hasattr(pw, 'viewport') else pw
+                r = self.geometry()
+                x = (vw.width() - r.width()) // 2
+                final_y = vw.height() - 32
+                self.move(x, final_y)
+        return super().eventFilter(obj, event)
+
+
 class ColorManager(QWidget):
     def __init__(self, app: App, name, parent=None):
         super().__init__(parent)
@@ -142,10 +272,7 @@ class ColorManager(QWidget):
         self.oklch_picker.pickEnded.connect(self._on_picker_pick_ended)
         self._picker_dragging = False
         self._pending_picker_color = (0.65, 0.15, 0.0)
-        self.status_label = QLabel("")
-        self.status_label.setStyleSheet("font-size: 9px; color: #9DA9A0; font-style: italic;")
-        self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setMaximumHeight(18)
+        self._notif = FloatingNotification(self)
 
         # ⚡ PERFORMANCE FIX #1: Debounce timers to prevent UI stalls
         try:
@@ -2657,38 +2784,9 @@ class ColorManager(QWidget):
         except Exception:
             pass
 
-    _STATUS_STYLES = {
-        "info":    "font-size: 10px; color: #C8D0C8; font-weight: bold; background: #3A4540; border: 1px solid #4A5A50; border-radius: 3px; padding: 2px 6px;",
-        "success": "font-size: 10px; color: #A3D9A5; font-weight: bold; background: #2D3F2D; border: 1px solid #5A8A5A; border-radius: 3px; padding: 2px 6px;",
-        "warning": "font-size: 10px; color: #E69875; font-weight: bold; background: #3F3528; border: 1px solid #8A6A4A; border-radius: 3px; padding: 2px 6px;",
-        "error":   "font-size: 10px; color: #E67E80; font-weight: bold; background: #3F2828; border: 1px solid #8A4A4A; border-radius: 3px; padding: 2px 6px;",
-    }
-
     def _show_status(self, message: str, duration_ms: int = 2000, level: str = "info"):
-        if not hasattr(self, 'status_label') or self.status_label is None:
-            return
-        # Stop any pending clear timer (fixes timer race on rapid actions)
-        if hasattr(self, '_status_timer') and self._status_timer is not None:
-            self._status_timer.stop()
-        self.status_label.setText(message)
-        self.status_label.setStyleSheet(self._STATUS_STYLES.get(level, self._STATUS_STYLES["info"]))
-        if not hasattr(self, '_status_timer') or self._status_timer is None:
-            try:
-                from PyQt6.QtCore import QTimer
-            except:
-                from PyQt5.QtCore import QTimer
-            self._status_timer = QTimer(self)
-            self._status_timer.setSingleShot(True)
-            self._status_timer.timeout.connect(self._clear_status)
-        self._status_timer.start(duration_ms)
-
-    def _clear_status(self):
-        if hasattr(self, 'status_label') and self.status_label is not None:
-            try:
-                self.status_label.setText("")
-                self.status_label.setStyleSheet(self._STATUS_STYLES["info"])
-            except RuntimeError:
-                pass
+        if hasattr(self, '_notif') and self._notif is not None:
+            self._notif.show_message(message, duration_ms, level)
 
     def _set_bg(self, btn: ColorBtn):
         try:
