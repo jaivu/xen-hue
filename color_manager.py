@@ -167,11 +167,15 @@ class FloatingNotification(QWidget):
         pw = self.parent()
         if pw is None:
             return
-        self.adjustSize()
-        # Clamp width to parent
+        try:
+            from PyQt6.QtGui import QFontMetrics
+        except:
+            from PyQt5.QtGui import QFontMetrics
+        fm = QFontMetrics(self._label.font())
+        text_w = fm.horizontalAdvance(self._label.text()) + 40  # 20px padding each side
         max_w = pw.width() - 40
-        if self.width() > max_w:
-            self.setFixedWidth(max_w)
+        w = min(text_w, max_w)
+        self.setFixedWidth(w)
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
