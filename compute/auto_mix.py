@@ -26,6 +26,8 @@ try:
 except ImportError:
     _mix_pigment = None
 
+_mixbox_warned = False
+
 try:
     from ..core.utils import q_to_managed_color as _q_to_managed_color
 except ImportError:
@@ -92,7 +94,7 @@ def _find_canvas_widget():
     for w in QApplication.allWidgets():
         wn = type(w).__name__
         if wn == 'QOpenGLWidget' or 'CanvasView' in wn or 'canvas' in wn.lower():
-            if w.isVisible() and w.width() > 50:
+            if w.isVisible():
                 _canvas_widget = w
                 return w
     return None
@@ -549,13 +551,18 @@ class AutoMixEngine(QObject):
         self._apply_fg_color(canvas, view, mixed)
 
     def _mix_colors(self, base_rgb, canvas_rgb):
+        global _mixbox_warned
+        if _mix_pigment is None:
+            if not _mixbox_warned:
+                print("[xen_hue] auto-mix: Mixbox library not available — mixing disabled")
+                _mixbox_warned = True
+            return None
         try:
             base_f = (base_rgb[0] / 255.0, base_rgb[1] / 255.0, base_rgb[2] / 255.0)
             cv_f = (canvas_rgb[0] / 255.0, canvas_rgb[1] / 255.0, canvas_rgb[2] / 255.0)
-            # ratio: 0.0 = all base, 1.0 = all canvas
-            # Mixbox does subtractive pigment mixing in latent space
-            strength = self._mix_strength / 100.0
-            mixbox_result = _mix_pigment(base_f, cv_f, strength)
+            # Mixbox t=0.5 = true subtractive pigment midpoint (blue+yellow=green)
+            # Strength blends base → pigment result (0=base, 1=pure pigment mix)
+            mixbox_result = _mix_pigment(base_f, cv_f, 0.5)
 
             # Material modulation
             mixbox_int = (
@@ -564,10 +571,16 @@ class AutoMixEngine(QObject):
                 max(0, min(255, int(mixbox_result[2] * 255))),
             )
             modulated = self._apply_material_modulation(mixbox_int)
-            mr = max(0, min(255, int(modulated[0])))
-            mg = max(0, min(255, int(modulated[1])))
-            mb = max(0, min(255, int(modulated[2])))
-            return (mr, mg, mb)
+            mod_f = (modulated[0] / 255.0, modulated[1] / 255.0, modulated[2] / 255.0)
+
+            # Strength lerp: base → pigment result
+            strength = self._mix_strength / 100.0
+            mr = base_f[0] + strength * (mod_f[0] - base_f[0])
+            mg = base_f[1] + strength * (mod_f[1] - base_f[1])
+            mb = base_f[2] + strength * (mod_f[2] - base_f[2])
+            return (max(0, min(255, int(mr * 255))),
+                    max(0, min(255, int(mg * 255))),
+                    max(0, min(255, int(mb * 255))))
         except Exception:
             return None
 
@@ -581,6 +594,8 @@ class AutoMixEngine(QObject):
         if material_bias module unavailable or material is at defaults.
         """
         if _apply_material_bias is None:
+            return mixed_rgb
+        if self._base_color_rgb is None:
             return mixed_rgb
 
         app = self._app
