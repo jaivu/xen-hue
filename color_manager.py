@@ -112,21 +112,10 @@ class FloatingNotification(QWidget):
         "warning": "background: #2B3338; color: #DBBC7F;",
         "error":   "background: #2B3338; color: #E67E80;",
     }
-    _ACCENTS = {
-        "info":    "#7FBBB3",
-        "success": "#A7C080",
-        "warning": "#DBBC7F",
-        "error":   "#E67E80",
-    }
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, True)
-
-        # Accent bar (left edge color indicator)
-        self._accent_bar = QWidget(self)
-        self._accent_bar.setFixedWidth(3)
-        self._accent_bar.setStyleSheet("border-radius: 1px; background: #A7C080;")
 
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
@@ -170,19 +159,11 @@ class FloatingNotification(QWidget):
         self._hide_timer.timeout.connect(self.dismiss)
 
     def _fit_to_content(self):
-        """Size pill to fit text on one line, clamped to parent."""
+        """Size pill to full parent width."""
         pw = self.parent()
         if pw is None:
             return
-        try:
-            from PyQt6.QtGui import QFontMetrics
-        except:
-            from PyQt5.QtGui import QFontMetrics
-        fm = QFontMetrics(self._label.font())
-        text_w = fm.horizontalAdvance(self._label.text()) + 64  # 24px*2 label pad + 8px accent + buffer
-        max_w = pw.width() - 40
-        w = min(text_w, max_w)
-        self.setFixedWidth(w)
+        self.setFixedWidth(pw.width() - 40)
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
@@ -191,9 +172,7 @@ class FloatingNotification(QWidget):
 
         self._label.setText(message)
         style = self._STYLES.get(level, self._STYLES["info"])
-        accent = self._ACCENTS.get(level, self._ACCENTS["info"])
         self.setStyleSheet(f"border-radius: 14px; {style}")
-        self._accent_bar.setStyleSheet(f"border-radius: 1px; background: {accent};")
 
         pw = self.parent()
         if pw is None:
@@ -202,11 +181,6 @@ class FloatingNotification(QWidget):
         # Dynamic sizing
         self.setFixedHeight(32)
         self._fit_to_content()
-
-        # Position accent bar
-        h = self.height()
-        self._accent_bar.setFixedHeight(h - 12)
-        self._accent_bar.move(4, 6)
 
         pw_w = pw.width()
         pw_h = pw.height()
