@@ -117,24 +117,6 @@ class FloatingNotification(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
-
-        # Dim overlay behind the pill
-        self._dim = QWidget(parent)
-        self._dim.setStyleSheet("background: rgba(0, 0, 0, 100);")
-        self._dim.setAttribute(Qt.WA_TranslucentBackground, True)
-        self._dim.hide()
-        self._dim_opacity = QGraphicsOpacityEffect(self._dim)
-        self._dim_opacity.setOpacity(0.0)
-        self._dim.setGraphicsEffect(self._dim_opacity)
-
-        self._dim_anim = QPropertyAnimation(self._dim_opacity, b"opacity")
-        self._dim_anim.setDuration(300)
-        self._dim_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-        self._dim_hide = QPropertyAnimation(self._dim_opacity, b"opacity")
-        self._dim_hide.setDuration(200)
-        self._dim_hide.setEasingCurve(QEasingCurve.Type.InCubic)
-
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setStyleSheet(
@@ -223,15 +205,6 @@ class FloatingNotification(QWidget):
         start_y = center_y + 30
 
         self.move(x, start_y)
-
-        # Dim overlay: cover entire parent
-        self._dim.setGeometry(0, 0, pw_w, pw_h)
-        self._dim.show()
-        self._dim.raise_()
-        self._dim_anim.setStartValue(0.0)
-        self._dim_anim.setEndValue(1.0)
-        self._dim_anim.start()
-
         self.show()
         self.raise_()
 
@@ -247,20 +220,12 @@ class FloatingNotification(QWidget):
         self._hide_timer.stop()
         self._show_group.stop()
 
-        # Fade out dim
-        self._dim_hide.setStartValue(self._dim_opacity.opacity())
-        self._dim_hide.setEndValue(0.0)
-        self._dim_hide.start()
-
         r = self.geometry()
         self._hide_slide.setStartValue(r)
         self._hide_slide.setEndValue(QRect(r.x(), r.y() + 25, r.width(), r.height()))
         self._hide_fade.setStartValue(QColor(0, 0, 0, 120))
         self._hide_fade.setEndValue(QColor(0, 0, 0, 0))
         self._hide_group.start()
-
-        # Hide dim after fade
-        QTimer.singleShot(210, self._dim.hide)
 
     def eventFilter(self, obj, event):
         if event.type() in (QEvent.Resize, QEvent.Show):
@@ -271,8 +236,6 @@ class FloatingNotification(QWidget):
                 x = (pw.width() - r.width()) // 2
                 center_y = (pw.height() - r.height()) // 2
                 self.move(x, center_y)
-                if self._dim.isVisible():
-                    self._dim.setGeometry(0, 0, pw.width(), pw.height())
         return super().eventFilter(obj, event)
 
 
