@@ -706,10 +706,9 @@ class ColorManager(QWidget):
         main_layout.addWidget(self.split_widget)
         main_layout.addWidget(create_divider())
 
-        # ── BOTTOM (100%): PALETTE OBSERVER, STATUS ───────────────────────────
+        # ── BOTTOM (100%): PALETTE OBSERVER ─────────────────────────────────
         main_layout.addWidget(character_section)
         main_layout.addWidget(create_divider())
-        main_layout.addWidget(self.status_label)
         self.render_row()
         self.update_color_row()
 
@@ -787,7 +786,7 @@ class ColorManager(QWidget):
         mode = "dab" if checked else "off"
         self.app.auto_mix_mode = mode
         self.auto_mix_engine.mode = mode
-        self._show_status(f"Auto-mix: {mode.upper()}")
+        self._show_status(f"Auto-mix: {mode.upper()}", level="info")
 
     def _on_auto_mix_quality_changed(self, quality):
         self.app.auto_mix_quality = quality
@@ -819,7 +818,7 @@ class ColorManager(QWidget):
         self.auto_mix_radius_slider.setValue(radius)
 
         self.auto_mix_engine._reset_cache()
-        self._show_status(f"Auto-mix preset: {strength}% | {quality} | {radius}px")
+        self._show_status(f"Auto-mix preset: {strength}% | {quality} | {radius}px", level="info")
 
     def _build_hue_journey_ui(self):
         container = QWidget()
@@ -1390,7 +1389,7 @@ class ColorManager(QWidget):
             has_journey = len(journey) > 0
             self.hue_journey_section.set_indicator(has_journey and not self._journey_used_this_session)
         except Exception:
-            self._show_status("❌ Journey generation failed", 3000)
+                self._show_status("Journey generation failed", 3000, "error")
         _P.a("_regenerate_hue_journey", _t_rj)
 
     def _make_clickable_chip(self, qc, tooltip, on_click=None):
@@ -1425,7 +1424,7 @@ class ColorManager(QWidget):
         try:
             managed = q_to_managed_color(self.app.canvas, qc)
             self.app.try_set_foreground_color(managed)
-            self._show_status(f"✓ {_qcolor_to_hex(qc)}")
+            self._show_status(f"✓ {_qcolor_to_hex(qc)}", level="success")
         except Exception:
             pass
         # Smart auto-mix: immediately update base color from picked chip
@@ -1529,7 +1528,7 @@ class ColorManager(QWidget):
             new_color = self.app.try_update_main_light()
             self.main_light_color_btn.color = get_managed_color_comps(new_color)
             self.update_color_row()
-            self._show_status("✓ Key light updated")
+            self._show_status("✓ Key light updated", level="success")
         except Exception:
             pass
 
@@ -1539,7 +1538,7 @@ class ColorManager(QWidget):
             new_color = self.app.try_update_ambient_light()
             self.ambient_light_color_btn.color = get_managed_color_comps(new_color)
             self.update_color_row()
-            self._show_status("✓ Ambient light updated")
+            self._show_status("✓ Ambient light updated", level="success")
         except Exception:
             pass
 
@@ -1550,12 +1549,12 @@ class ColorManager(QWidget):
         self.color_lock_btn.setChecked(self.color_lock)
         self.color_lock_btn.blockSignals(False)
         status = "locked" if self.color_lock else "unlocked"
-        self._show_status(f"🔒 Swatches {status}")
+        self._show_status(f"Swatches {status}", level="info")
 
     def _on_lock_toggled(self, checked):
         self.color_lock = checked
         status = "locked" if self.color_lock else "unlocked"
-        self._show_status(f"🔒 Swatches {status}")
+        self._show_status(f"Swatches {status}", level="info")
 
     def _set_value_range_mode(self, mode):
         self.app.value_range_mode = mode
@@ -1646,7 +1645,7 @@ class ColorManager(QWidget):
         idx = self.app.active_material_index
         materials = MATERIAL_LIBRARY.get(cat, [])
         name = materials[idx][1] if 0 <= idx < len(materials) else key
-        self._show_status(f"✓ {name} applied")
+        self._show_status(f"✓ {name} applied", level="success")
         self._regenerate_hue_journey()
 
     def _on_material_blended(self, key: str, blend_amount: float):
@@ -1745,7 +1744,7 @@ class ColorManager(QWidget):
         self.material_cycler.set_category("metals", cat_materials, 0)
         self._apply_material_preset("gold")
         self.material_cycler.set_dirty(False)
-        self._show_status("✓ Reset to defaults")
+        self._show_status("✓ Reset to defaults", level="success")
         self._regenerate_hue_journey()
 
 
@@ -1796,7 +1795,7 @@ class ColorManager(QWidget):
         QTimer.singleShot(400, lambda: self.main_light_color_btn.clear_border())
         self.update_color_row()
         self.app.save_settings()
-        self._show_status("✓ Light preset applied")
+        self._show_status("✓ Light preset applied", level="success")
 
     def _apply_light_preset(self, btn, key_rgb, key_i, amb_rgb, amb_i):
         self.apply_preset(key_rgb, key_i, amb_rgb, amb_i)
@@ -1810,7 +1809,7 @@ class ColorManager(QWidget):
     @pyqtSlot()
     def slot_clear_all_locals(self):
         if not self.app.local_colors:
-            self._show_status("○ No local colors to clear")
+            self._show_status("○ No local colors to clear", level="warning")
             return
         reply = QMessageBox.question(self, "Clear All Locals", "Remove all local colors?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply == QMessageBox.StandardButton.Yes:
@@ -1822,7 +1821,7 @@ class ColorManager(QWidget):
                 self.palette_observer.refresh(self.app.local_colors)
             self.update_color_row()
             self._regenerate_hue_journey()
-            self._show_status("✓ All local colors cleared")
+            self._show_status("✓ All local colors cleared", level="success")
 
     def _check_duplicate_slot(self, new_idx):
         """Check if newly added slot is perceptually identical to an existing slot."""
@@ -1917,7 +1916,7 @@ class ColorManager(QWidget):
 
     def slot_add_local_color(self):
         if len(self.app.local_colors) >= 24:
-            self._show_status("⚠️ Max 24 local colors")
+            self._show_status("Max 24 local colors", level="warning")
             return
         try:
             color = self.app.intent_color()
@@ -1929,10 +1928,10 @@ class ColorManager(QWidget):
             if self._check_duplicate_slot(new_idx):
                 self._flash_duplicate_border(new_idx)
             self._flash_bind_button()
-            self._show_status("✓ Local color pinned")
+            self._show_status("✓ Local color pinned", level="success")
             self._regenerate_hue_journey()
         except Exception as e:
-            self._show_status(f"✗ Failed to pin: {str(e)[:40]}")
+            self._show_status(f"Failed to pin: {str(e)[:40]}", 3000, "error")
 
     def slot_remove_local_color(self, idx):
         self.app.remove_local_color(idx)
@@ -1942,17 +1941,17 @@ class ColorManager(QWidget):
         self.update_color_row()
         self._update_binding_status()
         self._regenerate_hue_journey()
-        self._show_status("✓ Local color removed")
+        self._show_status("✓ Local color removed", level="success")
 
     def _on_palette_selected(self, hex_colors: list):
         """Handle Palette Observer strip selection."""
         try:
             if not hex_colors or len(hex_colors) == 0:
-                self._show_status("No colors in strip")
+                self._show_status("No colors in strip", level="warning")
                 return
             
             if self.app.canvas is None:
-                self._show_status("No active canvas")
+                self._show_status("No active canvas", level="warning")
                 return
             
             hex_color = hex_colors[0]
@@ -1977,12 +1976,12 @@ class ColorManager(QWidget):
                 
                 self.update_color_row()
                 
-                self._show_status(f"Applied: {hex_color}")
+                self._show_status(f"Applied: {hex_color}", level="success")
             else:
-                self._show_status(f"Invalid color: {hex_color}")
+                self._show_status(f"Invalid color: {hex_color}", level="warning")
                 
         except Exception:
-            self._show_status(f"Failed to apply color")
+            self._show_status(f"Failed to apply color", level="error")
 
 
     @pyqtSlot(int)
@@ -2026,7 +2025,7 @@ class ColorManager(QWidget):
         _P.a("slot_select_local_color", _t_slot)
 
         if binding_restored:
-            self._show_status("✓ Material binding restored")
+            self._show_status("✓ Material binding restored", level="success")
 
     def _capture_material_profile(self):
         return MaterialProfile(
@@ -2048,9 +2047,9 @@ class ColorManager(QWidget):
             self.app.bind_active_local(binding)
             self.app.save_local_colors()
             self._update_binding_status()
-            self._show_status("✓ Material binding captured")
+            self._show_status("✓ Material binding captured", level="success")
         except ValueError:
-            self._show_status("✗ No active local selected")
+            self._show_status("No active local selected", level="warning")
 
     @pyqtSlot()
     def slot_bind_clear(self, force=False):
@@ -2063,9 +2062,9 @@ class ColorManager(QWidget):
             self.app.save_local_colors()
             self._update_binding_status()
             self._refresh_pbr_preset_indicators()
-            self._show_status("✓ Binding cleared")
+            self._show_status("✓ Binding cleared", level="success")
         except ValueError:
-            self._show_status("✗ No active local selected")
+            self._show_status("No active local selected", level="warning")
 
     def _bind_to_local(self, idx):
         try:
@@ -2076,9 +2075,9 @@ class ColorManager(QWidget):
             self.app.save_local_colors()
             self._update_chip_badge(idx)
             self._update_binding_status()
-            self._show_status("✓ Material binding captured")
+            self._show_status("✓ Material binding captured", level="success")
         except Exception as e:
-            self._show_status(f"✗ Error: {str(e)}")
+            self._show_status(f"Error: {str(e)}", level="error")
 
     def _clear_binding_from_local(self, idx):
         try:
@@ -2090,7 +2089,7 @@ class ColorManager(QWidget):
                 self.app.save_local_colors()
                 self._update_chip_badge(idx)
                 self._update_binding_status()
-                self._show_status("✓ Binding cleared")
+                self._show_status("✓ Binding cleared", level="success")
         except Exception:
             pass
 
@@ -2613,7 +2612,7 @@ class ColorManager(QWidget):
         self.last_selected_btn = btn
         try:
             self.app.try_set_foreground_color(q_to_managed_color(self.app.canvas, btn.color))
-            self._show_status(f"✓ {_qcolor_to_hex(btn.color)}")
+            self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
         except Exception:
             pass
         # Smart auto-mix: immediately update base color from picked chip
@@ -2641,9 +2640,9 @@ class ColorManager(QWidget):
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
-            self._show_status(f"✓ {hex_color}")
+            self._show_status(f"✓ {hex_color}", level="success")
         except Exception:
-            self._show_status("❌ Color pick failed", 3000)
+            self._show_status("Color pick failed", 3000, "error")
 
     def _on_picker_pick_ended(self):
         self._picker_dragging = False
@@ -2654,40 +2653,55 @@ class ColorManager(QWidget):
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
-            self._show_status(f"✓ {hex_color}")
+            self._show_status(f"✓ {hex_color}", level="success")
         except Exception:
             pass
 
-    def _show_status(self, message: str, duration_ms: int = 2000):
+    _STATUS_STYLES = {
+        "info":    "font-size: 10px; color: #C8D0C8; font-weight: bold; background: #3A4540; border: 1px solid #4A5A50; border-radius: 3px; padding: 2px 6px;",
+        "success": "font-size: 10px; color: #A3D9A5; font-weight: bold; background: #2D3F2D; border: 1px solid #5A8A5A; border-radius: 3px; padding: 2px 6px;",
+        "warning": "font-size: 10px; color: #E69875; font-weight: bold; background: #3F3528; border: 1px solid #8A6A4A; border-radius: 3px; padding: 2px 6px;",
+        "error":   "font-size: 10px; color: #E67E80; font-weight: bold; background: #3F2828; border: 1px solid #8A4A4A; border-radius: 3px; padding: 2px 6px;",
+    }
+
+    def _show_status(self, message: str, duration_ms: int = 2000, level: str = "info"):
         if not hasattr(self, 'status_label') or self.status_label is None:
             return
+        # Stop any pending clear timer (fixes timer race on rapid actions)
+        if hasattr(self, '_status_timer') and self._status_timer is not None:
+            self._status_timer.stop()
         self.status_label.setText(message)
-        try:
-            from PyQt6.QtCore import QTimer
-        except:
-            from PyQt5.QtCore import QTimer
+        self.status_label.setStyleSheet(self._STATUS_STYLES.get(level, self._STATUS_STYLES["info"]))
+        if not hasattr(self, '_status_timer') or self._status_timer is None:
+            try:
+                from PyQt6.QtCore import QTimer
+            except:
+                from PyQt5.QtCore import QTimer
+            self._status_timer = QTimer(self)
+            self._status_timer.setSingleShot(True)
+            self._status_timer.timeout.connect(self._clear_status)
+        self._status_timer.start(duration_ms)
 
-        def clear_status():
-            if hasattr(self, 'status_label') and self.status_label is not None:
-                try:
-                    self.status_label.setText("")
-                except RuntimeError:
-                    pass
-
-        QTimer.singleShot(duration_ms, clear_status)
+    def _clear_status(self):
+        if hasattr(self, 'status_label') and self.status_label is not None:
+            try:
+                self.status_label.setText("")
+                self.status_label.setStyleSheet(self._STATUS_STYLES["info"])
+            except RuntimeError:
+                pass
 
     def _set_bg(self, btn: ColorBtn):
         try:
             canvas = self.app.canvas
             if canvas:
                 canvas.view().setBackGroundColor(q_to_managed_color(canvas, btn.color))
-                self._show_status("✓ Background color set")
+                self._show_status("✓ Background color set", level="success")
         except Exception:
             pass
 
     def _copy_hex(self, btn: ColorBtn):
         QApplication.clipboard().setText(_qcolor_to_hex(btn.color))
-        self._show_status(f"✓ Copied {_qcolor_to_hex(btn.color)}")
+        self._show_status(f"✓ Copied {_qcolor_to_hex(btn.color)}", level="success")
 
     def _add_to_palette(self, btn: ColorBtn):
         try:
@@ -2701,7 +2715,7 @@ class ColorManager(QWidget):
             swatch = Swatch()
             swatch.setColor(q_to_managed_color(self.app.canvas, btn.color))
             palette.addSwatch(swatch)
-            self._show_status("✓ Added to palette")
+            self._show_status("✓ Added to palette", level="success")
         except Exception:
             self._copy_hex(btn)
 

@@ -183,7 +183,7 @@ class ZenDocker(DockWidget):
             if self.color_manager.app.active_local_idx >= 0:
                 self.color_manager.slot_bind_capture()
             else:
-                self.color_manager._show_status("⚠️ Pin a local color first")
+                self.color_manager._show_status("Pin a local color first", level="warning")
 
     def _toggle_clear_bind(self):
         """Clear material binding via shortcut."""
@@ -192,7 +192,7 @@ class ZenDocker(DockWidget):
             if binding is not None:
                 self.color_manager.slot_bind_clear(force=True)
             else:
-                self.color_manager._show_status("⚠️ No binding to clear")
+                self.color_manager._show_status("No binding to clear", level="warning")
 
     def _toggle_add_local(self):
         """Pin current color as local via shortcut."""
@@ -220,7 +220,7 @@ class ZenDocker(DockWidget):
                 self.color_manager._rebuild_locals_row()
                 self.color_manager.palette_observer.refresh(self.app.local_colors)
                 if self.app._state.check_profile_mismatch():
-                    self.color_manager._show_status("Color profile changed — colors may shift")
+                    self.color_manager._show_status("Color profile changed — colors may shift", level="warning")
                 if hasattr(self.color_manager, 'auto_mix_engine'):
                     eng = self.color_manager.auto_mix_engine
                     eng._base_color_rgb = None
@@ -299,6 +299,10 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         # compose elements
         top_layout.addWidget(self.scroll_area)
         top_layout.setAlignment(Qt.AlignTop)
+
+        # Pinned status bar — always visible, never scrolled away
+        top_layout.addWidget(self.color_manager.status_label)
+
         toolbar_layout = QVBoxLayout()
         toolbar_layout.setSpacing(2)
         toolbar_row = QHBoxLayout()
