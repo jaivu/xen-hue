@@ -2755,6 +2755,7 @@ class ColorManager(QWidget):
             r, g, b = _oklch_to_rgb(L, C, H_rad)
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
+            self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
             self._show_status(f"✓ {hex_color}", level="success")
         except Exception:
@@ -2768,6 +2769,7 @@ class ColorManager(QWidget):
             r, g, b = _oklch_to_rgb(state.L, state.C, state.H)
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
+            self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
             self._show_status(f"✓ {hex_color}", level="success")
         except Exception:

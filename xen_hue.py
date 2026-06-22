@@ -228,8 +228,7 @@ class ZenDocker(DockWidget):
         else:
             if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
                 eng = self.color_manager.auto_mix_engine
-                eng.restore_fg()
-                eng._disconnect_painting_signals()
+                eng.mode = "off"
 
     def setup_ui(self):
         top_layout = QVBoxLayout()

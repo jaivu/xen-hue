@@ -165,7 +165,6 @@ class AutoMixEngine(QObject):
         self._dab_cache_canvas_rgb = None
         self._dab_cache_result_rgb = None
         self._dab_cache_cursor_pos = None
-        self._last_cursor_pos = None
 
         AutoMixEngine._all_engines = [e for e in AutoMixEngine._all_engines if e is not None]
         AutoMixEngine._all_engines.append(self)
@@ -345,6 +344,7 @@ class AutoMixEngine(QObject):
             for eng in list(AutoMixEngine._all_engines):
                 if eng is not self and eng._mode != "off":
                     eng._mode = "off"
+                    eng._base_color_rgb = None
                     eng._tick_active = False
                     eng._disconnect_painting_signals()
                     try:
@@ -433,7 +433,6 @@ class AutoMixEngine(QObject):
         self._dab_cache_canvas_rgb = None
         self._dab_cache_result_rgb = None
         self._dab_cache_cursor_pos = None
-        self._last_cursor_pos = None
 
     def reset_cache(self):
         """Public API to reset mixing cache."""
@@ -497,18 +496,13 @@ class AutoMixEngine(QObject):
                 return
             cx, cy = pos
 
-            # Skip if cursor hasn't moved and canvas color is similar
-            if self._last_cursor_pos is not None:
-                if _distance_xy(pos, self._last_cursor_pos) < 2:
-                    return
-            self._last_cursor_pos = pos
-
             if self._mode == "dab":
                 self._tick_dab(document, view, canvas, cx, cy)
 
         except Exception as e:
             import traceback
-            traceback.print_exc(f"[xen_hue] auto-mix tick error: {e}")
+            traceback.print_exc()
+            print(f"[xen_hue] auto-mix tick error: {e}")
         finally:
             self._tick_active = False
 
