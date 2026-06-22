@@ -108,9 +108,9 @@ class FloatingNotification(QWidget):
 
     _STYLES = {
         "info":    "background: #343F44; color: #D3C6AA; border: 1px solid #475258;",
-        "success": "background: #343F44; color: #A7C080; border: 1px solid #83C092;",
-        "warning": "background: #343F44; color: #DBBC7F; border: 1px solid #E69875;",
-        "error":   "background: #343F44; color: #E67E80; border: 1px solid #E67E80;",
+        "success": "background: #2D3B2D; color: #A7C080; border: 1px solid #566356;",
+        "warning": "background: #3B3528; color: #DBBC7F; border: 1px solid #6B5A3A;",
+        "error":   "background: #3B2D2D; color: #E67E80; border: 1px solid #6B4545;",
     }
 
     def __init__(self, parent=None):
