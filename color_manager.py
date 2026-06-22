@@ -185,6 +185,7 @@ class FloatingNotification(QWidget):
         pw_w = pw.width()
         pw_h = pw.height()
         w = self.width()
+        h = self.height()
         x = (pw_w - w) // 2
         center_y = (pw_h - h) // 2
         start_y = center_y + 30
