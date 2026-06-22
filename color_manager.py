@@ -125,8 +125,8 @@ class FloatingNotification(QWidget):
             "border-radius: 15px; padding: 0px;"
         )
         self.setFixedHeight(34)
-        self.setMinimumWidth(200)
-        self.setMaximumWidth(480)
+        self.setMinimumWidth(300)
+        self.setMaximumWidth(620)
         self.hide()
 
         # Opacity effect for fade
@@ -166,13 +166,12 @@ class FloatingNotification(QWidget):
         self._hide_timer.timeout.connect(self.dismiss)
 
     def _reposition(self):
-        """Dead center of the parent viewport."""
+        """Dead center of the parent widget."""
         pw = self.parent()
         if pw is None:
             return
-        vw = pw.viewport() if hasattr(pw, 'viewport') else pw
-        px = vw.width()
-        self.setFixedWidth(min(max(200, px - 80), 480))
+        pw_w = pw.width()
+        self.setFixedWidth(min(max(300, pw_w - 80), 620))
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
@@ -186,9 +185,8 @@ class FloatingNotification(QWidget):
         pw = self.parent()
         if pw is None:
             return
-        vw = pw.viewport() if hasattr(pw, 'viewport') else pw
-        pw_h = vw.height()
-        pw_w = vw.width()
+        pw_h = pw.height()
+        pw_w = pw.width()
 
         self._reposition()
         w = self.width()
@@ -225,10 +223,9 @@ class FloatingNotification(QWidget):
             if self.isVisible():
                 self._reposition()
                 pw = self.parent()
-                vw = pw.viewport() if hasattr(pw, 'viewport') else pw
                 r = self.geometry()
-                x = (vw.width() - r.width()) // 2
-                center_y = (vw.height() - r.height()) // 2
+                x = (pw.width() - r.width()) // 2
+                center_y = (pw.height() - r.height()) // 2
                 self.move(x, center_y)
         return super().eventFilter(obj, event)
 

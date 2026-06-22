@@ -300,9 +300,9 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         top_layout.addWidget(self.scroll_area)
         top_layout.setAlignment(Qt.AlignTop)
 
-        # Reparent floating notification to scroll viewport (floats above content)
-        self.color_manager._notif.setParent(self.scroll_area.viewport())
-        self.scroll_area.viewport().installEventFilter(self.color_manager._notif)
+        # Reparent floating notification to dock widget (centers over entire dock)
+        self.color_manager._notif.setParent(self.widget)
+        self.widget.installEventFilter(self.color_manager._notif)
 
         toolbar_layout = QVBoxLayout()
         toolbar_layout.setSpacing(2)
