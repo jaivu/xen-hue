@@ -107,10 +107,10 @@ class FloatingNotification(QWidget):
     """Floating pill notification that slides up and fades in with easing."""
 
     _STYLES = {
-        "info":    "background: #343F44; color: #D3C6AA; border: 1px solid #475258;",
-        "success": "background: #2D3B2D; color: #A7C080; border: 1px solid #566356;",
-        "warning": "background: #3B3528; color: #DBBC7F; border: 1px solid #6B5A3A;",
-        "error":   "background: #3B2D2D; color: #E67E80; border: 1px solid #6B4545;",
+        "info":    "background: #343F44; color: #D3C6AA;",
+        "success": "background: #2D3B2D; color: #A7C080;",
+        "warning": "background: #3B3528; color: #DBBC7F;",
+        "error":   "background: #3B2D2D; color: #E67E80;",
     }
 
     def __init__(self, parent=None):
@@ -120,10 +120,8 @@ class FloatingNotification(QWidget):
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setStyleSheet(
-            "font-size: 12px; font-weight: bold; background: transparent; padding: 6px 20px;"
-        )
-        self.setStyleSheet(
-            "border-radius: 16px; padding: 0px;"
+            "font-size: 12px; font-weight: bold; background: transparent;"
+            "padding: 6px 20px; border: none;"
         )
         self.setFixedHeight(36)
         self.hide()
@@ -182,7 +180,7 @@ class FloatingNotification(QWidget):
 
         self._label.setText(message)
         style = self._STYLES.get(level, self._STYLES["info"])
-        self.setStyleSheet(f"border-radius: 16px; padding: 0px; {style}")
+        self.setStyleSheet(f"border-radius: 16px; {style}")
 
         pw = self.parent()
         if pw is None:
