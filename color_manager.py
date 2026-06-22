@@ -118,15 +118,15 @@ class FloatingNotification(QWidget):
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setStyleSheet(
-            "font-size: 10px; font-weight: bold; background: transparent; padding: 2px 10px;"
+            "font-size: 12px; font-weight: bold; background: transparent; padding: 4px 16px;"
         )
-        self._label.setFixedHeight(22)
+        self._label.setFixedHeight(30)
         self.setStyleSheet(
-            "border-radius: 11px; padding: 0px;"
+            "border-radius: 15px; padding: 0px;"
         )
-        self.setFixedHeight(24)
-        self.setMinimumWidth(100)
-        self.setMaximumWidth(340)
+        self.setFixedHeight(34)
+        self.setMinimumWidth(200)
+        self.setMaximumWidth(480)
         self.hide()
 
         # Opacity effect for fade
@@ -166,13 +166,13 @@ class FloatingNotification(QWidget):
         self._hide_timer.timeout.connect(self.dismiss)
 
     def _reposition(self):
-        """Center horizontally at the bottom of the parent."""
+        """Dead center of the parent viewport."""
         pw = self.parent()
         if pw is None:
             return
         vw = pw.viewport() if hasattr(pw, 'viewport') else pw
         px = vw.width()
-        self.setFixedWidth(min(max(100, px - 40), 340))
+        self.setFixedWidth(min(max(200, px - 80), 480))
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
@@ -181,7 +181,7 @@ class FloatingNotification(QWidget):
 
         self._label.setText(message)
         style = self._STYLES.get(level, self._STYLES["info"])
-        self.setStyleSheet(f"border-radius: 11px; padding: 0px; {style}")
+        self.setStyleSheet(f"border-radius: 15px; padding: 0px; {style}")
 
         pw = self.parent()
         if pw is None:
@@ -192,16 +192,17 @@ class FloatingNotification(QWidget):
 
         self._reposition()
         w = self.width()
+        h = self.height()
         x = (pw_w - w) // 2
-        final_y = pw_h - 32
-        start_y = final_y + 30
+        center_y = (pw_h - h) // 2
+        start_y = center_y + 30
 
         self.move(x, start_y)
         self.show()
         self.raise_()
 
-        self._slide_anim.setStartValue(QRect(x, start_y, w, self.height()))
-        self._slide_anim.setEndValue(QRect(x, final_y, w, self.height()))
+        self._slide_anim.setStartValue(QRect(x, start_y, w, h))
+        self._slide_anim.setEndValue(QRect(x, center_y, w, h))
         self._fade_anim.setStartValue(0.0)
         self._fade_anim.setEndValue(1.0)
         self._show_group.start()
@@ -227,8 +228,8 @@ class FloatingNotification(QWidget):
                 vw = pw.viewport() if hasattr(pw, 'viewport') else pw
                 r = self.geometry()
                 x = (vw.width() - r.width()) // 2
-                final_y = vw.height() - 32
-                self.move(x, final_y)
+                center_y = (vw.height() - r.height()) // 2
+                self.move(x, center_y)
         return super().eventFilter(obj, event)
 
 
