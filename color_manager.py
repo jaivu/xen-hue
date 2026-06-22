@@ -928,15 +928,12 @@ class ColorManager(QWidget):
 
         quality_idx = {"low": 0, "medium": 1, "high": 2, "ultra": 3}.get(quality, 1)
         self.auto_mix_quality_combo.setCurrentIndex(quality_idx)
-        # Direct assignment in case setCurrentIndex doesn't fire signal (index already same)
-        self.app.auto_mix_quality = quality
-        self.auto_mix_engine.quality = quality
 
         self.app.auto_mix_radius = radius
         self.auto_mix_engine.mix_radius = radius
         self.auto_mix_radius_slider.setValue(radius)
 
-        self.auto_mix_engine._reset_cache()
+        self.auto_mix_engine.reset_cache()
         self._show_status(f"Auto-mix preset: {strength}% | {quality} | {radius}px", level="info")
 
     def _build_hue_journey_ui(self):
@@ -2740,7 +2737,7 @@ class ColorManager(QWidget):
 
     def _notify_auto_mix_pick(self, r, g, b):
         """Push picked color to auto-mix engine as new base color."""
-        if hasattr(self, 'auto_mix_engine') and self.auto_mix_engine._mode != "off":
+        if hasattr(self, 'auto_mix_engine') and self.auto_mix_engine.mode != "off":
             self.auto_mix_engine.set_base_color_from_pick(r, g, b)
 
     def _on_picker_pick_started(self):

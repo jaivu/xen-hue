@@ -102,7 +102,6 @@ class ApplicationState:
 
         # Auto-mix state
         self.__auto_mix_mode = "off"  # "off", "dab"
-        self.__auto_mix_level = 0.5
         self.__auto_mix_radius = 0
         self.__auto_mix_quality = "medium"  # "low", "medium", "high", "ultra"
         self.__auto_mix_strength = 100  # 0-100, default 100
@@ -462,14 +461,6 @@ class ApplicationState:
             self.__auto_mix_quality = value
 
     @property
-    def auto_mix_level(self) -> float:
-        return self.__auto_mix_level
-
-    @auto_mix_level.setter
-    def auto_mix_level(self, value: float):
-        self.__auto_mix_level = max(0.0, min(1.0, float(value)))
-
-    @property
     def auto_mix_radius(self) -> int:
         return self.__auto_mix_radius
 
@@ -680,7 +671,6 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "active_local_idx", str(self.__active_local_idx))
             # Auto-mix persistence
             k.writeSetting(SETTINGS_KEY, "auto_mix_mode", self.__auto_mix_mode)
-            k.writeSetting(SETTINGS_KEY, "auto_mix_level", str(self.__auto_mix_level))
             k.writeSetting(SETTINGS_KEY, "auto_mix_radius", str(self.__auto_mix_radius))
             k.writeSetting(SETTINGS_KEY, "auto_mix_quality", self.__auto_mix_quality)
             k.writeSetting(SETTINGS_KEY, "auto_mix_strength", str(self.__auto_mix_strength))
@@ -808,7 +798,6 @@ class ApplicationState:
             self.__active_local_idx = int(k.readSetting(SETTINGS_KEY, "active_local_idx", "-1"))
             # Always start with auto-mix OFF regardless of saved state
             self.__auto_mix_mode = "off"
-            self.__auto_mix_level = float(k.readSetting(SETTINGS_KEY, "auto_mix_level", "0.5"))
             self.__auto_mix_radius = int(k.readSetting(SETTINGS_KEY, "auto_mix_radius", "0"))
             loaded_quality = k.readSetting(SETTINGS_KEY, "auto_mix_quality", "medium")
             if loaded_quality in ("low", "medium", "high", "ultra"):

@@ -36,7 +36,7 @@ try:
 except ImportError:
     _apply_material_bias = None
 
-_EMPTY_THRESHOLD = 10
+_EMPTY_THRESHOLD = 3
 
 _QUALITY_DIST = {
     "low": 10,
@@ -71,24 +71,30 @@ def _read_canvas_pixel(document, x, y):
 
 
 _canvas_widget = None
+_canvas_widget_pid = None
 
 
 def _find_canvas_widget():
-    global _canvas_widget
-    if _canvas_widget is not None:
+    global _canvas_widget, _canvas_widget_pid
+    import os
+    current_pid = os.getpid()
+    if _canvas_widget is not None and _canvas_widget_pid == current_pid:
         try:
             if _canvas_widget.isVisible():
                 return _canvas_widget
         except RuntimeError:
             _canvas_widget = None
+    _canvas_widget_pid = current_pid
     try:
         from PyQt6.QtWidgets import QApplication
     except ImportError:
         from PyQt5.QtWidgets import QApplication
     for w in QApplication.allWidgets():
-        if type(w).__name__ == 'QOpenGLWidget' and w.width() > 300:
-            _canvas_widget = w
-            return w
+        wn = type(w).__name__
+        if wn == 'QOpenGLWidget' or 'CanvasView' in wn or 'canvas' in wn.lower():
+            if w.isVisible() and w.width() > 50:
+                _canvas_widget = w
+                return w
     return None
 
 
@@ -144,7 +150,6 @@ class AutoMixEngine(QObject):
         super().__init__(parent)
         self._app = app_ref
         self._mode = "off"
-        self._level = 0.5
         self._mix_radius = 0
         self._quality = "medium"
         self._mix_strength = 100  # 0-100, default 100
@@ -154,13 +159,13 @@ class AutoMixEngine(QObject):
         self._paint_color_rgb = None
         self._is_mixing = False
         self._last_fg_rgb = None
-        self._painting = False
         self._tick_active = False
 
         # Per-dab cache
         self._dab_cache_canvas_rgb = None
         self._dab_cache_result_rgb = None
         self._dab_cache_cursor_pos = None
+        self._last_cursor_pos = None
 
         AutoMixEngine._all_engines = [e for e in AutoMixEngine._all_engines if e is not None]
         AutoMixEngine._all_engines.append(self)
@@ -168,24 +173,13 @@ class AutoMixEngine(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
-        # Connect to Krita painting signals
-        self._signal_view = None
+        # Install event filter for leave detection
         self._event_filter_widget = None
         self._connect_painting_signals()
 
     def _disconnect_painting_signals(self):
         """Disconnect painting signals and remove event filter from old canvas."""
         try:
-            if hasattr(self, '_signal_view') and self._signal_view is not None:
-                try:
-                    self._signal_view.paintingStarted.disconnect(self._on_painting_started)
-                except (TypeError, RuntimeError):
-                    pass
-                try:
-                    self._signal_view.paintingFinished.disconnect(self._on_painting_finished)
-                except (TypeError, RuntimeError):
-                    pass
-                self._signal_view = None
             if hasattr(self, '_event_filter_widget') and self._event_filter_widget is not None:
                 try:
                     self._event_filter_widget.removeEventFilter(self)
@@ -196,44 +190,18 @@ class AutoMixEngine(QObject):
             pass
 
     def _connect_painting_signals(self):
-        """Connect to Krita canvas signals and install event filter for leave detection.
+        """Install event filter on canvas widget for leave detection.
 
         Safe to call multiple times — disconnects old connections first.
         """
         self._disconnect_painting_signals()
         try:
-            from krita import Krita
-            krita = Krita.instance()
-            window = krita.activeWindow()
-            if window is None:
-                return
-            view = window.activeView()
-            if view is None:
-                return
-            canvas = view.canvas()
-            if canvas is None:
-                return
-            v = canvas.view()
-            if v is None:
-                return
-            if hasattr(v, 'paintingStarted'):
-                v.paintingStarted.connect(self._on_painting_started)
-                self._signal_view = v
-            if hasattr(v, 'paintingFinished'):
-                v.paintingFinished.connect(self._on_painting_finished)
-            # Install event filter on canvas widget for leave-to-restore
             widget = _find_canvas_widget()
             if widget is not None:
                 widget.installEventFilter(self)
                 self._event_filter_widget = widget
         except Exception:
             pass
-
-    def _on_painting_started(self):
-        self._painting = True
-
-    def _on_painting_finished(self, cancelled=False):
-        self._painting = False
 
     def _on_canvas_leave(self):
         """Restore FG to shadow when mouse leaves canvas (KritaColorPlus pattern)."""
@@ -409,14 +377,6 @@ class AutoMixEngine(QObject):
             self.mode = "off"
 
     @property
-    def level(self):
-        return self._level
-
-    @level.setter
-    def level(self, val):
-        self._level = max(0.0, min(1.0, float(val)))
-
-    @property
     def mix_radius(self):
         return self._mix_radius
 
@@ -473,6 +433,11 @@ class AutoMixEngine(QObject):
         self._dab_cache_canvas_rgb = None
         self._dab_cache_result_rgb = None
         self._dab_cache_cursor_pos = None
+        self._last_cursor_pos = None
+
+    def reset_cache(self):
+        """Public API to reset mixing cache."""
+        self._reset_cache()
 
     def _tick(self):
         if AutoMixEngine._active_engine is not self:
@@ -532,17 +497,22 @@ class AutoMixEngine(QObject):
                 return
             cx, cy = pos
 
+            # Skip if cursor hasn't moved and canvas color is similar
+            if self._last_cursor_pos is not None:
+                if _distance_xy(pos, self._last_cursor_pos) < 2:
+                    return
+            self._last_cursor_pos = pos
+
             if self._mode == "dab":
                 self._tick_dab(document, view, canvas, cx, cy)
 
-        except Exception:
-            pass
+        except Exception as e:
+            import traceback
+            traceback.print_exc(f"[xen_hue] auto-mix tick error: {e}")
         finally:
             self._tick_active = False
 
     def _tick_dab(self, document, view, canvas, cx, cy):
-        if self._mode != "dab":
-            return
         canvas_rgb = self._sample_area(document, cx, cy)
         if canvas_rgb is None:
             return
@@ -551,9 +521,6 @@ class AutoMixEngine(QObject):
         if a < _EMPTY_THRESHOLD:
             return
         if r + g + b < _EMPTY_THRESHOLD:
-            return
-
-        if not self._mode == "dab":
             return
 
         cursor_pos = (cx, cy)
