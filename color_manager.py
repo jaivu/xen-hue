@@ -118,15 +118,12 @@ class FloatingNotification(QWidget):
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setStyleSheet(
-            "font-size: 12px; font-weight: bold; background: transparent; padding: 4px 16px;"
+            "font-size: 12px; font-weight: bold; background: transparent; padding: 6px 20px;"
         )
-        self._label.setFixedHeight(30)
         self.setStyleSheet(
-            "border-radius: 15px; padding: 0px;"
+            "border-radius: 16px; padding: 0px;"
         )
-        self.setFixedHeight(34)
-        self.setMinimumWidth(300)
-        self.setMaximumWidth(620)
+        self.setFixedHeight(36)
         self.hide()
 
         # Opacity effect for fade
@@ -165,13 +162,15 @@ class FloatingNotification(QWidget):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.dismiss)
 
-    def _reposition(self):
-        """Dead center of the parent widget."""
+    def _fit_to_content(self):
+        """Size to label content, clamped to parent width."""
         pw = self.parent()
         if pw is None:
             return
-        pw_w = pw.width()
-        self.setFixedWidth(min(max(300, pw_w - 80), 620))
+        self.adjustSize()
+        max_w = pw.width() - 40
+        if self.width() > max_w:
+            self.setFixedWidth(max_w)
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
@@ -180,15 +179,19 @@ class FloatingNotification(QWidget):
 
         self._label.setText(message)
         style = self._STYLES.get(level, self._STYLES["info"])
-        self.setStyleSheet(f"border-radius: 15px; padding: 0px; {style}")
+        self.setStyleSheet(f"border-radius: 16px; padding: 0px; {style}")
 
         pw = self.parent()
         if pw is None:
             return
-        pw_h = pw.height()
-        pw_w = pw.width()
 
-        self._reposition()
+        # Dynamic sizing: let label determine width
+        self.setMinimumWidth(0)
+        self.setMaximumWidth(16777215)
+        self._fit_to_content()
+
+        pw_w = pw.width()
+        pw_h = pw.height()
         w = self.width()
         h = self.height()
         x = (pw_w - w) // 2
@@ -221,7 +224,7 @@ class FloatingNotification(QWidget):
     def eventFilter(self, obj, event):
         if event.type() in (QEvent.Resize, QEvent.Show):
             if self.isVisible():
-                self._reposition()
+                self._fit_to_content()
                 pw = self.parent()
                 r = self.geometry()
                 x = (pw.width() - r.width()) // 2
