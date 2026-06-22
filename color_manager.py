@@ -107,23 +107,25 @@ class FloatingNotification(QWidget):
     """Floating pill notification that slides up and fades in with easing."""
 
     _STYLES = {
-        "info":    "background: #3A4540; color: #C8D0C8; border: 1px solid #4A5A50;",
-        "success": "background: #2D3F2D; color: #A3D9A5; border: 1px solid #5A8A5A;",
-        "warning": "background: #3F3528; color: #E69875; border: 1px solid #8A6A4A;",
-        "error":   "background: #3F2828; color: #E67E80; border: 1px solid #8A4A4A;",
+        "info":    "background: #343F44; color: #D3C6AA; border: 1px solid #475258;",
+        "success": "background: #343F44; color: #A7C080; border: 1px solid #83C092;",
+        "warning": "background: #343F44; color: #DBBC7F; border: 1px solid #E69875;",
+        "error":   "background: #343F44; color: #E67E80; border: 1px solid #E67E80;",
     }
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._label = QLabel(self)
         self._label.setAlignment(Qt.AlignCenter)
+        self._label.setWordWrap(True)
         self._label.setStyleSheet(
             "font-size: 12px; font-weight: bold; background: transparent; padding: 6px 20px;"
         )
         self.setStyleSheet(
             "border-radius: 16px; padding: 0px;"
         )
-        self.setFixedHeight(36)
+        self.setMinimumHeight(36)
+        self.setMaximumHeight(80)
         self.hide()
 
         # Opacity effect for fade
@@ -163,14 +165,15 @@ class FloatingNotification(QWidget):
         self._hide_timer.timeout.connect(self.dismiss)
 
     def _fit_to_content(self):
-        """Size to label content, clamped to parent width."""
+        """Size to label content, allow wrapping if needed."""
         pw = self.parent()
         if pw is None:
             return
+        max_w = pw.width() - 60
+        # Reset constraints so adjustSize can compute naturally
+        self.setMaximumWidth(max_w)
+        self._label.setMaximumWidth(max_w - 40)
         self.adjustSize()
-        max_w = pw.width() - 40
-        if self.width() > max_w:
-            self.setFixedWidth(max_w)
 
     def show_message(self, message, duration_ms=2000, level="info"):
         self._hide_timer.stop()
@@ -185,9 +188,7 @@ class FloatingNotification(QWidget):
         if pw is None:
             return
 
-        # Dynamic sizing: let label determine width
-        self.setMinimumWidth(0)
-        self.setMaximumWidth(16777215)
+        # Dynamic sizing: let label determine dimensions
         self._fit_to_content()
 
         pw_w = pw.width()
