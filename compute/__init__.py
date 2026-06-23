@@ -5,7 +5,7 @@ from .color_engine import ColorEngine
 from .hue_journey_engine import HueJourneyParams, generate_hue_journey
 from .color_kernel import oklch_to_rgb as oklch_to_srgb
 from .cluster_engine import cluster_colors, ColorCluster
-from .mix_engine import MixMode, mix, mix_strip
+from .mix_engine import MixMode, mix
 
 __all__ = [
     'describe_palette',
@@ -17,5 +17,4 @@ __all__ = [
     'ColorCluster',
     'MixMode',
     'mix',
-    'mix_strip',
 ]

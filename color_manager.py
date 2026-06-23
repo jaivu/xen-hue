@@ -3,9 +3,9 @@ try:
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
+        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
     )
-    from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
+    from PyQt6.QtGui import QPainterPath, QColor, QClipboard, QFont, QIcon, QLinearGradient
     from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
     from PyQt6.QtSvg import QSvgRenderer
 except Exception:
@@ -13,9 +13,9 @@ except Exception:
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QSpinBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
+        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
     )
-    from PyQt5.QtGui import QPixmap, QPainter, QPainterPath, QColor, QClipboard, QFont, QIcon, QPen, QLinearGradient
+    from PyQt5.QtGui import QPainterPath, QColor, QClipboard, QFont, QIcon, QLinearGradient
     from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
     from PyQt5.QtSvg import QSvgRenderer
 
@@ -36,7 +36,6 @@ except ImportError:
     def hue_shift_uv(rgb, h):
         return rgb
 
-from .compute.mix_engine import MixMode, mix as mix_colors, mix_strip, mix_strip_material
 from .compute.color_kernel import (
     rgb_to_oklch as _rgb_to_oklch,
     oklch_to_rgb as _oklch_to_rgb,
@@ -292,9 +291,6 @@ class ColorManager(QWidget):
         self._hue_journey_timer.setInterval(120)  # Debounce rapid slider changes
         self._hue_journey_timer.timeout.connect(self._regenerate_hue_journey)
         self._prev_active_local_idx = -2  # Sentinel: never matches initial state
-        self._mix_mode = MixMode.PERCEPTUAL
-        self._mix_strip_a = (0.8, 0.6, 0.2)
-        self._mix_strip_b = (0.2, 0.4, 0.8)
         # Main container for local color chips (vertical layout for wrapping)
         self.locals_chips_container = QWidget()
         self.locals_chips_main_layout = QVBoxLayout()
@@ -323,7 +319,6 @@ class ColorManager(QWidget):
         # Light preset buttons (for exclusive selection)
         self._light_preset_btns = []
 
-        self.setup_journey_strip_with_mood()
         self.setup_ui()
 
         # Auto-mix engine
@@ -638,9 +633,6 @@ class ColorManager(QWidget):
         self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
         self._build_hue_journey_ui()
         left_side.addWidget(self.hue_journey_section)
-        self.mix_strip_section = CollapsibleSection("MIX STRIP")
-        self._build_mix_strip_ui()
-        left_side.addWidget(self.mix_strip_section)
         left_widget = QWidget()
         left_widget.setLayout(left_side)
 
@@ -1083,152 +1075,6 @@ class ColorManager(QWidget):
         container.setLayout(layout)
         self.hue_journey_section.add_widget(container)
         self._update_material_badge()
-
-    def _build_mix_strip_ui(self):
-        container = QWidget()
-        layout = QVBoxLayout()
-        layout.setSpacing(4)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        # Mode selector row
-        mode_row = QHBoxLayout()
-        mode_lbl = QLabel("Mode")
-        mode_lbl.setStyleSheet("font-size:9px; color:#859289;")
-        mode_row.addWidget(mode_lbl)
-
-        self._mix_mode_combo = QComboBox()
-        self._mix_mode_combo.setFixedHeight(20)
-        self._mix_mode_combo.setStyleSheet(
-            "QComboBox { background: #2D3439; color: #D3C6AA; border: 1px solid #40505A; "
-            "border-radius: 3px; font-size: 9px; padding: 0 4px; }"
-            "QComboBox::drop-down { border: none; width: 14px; }"
-            "QComboBox::down-arrow { image: none; border-left: 4px solid transparent; "
-            "border-right: 4px solid transparent; border-top: 5px solid #859289; }"
-            "QComboBox QAbstractItemView { background: #2D3439; color: #D3C6AA; "
-            "border: 1px solid #40505A; selection-background-color: #40505A; font-size: 9px; }"
-        )
-        for mode in MixMode:
-            self._mix_mode_combo.addItem(mode.value.capitalize(), mode)
-        self._mix_mode_combo.setCurrentText(self._mix_mode.value.capitalize())
-        self._mix_mode_combo.currentIndexChanged.connect(self._on_mix_mode_changed)
-        mode_row.addWidget(self._mix_mode_combo, 1)
-        mode_row.addStretch()
-        layout.addLayout(mode_row)
-
-        # Strip label row
-        strip_lbl_row = QHBoxLayout()
-        a_lbl = QLabel("A")
-        a_lbl.setStyleSheet("font-size:8px; color:#859289;")
-        strip_lbl_row.addWidget(a_lbl)
-        strip_lbl_row.addStretch()
-        b_lbl = QLabel("B")
-        b_lbl.setStyleSheet("font-size:8px; color:#859289;")
-        strip_lbl_row.addWidget(b_lbl)
-        layout.addLayout(strip_lbl_row)
-
-        # Strip display (painted via paintEvent on a QLabel)
-        self._mix_strip_label = QLabel()
-        self._mix_strip_label.setFixedHeight(18)
-        self._mix_strip_label.setStyleSheet(
-            "background: #272E33; border: 1px solid #40505A; border-radius: 3px;"
-        )
-        layout.addWidget(self._mix_strip_label)
-
-        # Slider: ratio
-        ratio_row = QHBoxLayout()
-        ratio_lbl = QLabel("Ratio")
-        ratio_lbl.setStyleSheet("font-size:9px; color:#859289;")
-        ratio_row.addWidget(ratio_lbl)
-
-        self._mix_ratio_slider = QSlider(Qt.Horizontal)
-        self._mix_ratio_slider.setRange(0, 100)
-        self._mix_ratio_slider.setValue(50)
-        self._mix_ratio_slider.setFixedHeight(18)
-        self._mix_ratio_slider.setStyleSheet(
-            "QSlider::groove:horizontal { background: #272E33; height: 4px; border-radius: 2px; }"
-            "QSlider::handle:horizontal { background: #A7C080; width: 10px; height: 10px; "
-            "margin: -3px 0; border-radius: 5px; }"
-            "QSlider::sub-page:horizontal { background: #5A7A5A; border-radius: 2px; }"
-        )
-        self._mix_ratio_slider.valueChanged.connect(self._on_mix_ratio_changed)
-        ratio_row.addWidget(self._mix_ratio_slider, 1)
-
-        self._mix_ratio_lbl = QLabel("50%")
-        self._mix_ratio_lbl.setStyleSheet("font-size:9px; color:#D3C6AA;")
-        self._mix_ratio_lbl.setFixedWidth(28)
-        ratio_row.addWidget(self._mix_ratio_lbl)
-        layout.addLayout(ratio_row)
-
-        # Sample count row
-        samples_row = QHBoxLayout()
-        samples_lbl = QLabel("Samples")
-        samples_lbl.setStyleSheet("font-size:9px; color:#859289;")
-        samples_row.addWidget(samples_lbl)
-
-        self._mix_samples_spin = QSpinBox()
-        self._mix_samples_spin.setRange(5, 64)
-        self._mix_samples_spin.setValue(11)
-        self._mix_samples_spin.setFixedHeight(18)
-        self._mix_samples_spin.setStyleSheet(
-            "QSpinBox { background: #2D3439; color: #D3C6AA; border: 1px solid #40505A; "
-            "border-radius: 3px; font-size: 9px; }"
-        )
-        self._mix_samples_spin.valueChanged.connect(self._refresh_mix_strip)
-        samples_row.addWidget(self._mix_samples_spin)
-        samples_row.addStretch()
-        layout.addLayout(samples_row)
-
-        container.setLayout(layout)
-        self.mix_strip_section.add_widget(container)
-        self._refresh_mix_strip()
-
-    def _on_mix_mode_changed(self, index):
-        self._mix_mode = self._mix_mode_combo.currentData()
-        self._refresh_mix_strip()
-
-    def _on_mix_ratio_changed(self, value):
-        self._mix_ratio_lbl.setText(f"{value}%")
-        self._refresh_mix_strip()
-
-    def _refresh_mix_strip(self):
-        ratio = self._mix_ratio_slider.value() / 100.0
-        n = self._mix_samples_spin.value()
-        a = self._mix_strip_a
-        b = self._mix_strip_b
-
-        material = MaterialProfile(
-            roughness=getattr(self.app, 'surface_roughness', 0.5),
-            metallic=getattr(self.app, 'metallic', 0.0),
-            subsurface_scattering=getattr(self.app, 'subsurface_scattering', 0.0),
-            ao_factor=getattr(self.app, 'ao_factor', 1.0),
-        )
-        colors = mix_strip_material(a, b, n, mode=self._mix_mode, material=material)
-
-        pixmap = QPixmap(self._mix_strip_label.width(), 18)
-        pixmap.fill(Qt.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.Antialiasing, False)
-
-        cell_w = pixmap.width() / n
-        for i, (r, g, bl) in enumerate(colors):
-            painter.setBrush(QColor(int(r*255), int(g*255), int(bl*255)))
-            painter.setPen(Qt.NoPen)
-            x = int(i * cell_w)
-            w = int((i + 1) * cell_w) - x
-            painter.drawRect(x, 0, w, 18)
-
-        # Ratio indicator
-        rx = int(ratio * (pixmap.width() - 1))
-        painter.setPen(QPen(QColor(255, 255, 255), 1))
-        painter.drawLine(rx, 0, rx, 17)
-
-        painter.end()
-        self._mix_strip_label.setPixmap(pixmap)
-
-    def _set_mix_strip_endpoints(self, a_rgb, b_rgb):
-        self._mix_strip_a = a_rgb
-        self._mix_strip_b = b_rgb
-        self._refresh_mix_strip()
 
     _LUCIDE_DIR_SVGS = {
         (0, 0): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7h10"/><path d="M17 17 7 7"/></svg>',
@@ -2107,7 +1953,6 @@ class ColorManager(QWidget):
         binding_restored = self.app.set_active_local(idx)
 
         _t0 = time.perf_counter()
-        self.update_journey_strip()
         try:
             slot = self.app.local_colors[idx]
             if slot.color is not None:
@@ -2186,7 +2031,6 @@ class ColorManager(QWidget):
         try:
             binding = self._capture_material_profile()
             self.app.set_active_local(idx)
-            self.update_journey_strip()
             self.app.bind_active_local(binding)
             self.app.save_local_colors()
             self._update_chip_badge(idx)
@@ -2199,7 +2043,6 @@ class ColorManager(QWidget):
         try:
             reply = QMessageBox.question(self, "Clear Binding", "Are you sure?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if reply == QMessageBox.StandardButton.Yes:
-                self.update_journey_strip()
                 self.app.set_active_local(idx)
                 self.app.unbind_active_local()
                 self.app.save_local_colors()
@@ -2522,19 +2365,9 @@ class ColorManager(QWidget):
             # Only update journey strip if no chip is selected
             # This prevents the indicator from being cleared
             _t1 = time.perf_counter()
-            if JourneyChip._selected_chip is None:
-                self.update_journey_strip()
-            else:
+            if JourneyChip._selected_chip is not None:
                 # Just update the selected chip's style
                 JourneyChip._selected_chip.update_style()
-            # ── Update mix strip endpoints from 4-color swatches ──
-            if hasattr(self, '_mix_strip_label'):
-                try:
-                    self._set_mix_strip_endpoints(
-                        (lo_r, lo_g, lo_b), (ill_r, ill_g, ill_b)
-                    )
-                except Exception:
-                    pass
 
             # ── Sync OKLCH picker to current foreground ──
             try:
@@ -2700,11 +2533,6 @@ class ColorManager(QWidget):
         except Exception:
             pass
 
-    def update_journey_strip(self):
-        """Journey strip no-op (removed in favor of visual-only Palette Observer)."""
-        pass
-
-
     def render_row(self):
         for btn in self.color_btns:
             btn.clicked.connect(lambda b=btn: self._set_fg(b))
@@ -2820,14 +2648,3 @@ class ColorManager(QWidget):
     # ════════════════════════════════════════════════════════════════════════
     # PHASE 1 + 2 + 3: HUE JOURNEY STRIP - Mood-Aware UI with Hierarchy Hints
     # ════════════════════════════════════════════════════════════════════════
-
-    def setup_journey_strip_with_mood(self):
-        """Journey strip - removed in favor of visual-only Palette Observer."""
-        # Empty stub for backward compatibility
-        self.journey_container = QWidget()
-        layout = QVBoxLayout()
-        self.journey_container.setLayout(layout)
-
-    def on_mood_changed(self, mood):
-        """Deprecated: Mood system removed."""
-        pass
