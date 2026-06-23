@@ -290,7 +290,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0px;
 }
 """)
-        self.color_manager.update_journey_strip()
         self._right_expanded = True
         self.scroll_area.viewport().installEventFilter(self)
 
