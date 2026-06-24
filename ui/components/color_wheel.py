@@ -233,9 +233,9 @@ class ColorWheelWidget(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self._pick(event.position() if hasattr(event, 'position') else event.pos())
             self._dragging = True
             self.pickStarted.emit()
+            self._pick(event.position() if hasattr(event, 'position') else event.pos())
 
     def mouseMoveEvent(self, event):
         if self._dragging:

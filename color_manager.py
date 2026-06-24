@@ -715,23 +715,43 @@ class ColorManager(QWidget):
         self._hex_input.editingFinished.connect(self._on_hex_edit)
         input_row.addWidget(self._hex_input)
 
-        for label_text, attr_name, width in [
-            ('H', '_h_input', 38), ('C', '_c_input', 38), ('A', '_a_input', 30)
-        ]:
-            lbl = QLabel(label_text)
-            lbl.setStyleSheet("font-size: 9px; color: #859289;")
-            lbl.setFixedWidth(10)
-            input_row.addWidget(lbl)
-            inp = QLineEdit()
-            inp.setFixedWidth(width)
-            inp.setFixedHeight(18)
-            inp.setStyleSheet(
-                "QLineEdit { font-size: 9px; color: #D3C6AA; background: #2D3439; "
-                "border: 1px solid #40505A; border-radius: 3px; padding: 0 3px; }"
-            )
-            inp.editingFinished.connect(self._on_hex_edit)
-            setattr(self, attr_name, inp)
-            input_row.addWidget(inp)
+        _input_ss = (
+            "QLineEdit { font-size: 9px; color: #D3C6AA; background: #2D3439; "
+            "border: 1px solid #40505A; border-radius: 3px; padding: 0 3px; }"
+        )
+
+        self._h_input = QLineEdit()
+        self._h_input.setFixedWidth(38)
+        self._h_input.setFixedHeight(18)
+        self._h_input.setStyleSheet(_input_ss)
+        self._h_input.editingFinished.connect(self._on_hca_edit)
+        h_lbl = QLabel("H")
+        h_lbl.setStyleSheet("font-size: 9px; color: #859289;")
+        h_lbl.setFixedWidth(10)
+        input_row.addWidget(h_lbl)
+        input_row.addWidget(self._h_input)
+
+        self._c_input = QLineEdit()
+        self._c_input.setFixedWidth(38)
+        self._c_input.setFixedHeight(18)
+        self._c_input.setStyleSheet(_input_ss)
+        self._c_input.editingFinished.connect(self._on_hca_edit)
+        c_lbl = QLabel("C")
+        c_lbl.setStyleSheet("font-size: 9px; color: #859289;")
+        c_lbl.setFixedWidth(10)
+        input_row.addWidget(c_lbl)
+        input_row.addWidget(self._c_input)
+
+        self._a_input = QLineEdit()
+        self._a_input.setFixedWidth(30)
+        self._a_input.setFixedHeight(18)
+        self._a_input.setStyleSheet(_input_ss)
+        self._a_input.editingFinished.connect(self._on_hca_edit)
+        a_lbl = QLabel("A")
+        a_lbl.setStyleSheet("font-size: 9px; color: #859289;")
+        a_lbl.setFixedWidth(10)
+        input_row.addWidget(a_lbl)
+        input_row.addWidget(self._a_input)
 
         input_row.addStretch()
         left_side.addLayout(input_row)
@@ -2682,11 +2702,11 @@ class ColorManager(QWidget):
     def _on_picker_color_changed(self, L, C, H_rad, A):
         if self._picker_dragging:
             return
-        self._pending_picker_color = (L, C, H_rad)
+        self._pending_picker_color = (L, C, H_rad, A)
         self._picker_fg_timer.start()
 
     def _apply_picker_fg(self):
-        L, C, H_rad = self._pending_picker_color
+        L, C, H_rad = self._pending_picker_color[:3]
         try:
             r, g, b = _oklch_to_rgb(L, C, H_rad)
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
@@ -2724,11 +2744,13 @@ class ColorManager(QWidget):
         self.color_wheel.harmony_angle = value
 
     def _on_l_slider_changed(self, value):
+        if getattr(self, '_syncing_wheel', False):
+            return
         L = value / 100.0
         state = self.color_wheel.current_state()
         self.color_wheel.set_color(L, state.C, state.H, state.A)
         self._l_val_lbl.setText(f"{L:.2f}")
-        self._pending_picker_color = (L, state.C, state.H)
+        self._pending_picker_color = (L, state.C, state.H, state.A)
         self._picker_fg_timer.start()
 
     def _on_hex_edit(self):
@@ -2743,19 +2765,39 @@ class ColorManager(QWidget):
             self.color_wheel.set_from_rgb(r, g, b)
             state = self.color_wheel.current_state()
             self._sync_wheel_inputs(state)
-            self._pending_picker_color = (state.L, state.C, state.H)
+            self._pending_picker_color = (state.L, state.C, state.H, state.A)
+            self._picker_fg_timer.start()
+        except Exception:
+            pass
+
+    def _on_hca_edit(self):
+        try:
+            H_deg = float(self._h_input.text().strip())
+            C_val = float(self._c_input.text().strip())
+            A_pct = float(self._a_input.text().strip())
+            H_rad = math.radians(H_deg % 360)
+            C_val = max(0.0, min(0.47, C_val))
+            A = max(0.0, min(1.0, A_pct / 100.0))
+            state = self.color_wheel.current_state()
+            self.color_wheel.set_color(state.L, C_val, H_rad, A)
+            self._sync_wheel_inputs(self.color_wheel.current_state())
+            self._pending_picker_color = (state.L, C_val, H_rad, A)
             self._picker_fg_timer.start()
         except Exception:
             pass
 
     def _sync_wheel_inputs(self, state):
-        self._hex_input.setText(_qcolor_to_hex(QColor.fromRgbF(
-            *(_oklch_to_rgb(state.L, state.C, state.H)))))
-        self._h_input.setText(f"{math.degrees(state.H) % 360:.0f}")
-        self._c_input.setText(f"{state.C:.3f}")
-        self._a_input.setText(f"{state.A * 100:.0f}")
-        self._l_slider.setValue(int(state.L * 100))
-        self._l_val_lbl.setText(f"{state.L:.2f}")
+        self._syncing_wheel = True
+        try:
+            self._hex_input.setText(_qcolor_to_hex(QColor.fromRgbF(
+                *(_oklch_to_rgb(state.L, state.C, state.H)))))
+            self._h_input.setText(f"{math.degrees(state.H) % 360:.0f}")
+            self._c_input.setText(f"{state.C:.3f}")
+            self._a_input.setText(f"{state.A * 100:.0f}")
+            self._l_slider.setValue(round(state.L * 100))
+            self._l_val_lbl.setText(f"{state.L:.2f}")
+        finally:
+            self._syncing_wheel = False
 
     def _show_status(self, message: str, duration_ms: int = 2000, level: str = "info"):
         if hasattr(self, '_notif') and self._notif is not None:
