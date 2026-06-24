@@ -636,7 +636,7 @@ class ColorManager(QWidget):
         harmony_row = QHBoxLayout()
         harmony_row.setSpacing(4)
         self._harmony_btns = {}
-        for mode_key, label in [('comp', 'Comp'), ('ana', 'Ana'), ('split', 'Split'), ('mono', 'Mono')]:
+        for mode_key, label in [('ana', 'Ana'), ('comp', 'Comp'), ('mono', 'Mono'), ('normal', 'None'), ('split', 'Split')]:
             btn = QPushButton(label)
             btn.setCheckable(True)
             btn.setFixedHeight(20)
@@ -680,6 +680,7 @@ class ColorManager(QWidget):
         self._harmony_chips_layout = QHBoxLayout()
         self._harmony_chips_layout.setSpacing(4)
         self._harmony_chips_layout.setContentsMargins(0, 4, 0, 4)
+        self._harmony_chips_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._harmony_chips_container = QWidget()
         self._harmony_chips_container.setLayout(self._harmony_chips_layout)
         left_side.addWidget(self._harmony_chips_container)
@@ -2750,6 +2751,7 @@ class ColorManager(QWidget):
         self._harmony_angle_slider.setVisible(is_ana)
         self._harmony_angle_lbl.setVisible(is_ana)
         self._update_harmony_chips()
+        self.color_wheel.update()
 
     def _on_harmony_angle_changed(self, value):
         self._harmony_angle_lbl.setText(f"{value}°")
@@ -2788,8 +2790,6 @@ class ColorManager(QWidget):
             )
             btn.clicked.connect(lambda checked, idx=i: self._on_harmony_chip_clicked(idx))
             layout.addWidget(btn)
-
-        layout.addStretch()
 
     def _on_l_slider_changed(self, value):
         if getattr(self, '_syncing_wheel', False):

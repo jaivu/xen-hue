@@ -68,7 +68,7 @@ class ColorWheelWidget(QWidget):
 
     @harmony_mode.setter
     def harmony_mode(self, mode):
-        if mode in ('comp', 'ana', 'split', 'mono'):
+        if mode in ('comp', 'ana', 'split', 'mono', 'normal'):
             self._harmony_mode = mode
             self.update()
 
@@ -208,6 +208,8 @@ class ColorWheelWidget(QWidget):
         result = [(L, C, H, r, g, b)]
 
         mode = self._harmony_mode
+        if mode == 'normal':
+            return result
         if mode == 'mono':
             for f in (0.35, 0.50, 0.75, 0.90):
                 try:
