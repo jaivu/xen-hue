@@ -3,7 +3,8 @@ try:
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
+        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect,
+        QLineEdit
     )
     from PyQt6.QtGui import QPainterPath, QColor, QClipboard, QFont, QIcon, QLinearGradient
     from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
@@ -13,7 +14,8 @@ except Exception:
         QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
         QFrame, QGroupBox, QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect
+        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect,
+        QLineEdit
     )
     from PyQt5.QtGui import QPainterPath, QColor, QClipboard, QFont, QIcon, QLinearGradient
     from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
@@ -78,7 +80,7 @@ from .core.models import PaletteDescription
 from .ui.components.toggle_switch import ToggleSwitch
 from .ui.components.chip_effect import ChipEffect
 from .ui.components.parameter_slider import ParameterSlider
-from .ui.components.oklch_picker import OklchPicker
+from .ui.components.color_wheel import ColorWheelWidget, OklchColorState
 from .compute.cluster_engine import cluster_colors, ColorCluster
 from .compute.auto_mix import AutoMixEngine
 from .ui.components.color_widgets import (
@@ -257,10 +259,10 @@ class ColorManager(QWidget):
         self.bind_clear_btn = None
         self.bind_status_lbl = None
         self.color_btns = [ColorBtn(QColor.fromRgbF(1.0, 1.0, 1.0), SWATCH_LABELS[i], self) for i in range(4)]
-        self.oklch_picker = OklchPicker(self)
-        self.oklch_picker.colorChanged.connect(self._on_picker_color_changed)
-        self.oklch_picker.pickStarted.connect(self._on_picker_pick_started)
-        self.oklch_picker.pickEnded.connect(self._on_picker_pick_ended)
+        self.color_wheel = ColorWheelWidget(self)
+        self.color_wheel.colorChanged.connect(self._on_picker_color_changed)
+        self.color_wheel.pickStarted.connect(self._on_picker_pick_started)
+        self.color_wheel.pickEnded.connect(self._on_picker_pick_ended)
         self._picker_dragging = False
         self._pending_picker_color = (0.65, 0.15, 0.0)
         self._notif = FloatingNotification(self)
@@ -626,10 +628,114 @@ class ColorManager(QWidget):
         # ARRANGE LAYOUT
         # ═══════════════════════════════════════════════════════════════════════
 
-        # ── LEFT (60%): COLOR PICKER ─────────────────────────────────────
+        # ── LEFT (60%): COLOR WHEEL + HARMONY ────────────────────────────
         left_side = QVBoxLayout()
         left_side.setSpacing(0)
-        left_side.addWidget(self.oklch_picker, 1)
+
+        # Harmony mode buttons row
+        harmony_row = QHBoxLayout()
+        harmony_row.setSpacing(4)
+        self._harmony_btns = {}
+        for mode_key, label in [('comp', 'Comp'), ('ana', 'Ana'), ('split', 'Split')]:
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setFixedHeight(20)
+            btn.setStyleSheet(
+                "QPushButton { font-size: 9px; color: #859289; background: #2D3439; "
+                "border: 1px solid #40505A; border-radius: 3px; padding: 0 6px; }"
+                "QPushButton:checked { color: #A7C080; border: 1px solid #A7C080; "
+                "background: #343F44; }"
+                "QPushButton:hover { border: 1px solid #A7C080; }"
+            )
+            btn.clicked.connect(lambda checked, k=mode_key: self._on_harmony_mode_changed(k))
+            harmony_row.addWidget(btn)
+            self._harmony_btns[mode_key] = btn
+        self._harmony_btns['comp'].setChecked(True)
+
+        # Angle slider (only for analogous)
+        self._harmony_angle_lbl = QLabel("30°")
+        self._harmony_angle_lbl.setStyleSheet("font-size: 9px; color: #859289;")
+        self._harmony_angle_lbl.setFixedWidth(24)
+        self._harmony_angle_slider = QSlider(Qt.Horizontal)
+        self._harmony_angle_slider.setRange(5, 90)
+        self._harmony_angle_slider.setValue(30)
+        self._harmony_angle_slider.setFixedHeight(18)
+        self._harmony_angle_slider.setStyleSheet(
+            "QSlider::groove:horizontal { background: #272E33; height: 3px; border-radius: 1px; }"
+            "QSlider::handle:horizontal { background: #A7C080; width: 8px; height: 8px; "
+            "margin: -3px 0; border-radius: 4px; }"
+            "QSlider::sub-page:horizontal { background: #5A7A5A; border-radius: 1px; }"
+        )
+        self._harmony_angle_slider.valueChanged.connect(self._on_harmony_angle_changed)
+        self._harmony_angle_slider.setVisible(False)
+        self._harmony_angle_lbl.setVisible(False)
+        harmony_row.addWidget(self._harmony_angle_lbl)
+        harmony_row.addWidget(self._harmony_angle_slider, 1)
+        left_side.addLayout(harmony_row)
+
+        # Color wheel
+        left_side.addWidget(self.color_wheel, 1)
+
+        # L slider
+        l_row = QHBoxLayout()
+        l_lbl = QLabel("L")
+        l_lbl.setStyleSheet("font-size: 9px; color: #859289;")
+        l_lbl.setFixedWidth(12)
+        self._l_slider = QSlider(Qt.Horizontal)
+        self._l_slider.setRange(0, 100)
+        self._l_slider.setValue(65)
+        self._l_slider.setFixedHeight(18)
+        self._l_slider.setStyleSheet(
+            "QSlider::groove:horizontal { background: #272E33; height: 3px; border-radius: 1px; }"
+            "QSlider::handle:horizontal { background: #A7C080; width: 8px; height: 8px; "
+            "margin: -3px 0; border-radius: 4px; }"
+            "QSlider::sub-page:horizontal { background: #5A7A5A; border-radius: 1px; }"
+        )
+        self._l_slider.valueChanged.connect(self._on_l_slider_changed)
+        l_row.addWidget(l_lbl)
+        l_row.addWidget(self._l_slider, 1)
+        self._l_val_lbl = QLabel("0.65")
+        self._l_val_lbl.setStyleSheet("font-size: 9px; color: #D3C6AA;")
+        self._l_val_lbl.setFixedWidth(30)
+        l_row.addWidget(self._l_val_lbl)
+        left_side.addLayout(l_row)
+
+        # Input row: HEX, H, C, A
+        input_row = QHBoxLayout()
+        input_row.setSpacing(3)
+
+        self._hex_input = QLineEdit()
+        self._hex_input.setMaxLength(7)
+        self._hex_input.setFixedWidth(62)
+        self._hex_input.setFixedHeight(18)
+        self._hex_input.setStyleSheet(
+            "QLineEdit { font-size: 9px; color: #D3C6AA; background: #2D3439; "
+            "border: 1px solid #40505A; border-radius: 3px; padding: 0 3px; }"
+        )
+        self._hex_input.editingFinished.connect(self._on_hex_edit)
+        input_row.addWidget(self._hex_input)
+
+        for label_text, attr_name, width in [
+            ('H', '_h_input', 38), ('C', '_c_input', 38), ('A', '_a_input', 30)
+        ]:
+            lbl = QLabel(label_text)
+            lbl.setStyleSheet("font-size: 9px; color: #859289;")
+            lbl.setFixedWidth(10)
+            input_row.addWidget(lbl)
+            inp = QLineEdit()
+            inp.setFixedWidth(width)
+            inp.setFixedHeight(18)
+            inp.setStyleSheet(
+                "QLineEdit { font-size: 9px; color: #D3C6AA; background: #2D3439; "
+                "border: 1px solid #40505A; border-radius: 3px; padding: 0 3px; }"
+            )
+            inp.editingFinished.connect(self._on_hex_edit)
+            setattr(self, attr_name, inp)
+            input_row.addWidget(inp)
+
+        input_row.addStretch()
+        left_side.addLayout(input_row)
+
         self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
         self._build_hue_journey_ui()
         left_side.addWidget(self.hue_journey_section)
@@ -2369,11 +2475,13 @@ class ColorManager(QWidget):
                 # Just update the selected chip's style
                 JourneyChip._selected_chip.update_style()
 
-            # ── Sync OKLCH picker to current foreground ──
+            # ── Sync color wheel to current foreground ──
             try:
                 _fg = self.app.current_color()
                 _r, _g, _b, _a = get_managed_color_comps(_fg)
-                self.oklch_picker.set_from_rgb(_r, _g, _b, _a)
+                self.color_wheel.set_from_rgb(_r, _g, _b, _a)
+                state = self.color_wheel.current_state()
+                self._sync_wheel_inputs(state)
             except Exception:
                 pass
 
@@ -2584,6 +2692,7 @@ class ColorManager(QWidget):
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
             self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
+            self._sync_wheel_inputs(OklchColorState(L, C, H_rad))
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
             self._show_status(f"✓ {hex_color}", level="success")
         except Exception:
@@ -2593,15 +2702,60 @@ class ColorManager(QWidget):
         self._picker_dragging = False
         self._picker_fg_timer.stop()
         try:
-            state = self.oklch_picker.current_state()
+            state = self.color_wheel.current_state()
             r, g, b = _oklch_to_rgb(state.L, state.C, state.H)
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
             self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
+            self._sync_wheel_inputs(state)
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
             self._show_status(f"✓ {hex_color}", level="success")
         except Exception:
             pass
+
+    def _on_harmony_mode_changed(self, mode):
+        self.color_wheel.harmony_mode = mode
+        is_ana = (mode == 'ana')
+        self._harmony_angle_slider.setVisible(is_ana)
+        self._harmony_angle_lbl.setVisible(is_ana)
+
+    def _on_harmony_angle_changed(self, value):
+        self._harmony_angle_lbl.setText(f"{value}°")
+        self.color_wheel.harmony_angle = value
+
+    def _on_l_slider_changed(self, value):
+        L = value / 100.0
+        state = self.color_wheel.current_state()
+        self.color_wheel.set_color(L, state.C, state.H, state.A)
+        self._l_val_lbl.setText(f"{L:.2f}")
+        self._pending_picker_color = (L, state.C, state.H)
+        self._picker_fg_timer.start()
+
+    def _on_hex_edit(self):
+        hex_str = self._hex_input.text().strip()
+        if not hex_str.startswith('#') or len(hex_str) < 7:
+            return
+        try:
+            qc = QColor(hex_str)
+            if not qc.isValid():
+                return
+            r, g, b = qc.redF(), qc.greenF(), qc.blueF()
+            self.color_wheel.set_from_rgb(r, g, b)
+            state = self.color_wheel.current_state()
+            self._sync_wheel_inputs(state)
+            self._pending_picker_color = (state.L, state.C, state.H)
+            self._picker_fg_timer.start()
+        except Exception:
+            pass
+
+    def _sync_wheel_inputs(self, state):
+        self._hex_input.setText(_qcolor_to_hex(QColor.fromRgbF(
+            *(_oklch_to_rgb(state.L, state.C, state.H)))))
+        self._h_input.setText(f"{math.degrees(state.H) % 360:.0f}")
+        self._c_input.setText(f"{state.C:.3f}")
+        self._a_input.setText(f"{state.A * 100:.0f}")
+        self._l_slider.setValue(int(state.L * 100))
+        self._l_val_lbl.setText(f"{state.L:.2f}")
 
     def _show_status(self, message: str, duration_ms: int = 2000, level: str = "info"):
         if hasattr(self, '_notif') and self._notif is not None:

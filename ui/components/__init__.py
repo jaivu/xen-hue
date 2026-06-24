@@ -11,7 +11,7 @@ from .chip_effect import ChipEffect
 from .anim_label import AnimLabel
 from .inline_value_slider import InlineValueSlider
 from .parameter_slider import ParameterSlider
-from .oklch_picker import OklchPicker
+from .color_wheel import ColorWheelWidget
 from .color_widgets import (
     JourneyChip, MiniChip, IconManager, HoverIconBtn,
     CategoryButton, MaterialCycler, CollapsibleSection,
@@ -31,7 +31,7 @@ __all__ = [
     'AnimLabel',
     'InlineValueSlider',
     'ParameterSlider',
-    'OklchPicker',
+    'ColorWheelWidget',
     'JourneyChip', 'MiniChip', 'IconManager', 'HoverIconBtn',
     'CategoryButton', 'MaterialCycler', 'CollapsibleSection',
     'create_divider', 'ColorBtn',
