@@ -636,7 +636,7 @@ class ColorManager(QWidget):
         harmony_row = QHBoxLayout()
         harmony_row.setSpacing(4)
         self._harmony_btns = {}
-        for mode_key, label in [('comp', 'Comp'), ('ana', 'Ana'), ('split', 'Split')]:
+        for mode_key, label in [('comp', 'Comp'), ('ana', 'Ana'), ('split', 'Split'), ('mono', 'Mono')]:
             btn = QPushButton(label)
             btn.setCheckable(True)
             btn.setFixedHeight(20)
@@ -675,6 +675,14 @@ class ColorManager(QWidget):
 
         # Color wheel
         left_side.addWidget(self.color_wheel, 1)
+
+        # Harmony chips row
+        self._harmony_chips_layout = QHBoxLayout()
+        self._harmony_chips_layout.setSpacing(4)
+        self._harmony_chips_layout.setContentsMargins(0, 4, 0, 4)
+        self._harmony_chips_container = QWidget()
+        self._harmony_chips_container.setLayout(self._harmony_chips_layout)
+        left_side.addWidget(self._harmony_chips_container)
 
         # L slider
         l_row = QHBoxLayout()
@@ -2502,6 +2510,7 @@ class ColorManager(QWidget):
                 self.color_wheel.set_from_rgb(_r, _g, _b, _a)
                 state = self.color_wheel.current_state()
                 self._sync_wheel_inputs(state)
+                self._update_harmony_chips()
             except Exception:
                 pass
 
@@ -2704,6 +2713,7 @@ class ColorManager(QWidget):
             return
         self._pending_picker_color = (L, C, H_rad, A)
         self._picker_fg_timer.start()
+        self._update_harmony_chips()
 
     def _apply_picker_fg(self):
         L, C, H_rad = self._pending_picker_color[:3]
@@ -2721,6 +2731,7 @@ class ColorManager(QWidget):
     def _on_picker_pick_ended(self):
         self._picker_dragging = False
         self._picker_fg_timer.stop()
+        self._update_harmony_chips()
         try:
             state = self.color_wheel.current_state()
             r, g, b = _oklch_to_rgb(state.L, state.C, state.H)
@@ -2738,10 +2749,47 @@ class ColorManager(QWidget):
         is_ana = (mode == 'ana')
         self._harmony_angle_slider.setVisible(is_ana)
         self._harmony_angle_lbl.setVisible(is_ana)
+        self._update_harmony_chips()
 
     def _on_harmony_angle_changed(self, value):
         self._harmony_angle_lbl.setText(f"{value}°")
         self.color_wheel.harmony_angle = value
+        self._update_harmony_chips()
+
+    def _on_harmony_chip_clicked(self, idx):
+        colors = self.color_wheel.harmony_colors()
+        if 0 <= idx < len(colors):
+            L, C, H, r, g, b = colors[idx]
+            try:
+                color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+                self.app.try_set_foreground_color(color)
+                self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
+                hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
+                self._show_status(f"✓ {hex_color}", level="success")
+            except Exception:
+                pass
+
+    def _update_harmony_chips(self):
+        layout = self._harmony_chips_layout
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
+
+        colors = self.color_wheel.harmony_colors()
+        for i, (L, C, H, r, g, b) in enumerate(colors):
+            btn = QPushButton()
+            btn.setFixedSize(32, 18)
+            ri, gi, bi = max(0, min(255, int(r * 255))), max(0, min(255, int(g * 255))), max(0, min(255, int(b * 255)))
+            btn.setStyleSheet(
+                f"QPushButton {{ background: rgb({ri},{gi},{bi}); border: 1px solid #40505A; border-radius: 3px; }}"
+                f"QPushButton:hover {{ border: 1px solid #D3C6AA; }}"
+            )
+            btn.clicked.connect(lambda checked, idx=i: self._on_harmony_chip_clicked(idx))
+            layout.addWidget(btn)
+
+        layout.addStretch()
 
     def _on_l_slider_changed(self, value):
         if getattr(self, '_syncing_wheel', False):
@@ -2752,6 +2800,7 @@ class ColorManager(QWidget):
         self._l_val_lbl.setText(f"{L:.2f}")
         self._pending_picker_color = (L, state.C, state.H, state.A)
         self._picker_fg_timer.start()
+        self._update_harmony_chips()
 
     def _on_hex_edit(self):
         hex_str = self._hex_input.text().strip()

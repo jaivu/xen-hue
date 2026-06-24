@@ -68,7 +68,7 @@ class ColorWheelWidget(QWidget):
 
     @harmony_mode.setter
     def harmony_mode(self, mode):
-        if mode in ('comp', 'ana', 'split'):
+        if mode in ('comp', 'ana', 'split', 'mono'):
             self._harmony_mode = mode
             self.update()
 
@@ -197,6 +197,33 @@ class ColorWheelWidget(QWidget):
             return [(h + math.radians(150)) % (2 * math.pi),
                     (h + math.radians(210)) % (2 * math.pi)]
         return []
+
+    def harmony_colors(self):
+        """Return list of (L, C, H, r, g, b) for base + harmony colors."""
+        L, C, H = self._state.L, self._state.C, self._state.H
+        try:
+            r, g, b = oklch_to_rgb(L, C, H)
+        except Exception:
+            r, g, b = 0.5, 0.5, 0.5
+        result = [(L, C, H, r, g, b)]
+
+        mode = self._harmony_mode
+        if mode == 'mono':
+            for f in (0.35, 0.50, 0.75, 0.90):
+                try:
+                    rr, gg, bb = oklch_to_rgb(f, C * min(1.0, 1.5 - abs(f - L)), H)
+                except Exception:
+                    rr, gg, bb = 0.5, 0.5, 0.5
+                result.append((f, C * min(1.0, 1.5 - abs(f - L)), H, rr, gg, bb))
+            return result
+
+        for hh in self._harmony_hues():
+            try:
+                rr, gg, bb = oklch_to_rgb(L, C, hh)
+            except Exception:
+                rr, gg, bb = 0.5, 0.5, 0.5
+            result.append((L, C, hh, rr, gg, bb))
+        return result
 
     def _draw_harmony(self, p, cx, cy, max_r):
         hues = self._harmony_hues()
