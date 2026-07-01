@@ -120,8 +120,7 @@ class LSliderWidget(_BoundedSliderBase):
                     a = mid
                 else:
                     b = mid
-            lo_val = a
-            hi = lo_val
+            hi = a
 
         if not found_lo and not found_hi:
             return _INVALID_RANGE

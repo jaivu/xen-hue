@@ -7,12 +7,14 @@ animated boundary transitions, and clamped handle behavior.
 import math
 
 try:
-    from PyQt6.QtCore import Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer, QPropertyAnimation, QEasingCurve
+    from PyQt6.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
+                              QPropertyAnimation, QEasingCurve, pyqtProperty)
     from PyQt6.QtGui import (QPainter, QColor, QPen, QLinearGradient,
                              QBrush, QPixmap, QFont, QPainterPath)
     from PyQt6.QtWidgets import QWidget
 except ImportError:
-    from PyQt5.QtCore import Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer, QPropertyAnimation, QEasingCurve
+    from PyQt5.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
+                              QPropertyAnimation, QEasingCurve, pyqtProperty)
     from PyQt5.QtGui import (QPainter, QColor, QPen, QLinearGradient,
                              QBrush, QPixmap, QFont, QPainterPath)
     from PyQt5.QtWidgets import QWidget
@@ -62,11 +64,13 @@ class _BoundedSliderBase(QWidget):
         self._valid_hi = 1.0
         self._anim_lo = 0.0
         self._anim_hi = 1.0
-        self._boundary_key = None
 
         self._anim_lo_raw = 0.0
         self._anim_hi_raw = 1.0
+        self._prev_anim_lo = 0.0
+        self._prev_anim_hi = 1.0
         self._anim = None
+        self._anim_hi_target = 1.0
 
         self._fg_timer = QTimer(self)
         self._fg_timer.setSingleShot(True)
@@ -77,12 +81,41 @@ class _BoundedSliderBase(QWidget):
         self.setMinimumWidth(100)
         self.setCursor(Qt.PointingHandCursor)
 
+    # ── Qt properties for QPropertyAnimation ────────────────────────────
+
+    @pyqtProperty(float)
+    def _anim_lo_prop(self):
+        return self._anim_lo_raw
+
+    @_anim_lo_prop.setter
+    def _anim_lo_prop(self, val):
+        self._anim_lo_raw = val
+        # Advance hi by same delta to keep span
+        old_span = self._prev_anim_hi - self._prev_anim_lo
+        self._anim_hi_raw = val + old_span
+        self.update()
+
+    @pyqtProperty(float)
+    def _anim_hi_prop(self):
+        return self._anim_hi_raw
+
+    @_anim_hi_prop.setter
+    def _anim_hi_prop(self, val):
+        self._anim_hi_raw = val
+        self.update()
+
     # ── Abstract interface ──────────────────────────────────────────────
 
     def _label(self):
         raise NotImplementedError
 
     def _value_str(self):
+        raise NotImplementedError
+
+    def _get_value(self):
+        raise NotImplementedError
+
+    def _set_value(self, v):
         raise NotImplementedError
 
     def _compute_valid_range(self):
@@ -97,7 +130,7 @@ class _BoundedSliderBase(QWidget):
     def _pos_to_value(self, px, tx, tw):
         raise NotImplementedError
 
-    # ── Public API (same as before) ─────────────────────────────────────
+    # ── Public API ──────────────────────────────────────────────────────
 
     def set_fg_callbacks(self, drag_cb, release_cb):
         self._fg_drag_cb = drag_cb
@@ -125,10 +158,9 @@ class _BoundedSliderBase(QWidget):
         self._gradient_key = key
 
     def _gradient_cache_key(self, w, th):
-        return (round(self._H, 6), round(self._C, 6), round(self._get_cmax(), 6), w, th)
-
-    def _get_cmax(self):
-        return 0.37
+        return (round(getattr(self, '_H', 0.0), 6),
+                round(getattr(self, '_C', 0.0), 6),
+                round(getattr(self, '_c_max', 0.37), 6), w, th)
 
     def _rebuild_gradient(self, w, th):
         stops = self._build_gradient_stops(w)
@@ -157,14 +189,16 @@ class _BoundedSliderBase(QWidget):
     def _animate_boundaries(self, target_lo, target_hi):
         if self._anim is not None:
             self._anim.stop()
-        self._anim_lo_raw = self._anim_lo
-        self._anim_hi_raw = self._anim_hi
-        self._anim = QPropertyAnimation(self, b"_anim_lo_raw")
+            self._anim = None
+        # Snapshot current positions for interpolation
+        self._prev_anim_lo = self._anim_lo_raw
+        self._prev_anim_hi = self._anim_hi_raw
+        self._anim_hi_target = target_hi
+        self._anim = QPropertyAnimation(self, b"_anim_lo_prop")
         self._anim.setDuration(_ANIM_DURATION_MS)
         self._anim.setStartValue(self._anim_lo_raw)
         self._anim.setEndValue(target_lo)
-        self._anim.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        self._anim_hi_target = target_hi
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.finished.connect(self._on_anim_finished)
         self._anim.start()
 
@@ -175,29 +209,6 @@ class _BoundedSliderBase(QWidget):
         self._anim_hi_raw = self._valid_hi
         self._anim = None
         self.update()
-
-    def _get_anim_lo_raw(self):
-        return self._anim_lo_raw
-
-    def _set_anim_lo_raw(self, val):
-        self._anim_lo_raw = val
-        # Also advance hi proportionally
-        span = self._anim_hi - self._anim_lo
-        if span > 1e-6:
-            t = (val - self._anim_lo) / span if abs(self._anim_hi - self._anim_lo) > 1e-6 else 0.0
-            self._anim_hi_raw = val + span  # keep span, shift both
-        self.update()
-
-    _anim_lo_raw_prop = property(_get_anim_lo_raw, _set_anim_lo_raw)
-
-    def _get_anim_hi_raw(self):
-        return self._anim_hi_raw
-
-    def _set_anim_hi_raw(self, val):
-        self._anim_hi_raw = val
-        self.update()
-
-    _anim_hi_raw_prop = property(_get_anim_hi_raw, _set_anim_hi_raw)
 
     def _current_lo(self):
         return self._anim_lo_raw if self._anim is not None else self._valid_lo
