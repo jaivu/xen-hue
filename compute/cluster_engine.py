@@ -46,7 +46,9 @@ def _compute_centroid(oklch_list: List[Tuple[float, float, float]]) -> Tuple[flo
     n = len(oklch_list)
     avg_L = sum(o[0] for o in oklch_list) / n
     avg_C = sum(o[1] for o in oklch_list) / n
-    avg_h = sum(o[2] for o in oklch_list) / n
+    avg_cos_h = sum(math.cos(o[2]) for o in oklch_list) / n
+    avg_sin_h = sum(math.sin(o[2]) for o in oklch_list) / n
+    avg_h = math.atan2(avg_sin_h, avg_cos_h)
     return avg_L, avg_C, avg_h
 
 

@@ -421,12 +421,13 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
 
     def Sync(self):
+        cm = getattr(self, 'color_manager', None)
+        if cm is not None and (cm._l_slider_dragging or cm._c_slider_dragging or cm._picker_dragging):
+            return
         color_changed = self.app.sync()
-        # Only refresh UI when Krita's FG color changed externally (e.g. native picker)
-        # update_color_row has its own debounce timer for normal slider-driven updates
-        if color_changed and hasattr(self, 'color_manager') and self.color_manager is not None:
+        if color_changed and cm is not None:
             try:
-                self.color_manager.update_color_row()
+                cm.update_color_row()
             except RuntimeError:
                 pass
 

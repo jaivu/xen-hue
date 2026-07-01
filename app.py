@@ -427,7 +427,31 @@ class App:
         canvas = self.canvas
         if canvas is None or canvas.view() is None:
             return False
-        new_color = self.intent_color()
+
+        old_managed = self._state.current_color()
+        old_rgb = get_managed_color_comps(old_managed)[:3]
+
+        THRESHOLD = 0.004
+        color_changed = False
+
+        intent = self.intent_color()
+        intent_rgb = get_managed_color_comps(intent)[:3]
+        dR = abs(intent_rgb[0] - old_rgb[0])
+        dG = abs(intent_rgb[1] - old_rgb[1])
+        dB = abs(intent_rgb[2] - old_rgb[2])
+        if max(dR, dG, dB) > THRESHOLD:
+            color_changed = True
+
+        try:
+            actual = self.foregroundColor()
+            actual_rgb = get_managed_color_comps(actual)[:3]
+            dR = abs(actual_rgb[0] - old_rgb[0])
+            dG = abs(actual_rgb[1] - old_rgb[1])
+            dB = abs(actual_rgb[2] - old_rgb[2])
+            if max(dR, dG, dB) > THRESHOLD:
+                color_changed = True
+        except Exception:
+            pass
 
         if self._state.active_local_idx >= 0:
             try:
@@ -438,7 +462,7 @@ class App:
                     lr, lg, lb, _ = local_slot._raw_rgba
                 else:
                     lr, lg, lb, _ = (0.5, 0.5, 0.5, 1.0)
-                nr, ng, nb, _ = get_managed_color_comps(new_color)
+                nr, ng, nb, _ = get_managed_color_comps(intent)
                 changed = (
                     abs(lr - nr) > 0.004 or
                     abs(lg - ng) > 0.004 or
@@ -449,18 +473,7 @@ class App:
             except Exception:
                 pass
 
-        old_managed = self._state.current_color()
-        old_rgb = get_managed_color_comps(old_managed)[:3]
-        new_rgb = get_managed_color_comps(new_color)[:3]
-
-        dR = abs(new_rgb[0] - old_rgb[0])
-        dG = abs(new_rgb[1] - old_rgb[1])
-        dB = abs(new_rgb[2] - old_rgb[2])
-        max_delta = max(dR, dG, dB)
-        THRESHOLD = 0.004
-        color_changed = max_delta > THRESHOLD
-
-        self.set_current_color(new_color)
+        self.set_current_color(intent)
         return color_changed
     
     # ── Local Color Utilities ──────────────────────────────────────────────

@@ -64,7 +64,7 @@ def _oklch_to_linear_p3(L: float, C: float, h: float) -> Tuple[float, float, flo
     return (
         0.822461 * r_lin + 0.177538 * g_lin,
         0.033194 * r_lin + 0.966805 * g_lin,
-        0.017083 * r_lin - 0.120389 * g_lin + 1.103306 * b_lin,
+        0.017083 * r_lin + 0.072397 * g_lin + 0.910520 * b_lin,
     )
 
 
@@ -158,6 +158,21 @@ def oklch_to_rgb(L: float, C: float, h: float) -> Tuple[float, float, float]:
     )
 
 
+def oklch_to_rgb_clipped(L: float, C: float, h: float) -> Tuple[float, float, float]:
+    """OKLCH → sRGB [0,1], clipped (no gamut projection).
+
+    Matches the numpy wheel rendering: linear channels are clipped to [0,1]
+    instead of reducing chroma. Used by the picker so the applied color
+    matches exactly what the wheel image displays.
+    """
+    r_lin, g_lin, b_lin = _oklch_to_linear_rgb(L, C, h)
+    return (
+        linear_to_srgb(max(0.0, min(1.0, r_lin))),
+        linear_to_srgb(max(0.0, min(1.0, g_lin))),
+        linear_to_srgb(max(0.0, min(1.0, b_lin))),
+    )
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # OKLCH conversions (NumPy array)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -196,7 +211,7 @@ def _project_chroma_array(L, C, h_rad, to_linear_fn):
             b_lin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
             r = 0.822461 * r_lin + 0.177538 * g_lin
             g = 0.033194 * r_lin + 0.966805 * g_lin
-            b_ = 0.017083 * r_lin - 0.120389 * g_lin + 1.103306 * b_lin
+            b_ = 0.017083 * r_lin + 0.072397 * g_lin + 0.910520 * b_lin
             return r, g, b_
 
     # Binary search for max C
@@ -230,8 +245,9 @@ def oklch_to_srgb_array(L, C, h_rad):
     g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
     b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
     def gamma(x):
+        x = np.maximum(x, 0.0)
         return np.where(x >= 0.0031308,
-                        1.055 * np.power(np.maximum(x, 0), 1/2.4) - 0.055,
+                        1.055 * np.power(x, 1/2.4) - 0.055,
                         12.92 * x)
     return gamma(r), gamma(g), gamma(b)
 
@@ -254,10 +270,11 @@ def oklch_to_p3_array(L, C, h_rad):
     b_lin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
     r_p3 = 0.822461 * r_lin + 0.177538 * g_lin
     g_p3 = 0.033194 * r_lin + 0.966805 * g_lin
-    b_p3 = 0.017083 * r_lin - 0.120389 * g_lin + 1.103306 * b_lin
+    b_p3 = 0.017083 * r_lin + 0.072397 * g_lin + 0.910520 * b_lin
     def gamma(x):
+        x = np.maximum(x, 0.0)
         return np.where(x >= 0.0031308,
-                        1.055 * np.power(np.maximum(x, 0), 1/2.4) - 0.055,
+                        1.055 * np.power(x, 1/2.4) - 0.055,
                         12.92 * x)
     return gamma(r_p3), gamma(g_p3), gamma(b_p3)
 

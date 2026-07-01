@@ -18,6 +18,7 @@ from .oklch import (
     linear_to_srgb,
     rgb_to_oklch,
     oklch_to_rgb,
+    oklch_to_rgb_clipped,
     oklch_to_srgb_array,
     oklch_to_p3_array,
     gamut_max_chroma,
@@ -51,7 +52,7 @@ def oklab_to_linear_rgb(L: float, a: float, b: float) -> Tuple[float, float, flo
 
 
 def oklab_to_rgb(L: float, a: float, b: float) -> Tuple[float, float, float]:
-    """OKLab → sRGB [0,1], gamut-projected."""
+    """OKLab → sRGB [0,1], linear channels clipped to [0,1]."""
     r_lin, g_lin, b_lin = oklab_to_linear_rgb(L, a, b)
     return (
         linear_to_srgb(max(0.0, min(1.0, r_lin))),

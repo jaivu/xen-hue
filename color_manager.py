@@ -1,29 +1,29 @@
 try:
     from PyQt6.QtWidgets import (
-        QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
+        QHBoxLayout, QVBoxLayout, QWidget,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
-        QFrame, QGroupBox, QCheckBox, QMessageBox,
+        QCheckBox, QMessageBox,
         QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect,
         QLineEdit
     )
-    from PyQt6.QtGui import QPainterPath, QColor, QClipboard, QFont, QIcon, QLinearGradient
-    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
-    from PyQt6.QtSvg import QSvgRenderer
+    from PyQt6.QtGui import QColor, QIcon
+    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPointF, QSize, QRect, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup
 except Exception:
     from PyQt5.QtWidgets import (
-        QHBoxLayout, QVBoxLayout, QWidget, QScrollArea,
+        QHBoxLayout, QVBoxLayout, QWidget,
         QPushButton, QApplication, QSlider, QLabel, QMenu,
-        QFrame, QGroupBox, QCheckBox, QMessageBox,
+        QCheckBox, QMessageBox,
         QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect,
         QLineEdit
     )
-    from PyQt5.QtGui import QPainterPath, QColor, QClipboard, QFont, QIcon, QLinearGradient
-    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QPointF, QSize, QRect, QByteArray, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, pyqtProperty
-    from PyQt5.QtSvg import QSvgRenderer
+    from PyQt5.QtGui import QColor, QIcon
+    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPointF, QSize, QRect, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup
 
 from krita import ManagedColor, Krita
 
 from .app import App
+
+
 
 try:
     from .lib_xen import mix_pigment, to_hsluv, value_shift, saturation_shift, hue_shift_uv
@@ -40,7 +40,9 @@ except ImportError:
 
 from .compute.color_kernel import (
     rgb_to_oklch as _rgb_to_oklch,
-    oklch_to_rgb as _oklch_to_rgb,
+    oklch_to_rgb_clipped as _oklch_to_rgb_clipped,
+    oklab_to_linear_rgb as _oklab_to_linear_rgb,
+    linear_to_srgb as _linear_to_srgb,
 )
 from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
 from .frame_prof import fprof as _fprof
@@ -76,11 +78,12 @@ from .core.models import (
 )
 from .ui.components.palette_observer import PaletteObserver, RippleMixin
 
-from .core.models import PaletteDescription
 from .ui.components.toggle_switch import ToggleSwitch
 from .ui.components.chip_effect import ChipEffect
 from .ui.components.parameter_slider import ParameterSlider
 from .ui.components.color_wheel import ColorWheelWidget, OklchColorState
+from .ui.components.l_slider import LSliderWidget
+from .ui.components.c_slider import CSliderWidget
 from .compute.cluster_engine import cluster_colors, ColorCluster
 from .compute.auto_mix import AutoMixEngine
 from .ui.components.color_widgets import (
@@ -218,10 +221,11 @@ class FloatingNotification(QWidget):
             if self.isVisible():
                 self._fit_to_content()
                 pw = self.parent()
-                r = self.geometry()
-                x = (pw.width() - r.width()) // 2
-                center_y = (pw.height() - r.height()) // 2
-                self.move(x, center_y)
+                if pw is not None:
+                    r = self.geometry()
+                    x = (pw.width() - r.width()) // 2
+                    center_y = (pw.height() - r.height()) // 2
+                    self.move(x, center_y)
         return super().eventFilter(obj, event)
 
 
@@ -264,6 +268,9 @@ class ColorManager(QWidget):
         self.color_wheel.pickStarted.connect(self._on_picker_pick_started)
         self.color_wheel.pickEnded.connect(self._on_picker_pick_ended)
         self._picker_dragging = False
+        self._l_slider_dragging = False
+        self._c_slider_dragging = False
+        self._last_fg_rgb = None
         self._pending_picker_color = (0.65, 0.15, 0.0)
         self._notif = FloatingNotification(self)
 
@@ -686,28 +693,25 @@ class ColorManager(QWidget):
         left_side.addWidget(self._harmony_chips_container)
 
         # L slider
-        l_row = QHBoxLayout()
-        l_lbl = QLabel("L")
-        l_lbl.setStyleSheet("font-size: 9px; color: #859289;")
-        l_lbl.setFixedWidth(12)
-        self._l_slider = QSlider(Qt.Horizontal)
-        self._l_slider.setRange(0, 100)
-        self._l_slider.setValue(65)
-        self._l_slider.setFixedHeight(18)
-        self._l_slider.setStyleSheet(
-            "QSlider::groove:horizontal { background: #272E33; height: 3px; border-radius: 1px; }"
-            "QSlider::handle:horizontal { background: #A7C080; width: 8px; height: 8px; "
-            "margin: -3px 0; border-radius: 4px; }"
-            "QSlider::sub-page:horizontal { background: #5A7A5A; border-radius: 1px; }"
-        )
-        self._l_slider.valueChanged.connect(self._on_l_slider_changed)
-        l_row.addWidget(l_lbl)
-        l_row.addWidget(self._l_slider, 1)
-        self._l_val_lbl = QLabel("0.65")
-        self._l_val_lbl.setStyleSheet("font-size: 9px; color: #D3C6AA;")
-        self._l_val_lbl.setFixedWidth(30)
-        l_row.addWidget(self._l_val_lbl)
-        left_side.addLayout(l_row)
+        self._l_slider_widget = LSliderWidget(initial_L=0.65)
+        self._l_slider_widget.set_fg_callbacks(self._apply_l_fg_drag, self._apply_l_fg)
+        self._l_slider_widget.valueChanged.connect(self._on_l_changed)
+        self._l_slider_widget.dragStarted.connect(self._on_l_drag_started)
+        self._l_slider_widget.dragEnded.connect(self._on_l_drag_ended)
+
+        # C slider
+        self._c_slider_widget = CSliderWidget(initial_C=0.15, c_max=0.37)
+        self._c_slider_widget.set_fg_callbacks(self._apply_c_fg_drag, self._apply_c_fg)
+        self._c_slider_widget.valueChanged.connect(self._on_c_changed)
+        self._c_slider_widget.dragStarted.connect(self._on_c_drag_started)
+        self._c_slider_widget.dragEnded.connect(self._on_c_drag_ended)
+
+        # L + C sliders side by side
+        sliders_row = QHBoxLayout()
+        sliders_row.setSpacing(4)
+        sliders_row.addWidget(self._l_slider_widget, 1)
+        sliders_row.addWidget(self._c_slider_widget, 1)
+        left_side.addLayout(sliders_row)
 
         # Input row: HEX, H, C, A
         input_row = QHBoxLayout()
@@ -1378,8 +1382,7 @@ class ColorManager(QWidget):
 
     def _on_cluster_legend_clicked(self, idx):
         """Handle cluster legend button click - switch active cluster."""
-        if hasattr(self, '_on_cluster_selected'):
-            self._on_cluster_selected(idx)
+        self._on_cluster_selected(idx)
 
     def _sync_anchor_from_local(self):
         """Read active cluster anchor and update anchor swatch + OKLCH store."""
@@ -1521,6 +1524,7 @@ class ColorManager(QWidget):
         try:
             managed = q_to_managed_color(self.app.canvas, qc)
             self.app.try_set_foreground_color(managed)
+            self._last_fg_rgb = (qc.redF(), qc.greenF(), qc.blueF())
             self._show_status(f"✓ {_qcolor_to_hex(qc)}", level="success")
         except Exception:
             pass
@@ -2341,6 +2345,7 @@ class ColorManager(QWidget):
         CHIPS_PER_ROW = 8
         current_row_layout = None
         _n_created = 0
+        managed_colors = [s.color for s in self.app.local_colors]
 
         for i, slot in enumerate(self.app.local_colors):
             if i % CHIPS_PER_ROW == 0:
@@ -2393,7 +2398,6 @@ class ColorManager(QWidget):
             # Cluster dot indicator
             if hasattr(self, '_clusters') and self._clusters:
                 for ci, cluster in enumerate(self._clusters):
-                    managed_colors = [s.color for s in self.app.local_colors]
                     if i < len(managed_colors) and managed_colors[i] in cluster.colors:
                         try:
                             idx_in_cluster = cluster.colors.index(managed_colors[i])
@@ -2444,6 +2448,8 @@ class ColorManager(QWidget):
     def update_color_row(self):
         if self.color_lock:
             return
+        if self._l_slider_dragging:
+            return
         _t_ucr = time.perf_counter()
         try:
             managed_colors = self.app.current_color_mix
@@ -2458,10 +2464,20 @@ class ColorManager(QWidget):
             ill_r, ill_g, ill_b, _ = ill_comps
             sh_r, sh_g, sh_b, _ = sh_comps
 
-            # ── Phase 2: Convert once — HSLuv ──
-            lo_hsluv = to_hsluv((lo_r, lo_g, lo_b))
-            ill_hsluv = to_hsluv((ill_r, ill_g, ill_b))
-            sh_hsluv = to_hsluv((sh_r, sh_g, sh_b))
+            # ── Phase 2: Convert once — HSLuv (cached) ──
+            _cache = getattr(self, '_hsluv_cache', None)
+            _lo_key = (round(lo_r, 5), round(lo_g, 5), round(lo_b, 5))
+            _ill_key = (round(ill_r, 5), round(ill_g, 5), round(ill_b, 5))
+            _sh_key = (round(sh_r, 5), round(sh_g, 5), round(sh_b, 5))
+            if _cache is None:
+                _cache = ({}, {}, {})
+                self._hsluv_cache = _cache
+            lo_hsluv = _cache[0].get(_lo_key) or to_hsluv((lo_r, lo_g, lo_b))
+            _cache[0][_lo_key] = lo_hsluv
+            ill_hsluv = _cache[1].get(_ill_key) or to_hsluv((ill_r, ill_g, ill_b))
+            _cache[1][_ill_key] = ill_hsluv
+            sh_hsluv = _cache[2].get(_sh_key) or to_hsluv((sh_r, sh_g, sh_b))
+            _cache[2][_sh_key] = sh_hsluv
 
             # ── Phase 4: Update main swatch buttons ──
             for i, btn in enumerate(self.color_btns):
@@ -2474,6 +2490,13 @@ class ColorManager(QWidget):
             _t1 = time.perf_counter()
             self._refresh_chip_borders()
             _t1 = time.perf_counter()
+            _swatch_key = (round(lo_r, 4), round(lo_g, 4), round(lo_b, 4),
+                           round(ill_r, 4), round(ill_g, 4), round(ill_b, 4),
+                           round(sh_r, 4), round(sh_g, 4), round(sh_b, 4))
+            _prev_swatch = getattr(self, '_prev_swatch_key', None)
+            _swatch_changed = (_swatch_key != _prev_swatch)
+            self._prev_swatch_key = _swatch_key
+
             if hasattr(self, "balance_hint"):
                 self.balance_hint.refresh(
                     self.app.local_colors,
@@ -2482,21 +2505,22 @@ class ColorManager(QWidget):
                     on_select=self._on_cluster_legend_clicked if hasattr(self, '_on_cluster_legend_clicked') else None,
                 )
             # ── Phase 5: Pass pre-computed values to callees ──
-            _t1 = time.perf_counter()
-            self.update_value_range(
-                lo_hsluv=lo_hsluv, ill_hsluv=ill_hsluv, sh_hsluv=sh_hsluv,
-                lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
-            )
-            _t1 = time.perf_counter()
-            self.update_halftone_grid(
-                lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
-                lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
-            )
-            _t1 = time.perf_counter()
-            self.update_health_checker(
-                lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
-                lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
-            )
+            if _swatch_changed:
+                _t1 = time.perf_counter()
+                self.update_value_range(
+                    lo_hsluv=lo_hsluv, ill_hsluv=ill_hsluv, sh_hsluv=sh_hsluv,
+                    lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
+                )
+                _t1 = time.perf_counter()
+                self.update_halftone_grid(
+                    lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
+                    lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
+                )
+                _t1 = time.perf_counter()
+                self.update_health_checker(
+                    lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
+                    lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
+                )
             # Only update journey strip if no chip is selected
             # This prevents the indicator from being cleared
             _t1 = time.perf_counter()
@@ -2506,12 +2530,39 @@ class ColorManager(QWidget):
 
             # ── Sync color wheel to current foreground ──
             try:
-                _fg = self.app.current_color()
-                _r, _g, _b, _a = get_managed_color_comps(_fg)
-                self.color_wheel.set_from_rgb(_r, _g, _b, _a)
-                state = self.color_wheel.current_state()
-                self._sync_wheel_inputs(state)
-                self._update_harmony_chips()
+                if not self._picker_dragging and not self._l_slider_dragging and not self._c_slider_dragging:
+                    try:
+                        _fg = self.app.foregroundColor()
+                    except Exception:
+                        _fg = self.app.current_color()
+                    _r, _g, _b, _a = get_managed_color_comps(_fg)
+                    _lfr = self._last_fg_rgb
+                    _match_fg = (_lfr is not None and (abs(_r - _lfr[0]) < 0.005 and
+                                             abs(_g - _lfr[1]) < 0.005 and
+                                             abs(_b - _lfr[2]) < 0.005))
+                    if not _match_fg:
+                        _ws = self.color_wheel.current_state()
+                        try:
+                            _wr, _wg, _wb = _oklch_to_rgb_clipped(_ws.L, _ws.C, _ws.H)
+                            _close = (abs(_r - _wr) < 0.01 and
+                                      abs(_g - _wg) < 0.01 and
+                                      abs(_b - _wb) < 0.01)
+                        except Exception:
+                            _close = False
+                        if not _close:
+                            self.color_wheel._syncing_from_code = True
+                            try:
+                                self.color_wheel.set_from_rgb(_r, _g, _b, _a)
+                            finally:
+                                self.color_wheel._syncing_from_code = False
+                            state = self.color_wheel.current_state()
+                            _rr, _rg, _rb = _oklch_to_rgb_clipped(state.L, state.C, state.H)
+                            self._last_fg_rgb = (_rr, _rg, _rb)
+                            self._sync_wheel_inputs(state)
+                            self._update_harmony_chips()
+                        else:
+                            _wr, _wg, _wb = _oklch_to_rgb_clipped(_ws.L, _ws.C, _ws.H)
+                            self._last_fg_rgb = (_wr, _wg, _wb)
             except Exception:
                 pass
 
@@ -2693,7 +2744,9 @@ class ColorManager(QWidget):
         btn.set_border("#DBBC7F", 3)
         self.last_selected_btn = btn
         try:
+            _r, _g, _b = btn.color.redF(), btn.color.greenF(), btn.color.blueF()
             self.app.try_set_foreground_color(q_to_managed_color(self.app.canvas, btn.color))
+            self._last_fg_rgb = (_r, _g, _b)
             self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
         except Exception:
             pass
@@ -2707,6 +2760,8 @@ class ColorManager(QWidget):
             self.auto_mix_engine.set_base_color_from_pick(r, g, b)
 
     def _on_picker_pick_started(self):
+        self._picker_fg_timer.stop()
+        self._pending_picker_color = None
         self._picker_dragging = True
 
     def _on_picker_color_changed(self, L, C, H_rad, A):
@@ -2717,32 +2772,35 @@ class ColorManager(QWidget):
         self._update_harmony_chips()
 
     def _apply_picker_fg(self):
-        L, C, H_rad = self._pending_picker_color[:3]
+        L, C, H_rad, A = self._pending_picker_color
         try:
-            r, g, b = _oklch_to_rgb(L, C, H_rad)
+            r, g, b = _oklch_to_rgb_clipped(L, C, H_rad)
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
+            self._last_fg_rgb = (r, g, b)
             self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
-            self._sync_wheel_inputs(OklchColorState(L, C, H_rad))
+            self._sync_wheel_inputs(OklchColorState(L, C, H_rad, A))
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
             self._show_status(f"✓ {hex_color}", level="success")
-        except Exception:
+        except Exception as e:
             self._show_status("Color pick failed", 3000, "error")
 
     def _on_picker_pick_ended(self):
         self._picker_dragging = False
         self._picker_fg_timer.stop()
+        self._pending_picker_color = None
         self._update_harmony_chips()
         try:
             state = self.color_wheel.current_state()
-            r, g, b = _oklch_to_rgb(state.L, state.C, state.H)
+            r, g, b = _oklch_to_rgb_clipped(state.L, state.C, state.H)
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
+            self._last_fg_rgb = (r, g, b)
             self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
             self._sync_wheel_inputs(state)
             hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
             self._show_status(f"✓ {hex_color}", level="success")
-        except Exception:
+        except Exception as e:
             pass
 
     def _on_harmony_mode_changed(self, mode):
@@ -2763,9 +2821,17 @@ class ColorManager(QWidget):
         if 0 <= idx < len(colors):
             L, C, H, r, g, b = colors[idx]
             try:
+                self.color_wheel._syncing_from_code = True
+                try:
+                    self.color_wheel.set_color(L, C, H, self.color_wheel._state.A)
+                finally:
+                    self.color_wheel._syncing_from_code = False
+                self._sync_wheel_inputs(self.color_wheel.current_state())
                 color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
                 self.app.try_set_foreground_color(color)
+                self._last_fg_rgb = (r, g, b)
                 self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
+                self._update_harmony_chips()
                 hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
                 self._show_status(f"✓ {hex_color}", level="success")
             except Exception:
@@ -2791,27 +2857,101 @@ class ColorManager(QWidget):
             btn.clicked.connect(lambda checked, idx=i: self._on_harmony_chip_clicked(idx))
             layout.addWidget(btn)
 
-    def _on_l_slider_changed(self, value):
-        if getattr(self, '_syncing_wheel', False):
-            return
-        L = value / 100.0
-        state = self.color_wheel.current_state()
-        self.color_wheel.set_color(L, state.C, state.H, state.A)
-        self._l_val_lbl.setText(f"{L:.2f}")
-        self._pending_picker_color = (L, state.C, state.H, state.A)
-        self._picker_fg_timer.start()
+    def _on_l_drag_started(self):
+        self._l_slider_dragging = True
+        self.color_wheel._skip_overlay = True
+
+    def _on_l_drag_ended(self):
+        self._l_slider_dragging = False
+        self.color_wheel._skip_overlay = False
+        self._apply_l_fg()
+        self.color_wheel.update()
         self._update_harmony_chips()
+
+    def _apply_l_fg_drag(self):
+        try:
+            ws = self.color_wheel._state
+            r, g, b = _oklch_to_rgb_clipped(ws.L, ws.C, ws.H)
+            color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(color)
+            self._last_fg_rgb = (r, g, b)
+        except Exception as e:
+            self._show_status(f"L slider: {e}", level="warning")
+
+    def _apply_l_fg(self):
+        try:
+            ws = self.color_wheel._state
+            r, g, b = _oklch_to_rgb_clipped(ws.L, ws.C, ws.H)
+            color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(color)
+            self._last_fg_rgb = (r, g, b)
+            self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
+        except Exception as e:
+            self._show_status(f"L slider: {e}", level="warning")
+
+    def _on_l_changed(self, L):
+        ws = self.color_wheel._state
+        self.color_wheel._syncing_from_code = True
+        try:
+            self.color_wheel.set_color(L, ws.C, ws.H, ws.A)
+        finally:
+            self.color_wheel._syncing_from_code = False
+
+    def _on_c_drag_started(self):
+        self._c_slider_dragging = True
+        self.color_wheel._skip_overlay = True
+
+    def _on_c_drag_ended(self):
+        self._c_slider_dragging = False
+        self.color_wheel._skip_overlay = False
+        self._apply_c_fg()
+        self.color_wheel.update()
+        self._update_harmony_chips()
+
+    def _apply_c_fg_drag(self):
+        try:
+            ws = self.color_wheel._state
+            r, g, b = _oklch_to_rgb_clipped(ws.L, ws.C, ws.H)
+            color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(color)
+            self._last_fg_rgb = (r, g, b)
+        except Exception as e:
+            self._show_status(f"C slider: {e}", level="warning")
+
+    def _apply_c_fg(self):
+        try:
+            ws = self.color_wheel._state
+            r, g, b = _oklch_to_rgb_clipped(ws.L, ws.C, ws.H)
+            color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(color)
+            self._last_fg_rgb = (r, g, b)
+            self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
+        except Exception as e:
+            self._show_status(f"C slider: {e}", level="warning")
+
+    def _on_c_changed(self, C):
+        ws = self.color_wheel._state
+        self.color_wheel._syncing_from_code = True
+        try:
+            self.color_wheel.set_color(ws.L, C, ws.H, ws.A)
+        finally:
+            self.color_wheel._syncing_from_code = False
+
 
     def _on_hex_edit(self):
         hex_str = self._hex_input.text().strip()
-        if not hex_str.startswith('#') or len(hex_str) < 7:
+        if not hex_str.startswith('#') or len(hex_str) != 7:
             return
         try:
             qc = QColor(hex_str)
             if not qc.isValid():
                 return
             r, g, b = qc.redF(), qc.greenF(), qc.blueF()
-            self.color_wheel.set_from_rgb(r, g, b)
+            self.color_wheel._syncing_from_code = True
+            try:
+                self.color_wheel.set_from_rgb(r, g, b)
+            finally:
+                self.color_wheel._syncing_from_code = False
             state = self.color_wheel.current_state()
             self._sync_wheel_inputs(state)
             self._pending_picker_color = (state.L, state.C, state.H, state.A)
@@ -2821,14 +2961,23 @@ class ColorManager(QWidget):
 
     def _on_hca_edit(self):
         try:
-            H_deg = float(self._h_input.text().strip())
-            C_val = float(self._c_input.text().strip())
-            A_pct = float(self._a_input.text().strip())
+            h_text = self._h_input.text().strip()
+            c_text = self._c_input.text().strip()
+            a_text = self._a_input.text().strip()
+            if not h_text or not c_text or not a_text:
+                return
+            H_deg = float(h_text)
+            C_val = float(c_text)
+            A_pct = float(a_text)
             H_rad = math.radians(H_deg % 360)
-            C_val = max(0.0, min(0.47, C_val))
+            C_val = max(0.0, min(self.color_wheel._state.c_max, C_val))
             A = max(0.0, min(1.0, A_pct / 100.0))
             state = self.color_wheel.current_state()
-            self.color_wheel.set_color(state.L, C_val, H_rad, A)
+            self.color_wheel._syncing_from_code = True
+            try:
+                self.color_wheel.set_color(state.L, C_val, H_rad, A)
+            finally:
+                self.color_wheel._syncing_from_code = False
             self._sync_wheel_inputs(self.color_wheel.current_state())
             self._pending_picker_color = (state.L, C_val, H_rad, A)
             self._picker_fg_timer.start()
@@ -2836,17 +2985,16 @@ class ColorManager(QWidget):
             pass
 
     def _sync_wheel_inputs(self, state):
-        self._syncing_wheel = True
         try:
             self._hex_input.setText(_qcolor_to_hex(QColor.fromRgbF(
-                *(_oklch_to_rgb(state.L, state.C, state.H)))))
+                *(_oklch_to_rgb_clipped(state.L, state.C, state.H)))))
             self._h_input.setText(f"{math.degrees(state.H) % 360:.0f}")
             self._c_input.setText(f"{state.C:.3f}")
             self._a_input.setText(f"{state.A * 100:.0f}")
-            self._l_slider.setValue(round(state.L * 100))
-            self._l_val_lbl.setText(f"{state.L:.2f}")
-        finally:
-            self._syncing_wheel = False
+            self._l_slider_widget.set_color(state.L, state.C, state.H)
+            self._c_slider_widget.set_color(state.L, state.C, state.H)
+        except Exception:
+            pass
 
     def _show_status(self, message: str, duration_ms: int = 2000, level: str = "info"):
         if hasattr(self, '_notif') and self._notif is not None:
