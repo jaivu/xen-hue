@@ -1,0 +1,325 @@
+"""Bounded OKLCH slider base class with gamut-aware valid range visualization.
+
+Provides gray inactive regions, gradient active region, boundary markers,
+animated boundary transitions, and clamped handle behavior.
+"""
+
+import math
+
+try:
+    from PyQt6.QtCore import Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer, QPropertyAnimation, QEasingCurve
+    from PyQt6.QtGui import (QPainter, QColor, QPen, QLinearGradient,
+                             QBrush, QPixmap, QFont, QPainterPath)
+    from PyQt6.QtWidgets import QWidget
+except ImportError:
+    from PyQt5.QtCore import Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer, QPropertyAnimation, QEasingCurve
+    from PyQt5.QtGui import (QPainter, QColor, QPen, QLinearGradient,
+                             QBrush, QPixmap, QFont, QPainterPath)
+    from PyQt5.QtWidgets import QWidget
+
+_GRAY_BG = QColor(45, 52, 57)        # #2D3439 — inactive regions
+_BOUNDARY_COLOR = QColor(64, 80, 90)  # #40505A — boundary markers
+_HANDLE_OUTER = QColor(255, 255, 255, 200)
+_HANDLE_INNER = QColor(45, 52, 57)
+_LABEL_COLOR = QColor(133, 146, 137)
+_VAL_COLOR = QColor(211, 198, 170)
+_LABEL_FONT = QFont("sans-serif", 8)
+_VAL_FONT = QFont("sans-serif", 8)
+_ANIM_DURATION_MS = 150
+
+
+class _BoundedSliderBase(QWidget):
+    """Abstract base for OKLCH bounded sliders.
+
+    Subclasses implement:
+        _label() -> str
+        _value_str() -> str
+        _compute_valid_range() -> (lo, hi) in value space
+        _build_gradient_stops(w) -> [(t, QColor)]  t in [0,1]
+        _value_to_pos(val, tx, tw) -> pixel x
+        _pos_to_value(px, tx, tw) -> value
+    """
+
+    valueChanged = pyqtSignal(float)
+    dragStarted = pyqtSignal()
+    dragEnded = pyqtSignal()
+
+    TRACK_H = 14
+    _GRAD_STOPS = 256
+    LABEL_W = 14
+    VALUE_W = 32
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._dragging = False
+        self._fg_drag_cb = None
+        self._fg_release_cb = None
+
+        self._gradient_img = None
+        self._gradient_key = None
+
+        self._valid_lo = 0.0
+        self._valid_hi = 1.0
+        self._anim_lo = 0.0
+        self._anim_hi = 1.0
+        self._boundary_key = None
+
+        self._anim_lo_raw = 0.0
+        self._anim_hi_raw = 1.0
+        self._anim = None
+
+        self._fg_timer = QTimer(self)
+        self._fg_timer.setSingleShot(True)
+        self._fg_timer.setInterval(16)
+        self._fg_timer.timeout.connect(self._tick_fg)
+
+        self.setFixedHeight(24)
+        self.setMinimumWidth(100)
+        self.setCursor(Qt.PointingHandCursor)
+
+    # ── Abstract interface ──────────────────────────────────────────────
+
+    def _label(self):
+        raise NotImplementedError
+
+    def _value_str(self):
+        raise NotImplementedError
+
+    def _compute_valid_range(self):
+        raise NotImplementedError
+
+    def _build_gradient_stops(self, w):
+        raise NotImplementedError
+
+    def _value_to_pos(self, val, tx, tw):
+        raise NotImplementedError
+
+    def _pos_to_value(self, px, tx, tw):
+        raise NotImplementedError
+
+    # ── Public API (same as before) ─────────────────────────────────────
+
+    def set_fg_callbacks(self, drag_cb, release_cb):
+        self._fg_drag_cb = drag_cb
+        self._fg_release_cb = release_cb
+
+    @property
+    def dragging(self):
+        return self._dragging
+
+    # ── Track geometry ──────────────────────────────────────────────────
+
+    def _track_rect(self):
+        w = self.width()
+        x0 = self.LABEL_W + 4
+        x1 = w - self.VALUE_W - 4
+        return x0, max(0, x1 - x0)
+
+    # ── Gradient cache ──────────────────────────────────────────────────
+
+    def _ensure_gradient(self, w, th):
+        key = self._gradient_cache_key(w, th)
+        if self._gradient_key == key and self._gradient_img is not None:
+            return
+        self._rebuild_gradient(w, th)
+        self._gradient_key = key
+
+    def _gradient_cache_key(self, w, th):
+        return (round(self._H, 6), round(self._C, 6), round(self._get_cmax(), 6), w, th)
+
+    def _get_cmax(self):
+        return 0.37
+
+    def _rebuild_gradient(self, w, th):
+        stops = self._build_gradient_stops(w)
+        grad = QLinearGradient(0, 0, w, 0)
+        for t, color in stops:
+            grad.setColorAt(t, color)
+        px = QPixmap(w, th)
+        px.fill(Qt.transparent)
+        dp = QPainter(px)
+        dp.setPen(Qt.NoPen)
+        dp.setBrush(QBrush(grad))
+        dp.drawRoundedRect(0, 0, w, th, 3, 3)
+        dp.end()
+        self._gradient_img = px.toImage()
+
+    # ── Boundary animation ──────────────────────────────────────────────
+
+    def _update_boundaries(self):
+        lo, hi = self._compute_valid_range()
+        if abs(lo - self._valid_lo) < 1e-6 and abs(hi - self._valid_hi) < 1e-6:
+            return
+        self._valid_lo = lo
+        self._valid_hi = hi
+        self._animate_boundaries(lo, hi)
+
+    def _animate_boundaries(self, target_lo, target_hi):
+        if self._anim is not None:
+            self._anim.stop()
+        self._anim_lo_raw = self._anim_lo
+        self._anim_hi_raw = self._anim_hi
+        self._anim = QPropertyAnimation(self, b"_anim_lo_raw")
+        self._anim.setDuration(_ANIM_DURATION_MS)
+        self._anim.setStartValue(self._anim_lo_raw)
+        self._anim.setEndValue(target_lo)
+        self._anim.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._anim_hi_target = target_hi
+        self._anim.finished.connect(self._on_anim_finished)
+        self._anim.start()
+
+    def _on_anim_finished(self):
+        self._anim_lo = self._valid_lo
+        self._anim_hi = self._valid_hi
+        self._anim_lo_raw = self._valid_lo
+        self._anim_hi_raw = self._valid_hi
+        self._anim = None
+        self.update()
+
+    def _get_anim_lo_raw(self):
+        return self._anim_lo_raw
+
+    def _set_anim_lo_raw(self, val):
+        self._anim_lo_raw = val
+        # Also advance hi proportionally
+        span = self._anim_hi - self._anim_lo
+        if span > 1e-6:
+            t = (val - self._anim_lo) / span if abs(self._anim_hi - self._anim_lo) > 1e-6 else 0.0
+            self._anim_hi_raw = val + span  # keep span, shift both
+        self.update()
+
+    _anim_lo_raw_prop = property(_get_anim_lo_raw, _set_anim_lo_raw)
+
+    def _get_anim_hi_raw(self):
+        return self._anim_hi_raw
+
+    def _set_anim_hi_raw(self, val):
+        self._anim_hi_raw = val
+        self.update()
+
+    _anim_hi_raw_prop = property(_get_anim_hi_raw, _set_anim_hi_raw)
+
+    def _current_lo(self):
+        return self._anim_lo_raw if self._anim is not None else self._valid_lo
+
+    def _current_hi(self):
+        return self._anim_hi_raw if self._anim is not None else self._valid_hi
+
+    # ── Painting ────────────────────────────────────────────────────────
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        w, h = self.width(), self.height()
+        cy = h / 2.0
+        th = self.TRACK_H
+        ty = cy - th / 2.0
+
+        # Label
+        p.setFont(_LABEL_FONT)
+        p.setPen(_LABEL_COLOR)
+        p.drawText(QRectF(0, 0, self.LABEL_W, h), Qt.AlignCenter, self._label())
+
+        tx, tw = self._track_rect()
+        if tw > 0:
+            self._ensure_gradient(tw, th)
+
+            lo_px = self._value_to_pos(self._current_lo(), tx, tw)
+            hi_px = self._value_to_pos(self._current_hi(), tx, tw)
+            lo_px = max(tx, min(tx + tw, lo_px))
+            hi_px = max(tx, min(tx + tw, hi_px))
+
+            p.setPen(Qt.NoPen)
+
+            # Gray inactive regions
+            if lo_px > tx + 1:
+                p.setBrush(QBrush(_GRAY_BG))
+                p.drawRoundedRect(tx, int(ty), int(lo_px - tx), th, 3, 3)
+            if hi_px < tx + tw - 1:
+                p.setBrush(QBrush(_GRAY_BG))
+                p.drawRoundedRect(int(hi_px), int(ty), int(tx + tw - hi_px), th, 3, 3)
+
+            # Gradient active region (clipped)
+            if hi_px - lo_px > 1:
+                p.save()
+                clip_path = QPainterPath()
+                clip_path.addRoundedRect(QRectF(lo_px, ty, hi_px - lo_px, th), 3, 3)
+                p.setClipPath(clip_path)
+                p.setBrush(QBrush(self._gradient_img))
+                p.drawRect(QRectF(tx, ty, tw, th))
+                p.restore()
+
+            # Boundary markers
+            for bx in (lo_px, hi_px):
+                if tx + 2 < bx < tx + tw - 2:
+                    p.setPen(QPen(_BOUNDARY_COLOR, 1.0))
+                    p.drawLine(QPointF(bx, ty + 1), QPointF(bx, ty + th - 1))
+
+            # Handle
+            val = self._get_value()
+            hx = self._value_to_pos(val, tx, tw)
+            hx = max(lo_px + 4, min(hi_px - 4, hx))
+            p.setPen(QPen(QColor(255, 255, 255), 2.0))
+            p.drawLine(QPointF(hx, ty), QPointF(hx, ty + th))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(_HANDLE_OUTER))
+            p.drawEllipse(QPointF(hx, cy), 4, 4)
+            p.setBrush(QBrush(_HANDLE_INNER))
+            p.drawEllipse(QPointF(hx, cy), 2, 2)
+
+        # Value text
+        p.setFont(_VAL_FONT)
+        p.setPen(_VAL_COLOR)
+        p.drawText(QRectF(w - self.VALUE_W, 0, self.VALUE_W, h),
+                   Qt.AlignCenter, self._value_str())
+        p.end()
+
+    # ── Mouse interaction ───────────────────────────────────────────────
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._dragging = True
+            self.grabMouse()
+            self._snap(event.pos().x())
+            self.dragStarted.emit()
+            if self._fg_drag_cb:
+                self._fg_drag_cb()
+            self._fg_timer.start()
+
+    def mouseMoveEvent(self, event):
+        if self._dragging:
+            self._snap(event.pos().x())
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._dragging:
+            self._fg_timer.stop()
+            self.releaseMouse()
+            self._dragging = False
+            self.dragEnded.emit()
+
+    def _snap(self, x):
+        tx, tw = self._track_rect()
+        if tw <= 0:
+            return
+        val = self._pos_to_value(x, tx, tw)
+        lo = self._current_lo()
+        hi = self._current_hi()
+        val = max(lo, min(hi, val))
+        old = self._get_value()
+        if abs(val - old) < (hi - lo) / max(tw, 1) * 0.5:
+            return
+        self._set_value(val)
+        self.update()
+        self.valueChanged.emit(val)
+
+    def _tick_fg(self):
+        if self._fg_drag_cb:
+            self._fg_drag_cb()
+        self._fg_timer.start()
+
+    def sizeHint(self):
+        return QSize(200, 24)
+
+    def minimumSizeHint(self):
+        return QSize(100, 24)

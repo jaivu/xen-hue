@@ -13,6 +13,7 @@ from .inline_value_slider import InlineValueSlider
 from .parameter_slider import ParameterSlider
 from .color_wheel import ColorWheelWidget
 from .l_slider import LSliderWidget
+from .c_slider import CSliderWidget
 from .color_widgets import (
     JourneyChip, MiniChip, IconManager, HoverIconBtn,
     CategoryButton, MaterialCycler, CollapsibleSection,
@@ -34,6 +35,7 @@ __all__ = [
     'ParameterSlider',
     'ColorWheelWidget',
     'LSliderWidget',
+    'CSliderWidget',
     'JourneyChip', 'MiniChip', 'IconManager', 'HoverIconBtn',
     'CategoryButton', 'MaterialCycler', 'CollapsibleSection',
     'create_divider', 'ColorBtn',
