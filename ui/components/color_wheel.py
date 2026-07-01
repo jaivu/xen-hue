@@ -67,8 +67,9 @@ class ColorWheelWidget(QWidget):
         self._geom_cache = None
         self._geom_key = None
 
-        self.setMinimumSize(160, 200)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMinimumWidth(160)
+        self.setFixedHeight(350)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     @property
     def harmony_mode(self):
@@ -147,10 +148,10 @@ class ColorWheelWidget(QWidget):
             p.end()
 
     def sizeHint(self):
-        return QSize(220, 220)
+        return QSize(220, 350)
 
     def minimumSizeHint(self):
-        return QSize(160, 200)
+        return QSize(160, 350)
 
     def _ensure_wheel(self, size):
         L_q = round(self._state.L * 50) / 50.0
