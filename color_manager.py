@@ -680,8 +680,11 @@ class ColorManager(QWidget):
         harmony_row.addWidget(self._harmony_angle_slider, 1)
         left_side.addLayout(harmony_row)
 
+        # ── COLOR WHEEL SECTION (collapsible) ──
+        self._color_wheel_section = CollapsibleSection("COLOR WHEEL")
+
         # Color wheel
-        left_side.addWidget(self.color_wheel, 1)
+        self._color_wheel_section.content_layout.addWidget(self.color_wheel, 1)
 
         # Harmony chips row
         self._harmony_chips_layout = QHBoxLayout()
@@ -690,7 +693,7 @@ class ColorManager(QWidget):
         self._harmony_chips_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._harmony_chips_container = QWidget()
         self._harmony_chips_container.setLayout(self._harmony_chips_layout)
-        left_side.addWidget(self._harmony_chips_container)
+        self._color_wheel_section.content_layout.addWidget(self._harmony_chips_container)
 
         # L slider
         self._l_slider_widget = LSliderWidget(initial_L=0.65)
@@ -711,7 +714,7 @@ class ColorManager(QWidget):
         sliders_row.setSpacing(4)
         sliders_row.addWidget(self._l_slider_widget, 1)
         sliders_row.addWidget(self._c_slider_widget, 1)
-        left_side.addLayout(sliders_row)
+        self._color_wheel_section.content_layout.addLayout(sliders_row)
 
         # Input row: HEX, H, C, A
         input_row = QHBoxLayout()
@@ -767,7 +770,9 @@ class ColorManager(QWidget):
         input_row.addWidget(self._a_input)
 
         input_row.addStretch()
-        left_side.addLayout(input_row)
+        self._color_wheel_section.content_layout.addLayout(input_row)
+
+        left_side.addWidget(self._color_wheel_section)
 
         self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
         self._build_hue_journey_ui()
