@@ -639,6 +639,9 @@ class ColorManager(QWidget):
         left_side = QVBoxLayout()
         left_side.setSpacing(0)
 
+        # ── COLOR WHEEL SECTION (collapsible) ──
+        self._color_wheel_section = CollapsibleSection("COLOR WHEEL")
+
         # Harmony mode buttons row
         harmony_row = QHBoxLayout()
         harmony_row.setSpacing(4)
@@ -678,10 +681,7 @@ class ColorManager(QWidget):
         self._harmony_angle_lbl.setVisible(False)
         harmony_row.addWidget(self._harmony_angle_lbl)
         harmony_row.addWidget(self._harmony_angle_slider, 1)
-        left_side.addLayout(harmony_row)
-
-        # ── COLOR WHEEL SECTION (collapsible) ──
-        self._color_wheel_section = CollapsibleSection("COLOR WHEEL")
+        self._color_wheel_section.content_layout.addLayout(harmony_row)
 
         # Color wheel
         self._color_wheel_section.content_layout.addWidget(self.color_wheel, 1)
