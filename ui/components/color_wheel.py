@@ -29,7 +29,7 @@ except ImportError:
     np = None
     _HAS_NUMPY = False
 
-_WHEEL_RES = 128
+_WHEEL_SS = 2  # supersample factor for sharp rendering
 
 class OklchColorState:
     __slots__ = ('L', 'C', 'H', 'A', 'c_max', 'p3_mode')
@@ -68,7 +68,7 @@ class ColorWheelWidget(QWidget):
         self._geom_key = None
 
         self.setMinimumWidth(160)
-        self.setFixedHeight(350)
+        self.setFixedHeight(200)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     @property
@@ -135,7 +135,7 @@ class ColorWheelWidget(QWidget):
             w, h = self.width(), self.height()
             size = min(w, h)
             cx, cy = w / 2.0, h / 2.0
-            max_r = (_WHEEL_RES / 2.0 - 1) * size / _WHEEL_RES
+            max_r = size / 2.0 - 1
             if not self._skip_overlay:
                 self._ensure_wheel(size)
             if self._wheel_img is not None:
@@ -148,17 +148,17 @@ class ColorWheelWidget(QWidget):
             p.end()
 
     def sizeHint(self):
-        return QSize(220, 350)
+        return QSize(220, 200)
 
     def minimumSizeHint(self):
-        return QSize(160, 350)
+        return QSize(160, 200)
 
     def _ensure_wheel(self, size):
         L_q = round(self._state.L * 50) / 50.0
-        key = (L_q, self._state.c_max)
+        key = (L_q, self._state.c_max, size)
         if self._wheel_img is not None and self._wheel_key == key:
             return
-        rs = _WHEEL_RES
+        rs = size * _WHEEL_SS
         cmax = self._state.c_max
         if _HAS_NUMPY:
             img = self._ensure_wheel_numpy(rs, L_q, cmax)
@@ -212,7 +212,8 @@ class ColorWheelWidget(QWidget):
         ri = np.clip(r_srgb * 255, 0, 255).astype(np.uint8)
         gi = np.clip(g_srgb * 255, 0, 255).astype(np.uint8)
         bi = np.clip(b_srgb * 255, 0, 255).astype(np.uint8)
-        alpha = np.where(mask, 255, 0).astype(np.uint8)
+        alpha_f = np.clip((mr - rad + 1.0) / 1.5, 0.0, 1.0)
+        alpha = (alpha_f * 255).astype(np.uint8)
         buf = np.zeros((rs, rs, 4), dtype=np.uint8)
         buf[:, :, 0] = bi
         buf[:, :, 1] = gi
@@ -231,19 +232,21 @@ class ColorWheelWidget(QWidget):
                 dx = px - ctr
                 dy = py - ctr
                 rad = math.sqrt(dx * dx + dy * dy)
-                if rad > mr:
+                alpha = max(0.0, min(1.0, (mr - rad + 1.0) / 1.5))
+                if alpha <= 0:
                     continue
                 hue = math.atan2(dy, dx)
                 if hue < 0:
                     hue += 2 * math.pi
-                ch = (rad / mr) * cmax
+                ch = (rad / mr) * cmax if rad <= mr else cmax
                 try:
                     rr, gg, bb = oklch_to_rgb_clipped(L, ch, hue)
-                    img.setPixel(px, py, QColor(
+                    img.setPixelColor(px, py, QColor(
                         max(0, min(255, int(rr * 255))),
                         max(0, min(255, int(gg * 255))),
                         max(0, min(255, int(bb * 255))),
-                    ).rgb())
+                        int(alpha * 255),
+                    ))
                 except Exception:
                     pass
         return img
@@ -370,7 +373,7 @@ class ColorWheelWidget(QWidget):
         w, h = self.width(), self.height()
         cx, cy = w / 2.0, h / 2.0
         size = min(w, h)
-        max_r = (_WHEEL_RES / 2.0 - 1) * size / _WHEEL_RES
+        max_r = size / 2.0 - 1
         dx = pos.x() - cx
         dy = pos.y() - cy
         rad = math.sqrt(dx * dx + dy * dy)
