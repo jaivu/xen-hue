@@ -50,9 +50,15 @@ class ColorEngine:
         This is the core color computation - where the base color is transformed
         into 4 variations based on lighting and material properties.
         """
-        # ⚡ PERFORMANCE FIX #2: Cache output by input hash
+        # Cache check — skip if slots unchanged
+        try:
+            mc = self.state.active_local_color
+            r, g, b, _ = get_managed_color_comps(mc)
+            color_key = (round(r, 5), round(g, 5), round(b, 5))
+        except Exception:
+            color_key = (0.5, 0.5, 0.5)
         cache_key = (
-            id(self.state.active_local_color),
+            color_key,
             self.state.main_light.intensity,
             self.state.ambient_light.intensity,
             self.state.surface_roughness,

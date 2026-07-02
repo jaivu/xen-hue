@@ -95,6 +95,7 @@ class BalanceHint(QWidget):
         super().__init__(parent)
         self._visible = False
         self._cache_key = 0
+        self._slot_rgbs = []  # cached RGB per slot for fast change detection
         self._label = QLabel("")
         self._label.setStyleSheet("QLabel{font-size:7px;color:#555;font-style:italic;}")
         layout = QVBoxLayout(self)
@@ -115,26 +116,30 @@ class BalanceHint(QWidget):
             self._strip.set_colors([])
             return
         
-        # Cache check — skip if slots unchanged
-        key = hash(tuple(
-            tuple(round(c, 4) for c in (get_managed_color_comps(s.color)[:3] if s.color is not None else s._raw_rgba[:3] if s._raw_rgba is not None else (0.5, 0.5, 0.5)))
-            for s in slots
-        ))
-        if key == self._cache_key:
+        # Fast change detection — compare cached RGB values
+        new_rgbs = []
+        changed = len(self._slot_rgbs) != len(slots)
+        for i, s in enumerate(slots):
+            if s.color is not None:
+                r, g, b = get_managed_color_comps(s.color)[:3]
+            elif s._raw_rgba is not None:
+                r, g, b = s._raw_rgba[:3]
+            else:
+                r, g, b = (0.5, 0.5, 0.5)
+            new_rgbs.append((r, g, b))
+            if not changed and i < len(self._slot_rgbs):
+                old_r, old_g, old_b = self._slot_rgbs[i]
+                if abs(r - old_r) > 1e-4 or abs(g - old_g) > 1e-4 or abs(b - old_b) > 1e-4:
+                    changed = True
+        self._slot_rgbs = new_rgbs
+
+        if not changed:
             return
-        self._cache_key = key
         
         colors = []
         weights = []
-        for slot in slots:
-            if slot.color is not None:
-                r, g, b, a = get_managed_color_comps(slot.color)
-            elif slot._raw_rgba is not None:
-                r, g, b, a = slot._raw_rgba
-            else:
-                r, g, b, a = (0.5, 0.5, 0.5, 1.0)
+        for r, g, b in new_rgbs:
             h, s, v = to_hsluv((r, g, b))
-            # Visual weight: saturation * brightness
             weight = s * 0.7 + v * 0.3
             colors.append((r, g, b))
             weights.append(weight)

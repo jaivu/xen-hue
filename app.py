@@ -442,16 +442,17 @@ class App:
         if max(dR, dG, dB) > THRESHOLD:
             color_changed = True
 
-        try:
-            actual = self.foregroundColor()
-            actual_rgb = get_managed_color_comps(actual)[:3]
-            dR = abs(actual_rgb[0] - old_rgb[0])
-            dG = abs(actual_rgb[1] - old_rgb[1])
-            dB = abs(actual_rgb[2] - old_rgb[2])
-            if max(dR, dG, dB) > THRESHOLD:
-                color_changed = True
-        except Exception:
-            pass
+        if self._state.auto_mix_enabled:
+            try:
+                actual = self.foregroundColor()
+                actual_rgb = get_managed_color_comps(actual)[:3]
+                dR = abs(actual_rgb[0] - old_rgb[0])
+                dG = abs(actual_rgb[1] - old_rgb[1])
+                dB = abs(actual_rgb[2] - old_rgb[2])
+                if max(dR, dG, dB) > THRESHOLD:
+                    color_changed = True
+            except Exception:
+                pass
 
         if self._state.active_local_idx >= 0:
             try:

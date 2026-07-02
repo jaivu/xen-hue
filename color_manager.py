@@ -2844,13 +2844,33 @@ class ColorManager(QWidget):
 
     def _update_harmony_chips(self):
         layout = self._harmony_chips_layout
+        colors = self.color_wheel.harmony_colors()
+        n = len(colors)
+
+        # Reuse existing buttons if count matches
+        existing = []
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item and item.widget():
+                existing.append(item.widget())
+
+        if len(existing) == n:
+            for i, (L, C, H, r, g, b) in enumerate(colors):
+                btn = existing[i]
+                ri, gi, bi = max(0, min(255, int(r * 255))), max(0, min(255, int(g * 255))), max(0, min(255, int(b * 255)))
+                btn.setStyleSheet(
+                    f"QPushButton {{ background: rgb({ri},{gi},{bi}); border: 1px solid #40505A; border-radius: 3px; }}"
+                    f"QPushButton:hover {{ border: 1px solid #D3C6AA; }}"
+                )
+            return
+
+        # Count changed — recreate
         while layout.count():
             item = layout.takeAt(0)
             w = item.widget()
             if w:
                 w.deleteLater()
 
-        colors = self.color_wheel.harmony_colors()
         for i, (L, C, H, r, g, b) in enumerate(colors):
             btn = QPushButton()
             btn.setFixedSize(32, 18)
