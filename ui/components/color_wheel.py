@@ -99,17 +99,10 @@ class ColorWheelWidget(QWidget):
         self._state.A = max(0.0, min(1.0, A))
         if self._skip_overlay:
             return
-        needs_paint = False
-        L_q = round(self._state.L * 50) / 50.0
-        if self._wheel_key is None or L_q != self._wheel_key[0]:
-            self._wheel_img = None
-            needs_paint = True
         self._cursor_rgb_key = None
         if self._harmony_mode != 'normal':
             self._dot_cache = None
-        needs_paint = True
-        if needs_paint:
-            self.update()
+        self.update()
         if not self._syncing_from_code:
             self.colorChanged.emit(self._state.L, self._state.C, self._state.H, self._state.A)
 
@@ -143,7 +136,7 @@ class ColorWheelWidget(QWidget):
                 p.drawImage(dst, self._wheel_img)
             if not self._skip_overlay:
                 self._draw_harmony(p, cx, cy, max_r)
-                self._draw_cursor(p, cx, cy, max_r)
+            self._draw_cursor(p, cx, cy, max_r)
         finally:
             p.end()
 
