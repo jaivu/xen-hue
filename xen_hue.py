@@ -416,7 +416,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
     def Init_Sync_Timer(self):
         self.timer_pulse = QTimer(self)
-        self.timer_pulse.setSingleShot(True)
         self.timer_pulse.timeout.connect(self.Sync)
         self.timer_pulse.start(sync_interval)
 
@@ -424,7 +423,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     def Sync(self):
         cm = getattr(self, 'color_manager', None)
         if cm is not None and (cm._l_slider_dragging or cm._c_slider_dragging or cm._picker_dragging):
-            self.timer_pulse.start(sync_interval)
             return
         color_changed = self.app.sync()
         if color_changed and cm is not None:
@@ -432,7 +430,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                 cm.update_color_row()
             except RuntimeError:
                 pass
-        self.timer_pulse.start(sync_interval)
 
     def render_settings_ui(self):
         ui = AppSettingsUI(self.app)

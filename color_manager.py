@@ -2858,13 +2858,6 @@ class ColorManager(QWidget):
             for i, (L, C, H, r, g, b) in enumerate(colors):
                 btn = existing[i]
                 ri, gi, bi = max(0, min(255, int(r * 255))), max(0, min(255, int(g * 255))), max(0, min(255, int(b * 255)))
-                # Skip setStyleSheet if RGB unchanged
-                _prev = getattr(self, '_harmony_chip_rgbs', None)
-                if _prev is not None and i < len(_prev) and _prev[i] == (ri, gi, bi):
-                    continue
-                if _prev is None:
-                    self._harmony_chip_rgbs = [None] * n
-                self._harmony_chip_rgbs[i] = (ri, gi, bi)
                 btn.setStyleSheet(
                     f"QPushButton {{ background: rgb({ri},{gi},{bi}); border: 1px solid #40505A; border-radius: 3px; }}"
                     f"QPushButton:hover {{ border: 1px solid #D3C6AA; }}"
@@ -2877,7 +2870,6 @@ class ColorManager(QWidget):
             w = item.widget()
             if w:
                 w.deleteLater()
-        self._harmony_chip_rgbs = []
 
         for i, (L, C, H, r, g, b) in enumerate(colors):
             btn = QPushButton()
@@ -2888,7 +2880,6 @@ class ColorManager(QWidget):
                 f"QPushButton:hover {{ border: 1px solid #D3C6AA; }}"
             )
             btn.clicked.connect(lambda checked, idx=i: self._on_harmony_chip_clicked(idx))
-            self._harmony_chip_rgbs.append((ri, gi, bi))
             layout.addWidget(btn)
 
     def _on_l_drag_started(self):
