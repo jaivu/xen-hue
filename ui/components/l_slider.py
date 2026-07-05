@@ -75,8 +75,23 @@ class LSliderWidget(_BoundedSliderBase):
         if C < 1e-6:
             return (0.0, 1.0)
 
+        # LRU cache for gamut_max_chroma results
+        _gcache = getattr(_compute_valid_range, '_gcache', None)
+        if _gcache is None:
+            _compute_valid_range._gcache = {}
+            _gcache = _compute_valid_range._gcache
+
+        def _cached_gamut_max_chroma(L, H):
+            key = (round(L, 4), round(H, 4))
+            if key in _gcache:
+                return _gcache[key]
+            val = gamut_max_chroma(L, H)
+            if len(_gcache) > 100:
+                _gcache.clear()
+            _gcache[key] = val
+            return val
+
         lo, hi = 0.0, 1.0
-        # Scan from dark to bright, find first L where C clips
         n_samples = 40
         step = 1.0 / n_samples
 
@@ -84,7 +99,7 @@ class LSliderWidget(_BoundedSliderBase):
         found_lo = False
         for i in range(n_samples + 1):
             L_test = i * step
-            c_max = gamut_max_chroma(L_test, H)
+            c_max = _cached_gamut_max_chroma(L_test, H)
             if c_max >= C - 1e-6:
                 lo = L_test
                 found_lo = True
@@ -95,7 +110,7 @@ class LSliderWidget(_BoundedSliderBase):
             a, b = max(0.0, lo - step), lo
             for _ in range(20):
                 mid = (a + b) * 0.5
-                if gamut_max_chroma(mid, H) >= C - 1e-6:
+                if _cached_gamut_max_chroma(mid, H) >= C - 1e-6:
                     b = mid
                 else:
                     a = mid
@@ -105,7 +120,7 @@ class LSliderWidget(_BoundedSliderBase):
         found_hi = False
         for i in range(n_samples, -1, -1):
             L_test = i * step
-            c_max = gamut_max_chroma(L_test, H)
+            c_max = _cached_gamut_max_chroma(L_test, H)
             if c_max >= C - 1e-6:
                 hi = L_test
                 found_hi = True
@@ -116,7 +131,7 @@ class LSliderWidget(_BoundedSliderBase):
             a, b = hi, min(1.0, hi + step)
             for _ in range(20):
                 mid = (a + b) * 0.5
-                if gamut_max_chroma(mid, H) >= C - 1e-6:
+                if _cached_gamut_max_chroma(mid, H) >= C - 1e-6:
                     a = mid
                 else:
                     b = mid
