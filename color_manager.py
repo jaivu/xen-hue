@@ -2469,16 +2469,6 @@ class ColorManager(QWidget):
             ill_r, ill_g, ill_b, _ = ill_comps
             sh_r, sh_g, sh_b, _ = sh_comps
 
-            # Top-level change detection: skip if swatch values unchanged
-            _full_key = (
-                round(lo_r, 5), round(lo_g, 5), round(lo_b, 5),
-                round(ill_r, 5), round(ill_g, 5), round(ill_b, 5),
-                round(sh_r, 5), round(sh_g, 5), round(sh_b, 5),
-            )
-            if getattr(self, '_prev_full_key', None) == _full_key:
-                return
-            self._prev_full_key = _full_key
-
             # ── Phase 2: Convert once — HSLuv (cached) ──
             _cache = getattr(self, '_hsluv_cache', None)
             _lo_key = (round(lo_r, 5), round(lo_g, 5), round(lo_b, 5))
