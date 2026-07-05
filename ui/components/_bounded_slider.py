@@ -8,13 +8,15 @@ import math
 
 try:
     from PyQt6.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
-                              QPropertyAnimation, QEasingCurve, pyqtProperty)
+                              QPropertyAnimation, QEasingCurve, pyqtProperty,
+                              QParallelAnimationGroup)
     from PyQt6.QtGui import (QPainter, QColor, QPen, QLinearGradient,
                              QBrush, QPixmap, QFont, QPainterPath)
     from PyQt6.QtWidgets import QWidget
 except ImportError:
     from PyQt5.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
-                              QPropertyAnimation, QEasingCurve, pyqtProperty)
+                              QPropertyAnimation, QEasingCurve, pyqtProperty,
+                              QParallelAnimationGroup)
     from PyQt5.QtGui import (QPainter, QColor, QPen, QLinearGradient,
                              QBrush, QPixmap, QFont, QPainterPath)
     from PyQt5.QtWidgets import QWidget
@@ -67,10 +69,7 @@ class _BoundedSliderBase(QWidget):
 
         self._anim_lo_raw = 0.0
         self._anim_hi_raw = 1.0
-        self._prev_anim_lo = 0.0
-        self._prev_anim_hi = 1.0
-        self._anim = None
-        self._anim_hi_target = 1.0
+        self._anim_group = None
 
         self._fg_timer = QTimer(self)
         self._fg_timer.setSingleShot(True)
@@ -90,9 +89,6 @@ class _BoundedSliderBase(QWidget):
     @_anim_lo_prop.setter
     def _anim_lo_prop(self, val):
         self._anim_lo_raw = val
-        # Advance hi by same delta to keep span
-        old_span = self._prev_anim_hi - self._prev_anim_lo
-        self._anim_hi_raw = val + old_span
         self.update()
 
     @pyqtProperty(float)
@@ -184,37 +180,50 @@ class _BoundedSliderBase(QWidget):
             return
         self._valid_lo = lo
         self._valid_hi = hi
-        self._animate_boundaries(lo, hi)
+        if self._dragging:
+            self._anim_lo_raw = lo
+            self._anim_hi_raw = hi
+            self._anim_lo = lo
+            self._anim_hi = hi
+            self.update()
+        else:
+            self._animate_boundaries(lo, hi)
 
     def _animate_boundaries(self, target_lo, target_hi):
-        if self._anim is not None:
-            self._anim.stop()
-            self._anim = None
-        # Snapshot current positions for interpolation
-        self._prev_anim_lo = self._anim_lo_raw
-        self._prev_anim_hi = self._anim_hi_raw
-        self._anim_hi_target = target_hi
-        self._anim = QPropertyAnimation(self, b"_anim_lo_prop")
-        self._anim.setDuration(_ANIM_DURATION_MS)
-        self._anim.setStartValue(self._anim_lo_raw)
-        self._anim.setEndValue(target_lo)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._anim.finished.connect(self._on_anim_finished)
-        self._anim.start()
+        if self._anim_group is not None:
+            self._anim_group.stop()
+            self._anim_group = None
+        lo_anim = QPropertyAnimation(self, b"_anim_lo_prop")
+        lo_anim.setDuration(_ANIM_DURATION_MS)
+        lo_anim.setStartValue(self._anim_lo_raw)
+        lo_anim.setEndValue(target_lo)
+        lo_anim.setEasingCurve(QEasingCurve.OutCubic)
+
+        hi_anim = QPropertyAnimation(self, b"_anim_hi_prop")
+        hi_anim.setDuration(_ANIM_DURATION_MS)
+        hi_anim.setStartValue(self._anim_hi_raw)
+        hi_anim.setEndValue(target_hi)
+        hi_anim.setEasingCurve(QEasingCurve.OutCubic)
+
+        self._anim_group = QParallelAnimationGroup()
+        self._anim_group.addAnimation(lo_anim)
+        self._anim_group.addAnimation(hi_anim)
+        self._anim_group.finished.connect(self._on_anim_finished)
+        self._anim_group.start()
 
     def _on_anim_finished(self):
         self._anim_lo = self._valid_lo
         self._anim_hi = self._valid_hi
         self._anim_lo_raw = self._valid_lo
         self._anim_hi_raw = self._valid_hi
-        self._anim = None
+        self._anim_group = None
         self.update()
 
     def _current_lo(self):
-        return self._anim_lo_raw if self._anim is not None else self._valid_lo
+        return self._anim_lo_raw if self._anim_group is not None else self._valid_lo
 
     def _current_hi(self):
-        return self._anim_hi_raw if self._anim is not None else self._valid_hi
+        return self._anim_hi_raw if self._anim_group is not None else self._valid_hi
 
     # ── Painting ────────────────────────────────────────────────────────
 
