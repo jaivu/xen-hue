@@ -48,7 +48,7 @@ class _BoundedSliderBase(QWidget):
     dragStarted = pyqtSignal()
     dragEnded = pyqtSignal()
 
-    TRACK_H = 14
+    TRACK_H = 16
     _GRAD_STOPS = 256
     LABEL_W = 14
     VALUE_W = 32
@@ -76,7 +76,7 @@ class _BoundedSliderBase(QWidget):
         self._fg_timer.setInterval(16)
         self._fg_timer.timeout.connect(self._tick_fg)
 
-        self.setFixedHeight(24)
+        self.setFixedHeight(26)
         self.setMinimumWidth(100)
         self.setCursor(Qt.PointingHandCursor)
 
@@ -339,7 +339,7 @@ class _BoundedSliderBase(QWidget):
         self._fg_timer.start()
 
     def sizeHint(self):
-        return QSize(200, 24)
+        return QSize(200, 26)
 
     def minimumSizeHint(self):
-        return QSize(100, 24)
+        return QSize(100, 26)
