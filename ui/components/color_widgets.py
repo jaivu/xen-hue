@@ -4,7 +4,7 @@ try:
         QMenu, QFrame, QApplication,
     )
     from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QFont, QIcon, QPen, QBrush
-    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer, QDateTime
+    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPointF, QPoint, QSize, QByteArray, QTimer, QDateTime, QRectF
     from PyQt6.QtSvg import QSvgRenderer
 except Exception:
     from PyQt5.QtWidgets import (
@@ -12,7 +12,7 @@ except Exception:
         QMenu, QFrame, QApplication,
     )
     from PyQt5.QtGui import QPixmap, QPainter, QPainterPath, QColor, QFont, QIcon, QPen, QBrush
-    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer, QDateTime
+    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPointF, QPoint, QSize, QByteArray, QTimer, QDateTime, QRectF
     from PyQt5.QtSvg import QSvgRenderer
 
 import math
