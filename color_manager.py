@@ -690,14 +690,12 @@ class ColorManager(QWidget):
         self._c_slider_widget.dragStarted.connect(self._on_c_drag_started)
         self._c_slider_widget.dragEnded.connect(self._on_c_drag_ended)
 
-        # L + C sliders side by side
+        # L + C sliders side by side (always visible)
         sliders_row = QHBoxLayout()
         sliders_row.setSpacing(4)
         sliders_row.addWidget(self._l_slider_widget, 1)
         sliders_row.addWidget(self._c_slider_widget, 1)
-        self._color_wheel_section.content_layout.addLayout(sliders_row)
-
-        # Input row: HEX, H, C, A
+        # Input row: HEX, H, C, A (always visible)
         input_row = QHBoxLayout()
         input_row.setSpacing(3)
 
@@ -751,12 +749,18 @@ class ColorManager(QWidget):
         input_row.addWidget(self._a_input)
 
         input_row.addStretch()
-        self._color_wheel_section.content_layout.addLayout(input_row)
-
-        # Fix content area height so children never overlap
-        self._color_wheel_section.content_area.setMinimumHeight(320)
+        # ── Always-visible control bar (sliders + inputs) ──
+        self._control_bar = QWidget()
+        self._control_bar.setStyleSheet("background: #1E2326;")
+        bar_layout = QVBoxLayout()
+        bar_layout.setContentsMargins(10, 0, 6, 6)
+        bar_layout.setSpacing(4)
+        bar_layout.addLayout(sliders_row)
+        bar_layout.addLayout(input_row)
+        self._control_bar.setLayout(bar_layout)
 
         left_side.addWidget(self._color_wheel_section)
+        left_side.addWidget(self._control_bar)
 
         self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
         self._build_hue_journey_ui()
