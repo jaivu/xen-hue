@@ -753,6 +753,9 @@ class ColorManager(QWidget):
         input_row.addStretch()
         self._color_wheel_section.content_layout.addLayout(input_row)
 
+        # Fix content area height so children never overlap
+        self._color_wheel_section.content_area.setMinimumHeight(320)
+
         left_side.addWidget(self._color_wheel_section)
 
         self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
