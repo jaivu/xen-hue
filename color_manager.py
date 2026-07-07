@@ -665,7 +665,7 @@ class ColorManager(QWidget):
         self._color_wheel_section.content_layout.addLayout(harmony_row)
 
         # Color wheel
-        self._color_wheel_section.content_layout.addWidget(self.color_wheel, 1)
+        self._color_wheel_section.content_layout.addWidget(self.color_wheel)
 
         # Harmony chips row
         self._harmony_chips_layout = QHBoxLayout()
