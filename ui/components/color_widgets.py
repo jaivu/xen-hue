@@ -3,16 +3,16 @@ try:
         QHBoxLayout, QVBoxLayout, QWidget, QPushButton,
         QMenu, QFrame, QApplication,
     )
-    from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QFont, QIcon, QPen
-    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer
+    from PyQt6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QFont, QIcon, QPen, QBrush
+    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer, QDateTime
     from PyQt6.QtSvg import QSvgRenderer
 except Exception:
     from PyQt5.QtWidgets import (
         QHBoxLayout, QVBoxLayout, QWidget, QPushButton,
         QMenu, QFrame, QApplication,
     )
-    from PyQt5.QtGui import QPixmap, QPainter, QPainterPath, QColor, QFont, QIcon, QPen
-    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer
+    from PyQt5.QtGui import QPixmap, QPainter, QPainterPath, QColor, QFont, QIcon, QPen, QBrush
+    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPoint, QSize, QByteArray, QTimer, QDateTime
     from PyQt5.QtSvg import QSvgRenderer
 
 import math
@@ -31,8 +31,65 @@ from ...core.utils import get_managed_color_comps
 from ...core.models import (
     CATEGORY_LABELS, MATERIAL_LIBRARY,
 )
-from .palette_observer import RippleMixin
 
+
+class RippleEffect:
+    """Data class for a single ripple animation."""
+    def __init__(self, x: float, y: float):
+        self.x = x
+        self.y = y
+        self.progress = 0.0
+        self.finished = False
+
+
+class RippleMixin:
+    """Mixin for Material Design ripple effect on click."""
+    RIPPLE_DURATION = 350
+    RIPPLE_MAX_SIZE = 80
+    RIPPLE_OPACITY = 0.22
+
+    def init_ripple(self):
+        self._ripples: list[RippleEffect] = []
+        self._ripple_timer = QTimer(self)
+        self._ripple_timer.setInterval(16)
+        self._ripple_timer.timeout.connect(self._tick_ripples)
+
+    def start_ripple(self, x: float, y: float):
+        self._ripples.append(RippleEffect(x, y))
+        if not self._ripple_timer.isActive():
+            self._ripple_timer.start()
+
+    def _tick_ripples(self):
+        dt = 16 / self.RIPPLE_DURATION
+        alive = False
+        for r in self._ripples:
+            if not r.finished:
+                r.progress = min(1.0, r.progress + dt)
+                if r.progress >= 1.0:
+                    r.finished = True
+                else:
+                    alive = True
+        self.update()
+        if not alive:
+            self._ripple_timer.stop()
+            self._ripples.clear()
+
+    def paint_ripples(self, painter):
+        if not self._ripples:
+            return
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setClipRect(self.rect())
+        for r in self._ripples:
+            if r.finished:
+                continue
+            t = r.progress
+            ease = 1 - (1 - t) ** 3
+            size = ease * self.RIPPLE_MAX_SIZE
+            alpha = int(self.RIPPLE_OPACITY * 255 * (1 - ease))
+            c = QColor(255, 255, 255, alpha)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(c))
+            painter.drawEllipse(QRectF(r.x - size / 2, r.y - size / 2, size, size))
 
 
 def _qcolor_to_hex(qcolor: QColor) -> str:
@@ -40,152 +97,6 @@ def _qcolor_to_hex(qcolor: QColor) -> str:
     g = int(qcolor.greenF() * 255)
     b = int(qcolor.blueF() * 255)
     return f"#{r:02X}{g:02X}{b:02X}"
-
-
-# ════════════════════════════════════════════════════════════════════════════
-# PHASE 3: CUSTOM CHIP CLASS WITH HOVER PREVIEW
-# ════════════════════════════════════════════════════════════════════════════
-
-class JourneyChip(QPushButton, RippleMixin):
-    """
-    Enhanced chip with:
-    - Hover preview with color info (RGB, HSV, Hex)
-    - Click to set foreground color with visual feedback
-    """
-    _selected_chip = None
-
-    def __init__(self, color_manager, path_type, index):
-        super().__init__()
-        self.color_manager = color_manager
-        self.path_type = path_type
-        self.index = index
-        RippleMixin.init_ripple(self)
-
-        self.setFixedSize(20, 20)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setStyleSheet("border: none; border-radius: 2px; background-color: #4F585E; padding: 0px;")
-
-        self.journey_color = None
-        self.is_accent = False
-
-        # Hover effects
-        self.setMouseTracking(True)
-        self.enter_timer = QTimer()
-        self.enter_timer.setSingleShot(True)
-        self.enter_timer.timeout.connect(self.show_preview_tooltip)
-
-    def mouseReleaseEvent(self, event):
-        """Handle mouse click directly."""
-        if event.button() == Qt.LeftButton:
-            self.start_ripple(event.pos().x(), event.pos().y())
-            self.on_clicked()
-        super().mouseReleaseEvent(event)
-
-    def enterEvent(self, event):
-        super().enterEvent(event)
-        if self.journey_color:
-            self.enter_timer.start(500)
-
-    def leaveEvent(self, event):
-        super().leaveEvent(event)
-        self.enter_timer.stop()
-
-    def show_preview_tooltip(self):
-        if not self.journey_color:
-            return
-        try:
-            r, g, b, a = get_managed_color_comps(self.journey_color)
-            q_color = QColor.fromRgbF(r, g, b, a)
-            h, s, v = q_color.getHsv()[:3]
-            hex_color = q_color.name().upper()
-            rgb_text = f"RGB({int(r*255)}, {int(g*255)}, {int(b*255)})"
-            hsv_text = f"HSV({h}, {int(s/255*100)}%, {int(v/255*100)}%)"
-            self.setToolTip(f"{hex_color}\n{rgb_text}\n{hsv_text}")
-        except:
-            pass
-
-    def paintEvent(self, event):
-        _pt0 = _time.perf_counter()
-        super().paintEvent(event)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setClipRect(self.rect())
-        self.paint_ripples(p)
-        p.end()
-        _dt_ms = (_time.perf_counter() - _pt0) * 1000
-        _anim.end_paint("JourneyChip", _dt_ms)
-        _fprof.record_paint(_widget_id(self), _dt_ms, self)
-
-    @pyqtSlot()
-    def on_clicked(self):
-        """Handle chip click - set foreground color with visual feedback."""
-        if not self.journey_color:
-            return
-
-        try:
-            if JourneyChip._selected_chip is not None and JourneyChip._selected_chip != self:
-                JourneyChip._selected_chip._clear_selection_internal()
-
-            self.color_manager.app.try_set_foreground_color(self.journey_color)
-
-            JourneyChip._selected_chip = self
-            self._show_selection()
-
-            if not self.color_manager._journey_used_this_session:
-                self.color_manager._journey_used_this_session = True
-                self.color_manager.hue_journey_section.set_indicator(False)
-
-        except Exception:
-            pass
-
-    def _show_selection(self):
-        if not self.journey_color:
-            return
-        try:
-            r, g, b, a = get_managed_color_comps(self.journey_color)
-            q_color = QColor.fromRgbF(r, g, b, a)
-        except:
-            q_color = QColor(79, 88, 94)
-
-        self.setStyleSheet(
-            f"border: 2px solid #D3C6AA; border-radius: 2px; "
-            f"background-color: {q_color.name()}; padding: 0px;"
-        )
-
-    def _clear_selection_internal(self):
-        """Clear selection - NO border on unselected chips."""
-        if not self.journey_color:
-            return
-
-        try:
-            r, g, b, a = get_managed_color_comps(self.journey_color)
-            q_color = QColor.fromRgbF(r, g, b, a)
-        except:
-            q_color = QColor(79, 88, 94)
-
-        # NO border on unselected chips
-        self.setStyleSheet(
-            f"border: none; border-radius: 2px; "
-            f"background-color: {q_color.name()}; padding: 0px;"
-        )
-
-    def update_style(self):
-        """Update chip style based on selection state."""
-        if JourneyChip._selected_chip == self:
-            # Selected chip - white border
-            self._show_selection()
-        else:
-            # Not selected - NO border at all (clean look)
-            self._clear_selection_internal()
-
-    @classmethod
-    def clear_all_selections(cls):
-        if cls._selected_chip is not None:
-            try:
-                cls._selected_chip._clear_selection_internal()
-            except:
-                pass
-            cls._selected_chip = None
 
 
 class MiniChip(QPushButton):
@@ -966,10 +877,6 @@ class CollapsibleSection(QWidget):
 
     def set_indicator(self, visible: bool):
         if visible and not self._indicator_visible:
-            try:
-                from PyQt6.QtCore import QDateTime
-            except:
-                from PyQt5.QtCore import QDateTime
             self._pulse_start_ms = QDateTime.currentMSecsSinceEpoch()
             if self._pulse_timer is None:
                 self._pulse_timer = QTimer(self)
@@ -984,10 +891,6 @@ class CollapsibleSection(QWidget):
         self.header.update()
 
     def _pulse_tick(self):
-        try:
-            from PyQt6.QtCore import QDateTime
-        except:
-            from PyQt5.QtCore import QDateTime
         elapsed = QDateTime.currentMSecsSinceEpoch() - self._pulse_start_ms
         if elapsed > 1500 or not self._indicator_visible:
             if self._pulse_timer is not None:
@@ -1033,10 +936,6 @@ class CollapsibleSection(QWidget):
             dot_x = 8 + text_width + 6
             p.setPen(Qt.NoPen)
             if self._pulse_start_ms > 0:
-                try:
-                    from PyQt6.QtCore import QDateTime
-                except:
-                    from PyQt5.QtCore import QDateTime
                 from ..anim import pulse_sine
                 elapsed = QDateTime.currentMSecsSinceEpoch() - self._pulse_start_ms
                 if elapsed < 1500:

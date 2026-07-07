@@ -76,7 +76,7 @@ from .core.models import (
     MaterialProfile, MATERIAL_LIBRARY, MATERIAL_FLAT,
     CATEGORY_LABELS, get_material_profile, get_category_materials,
 )
-from .ui.components.palette_observer import PaletteObserver, RippleMixin
+from .ui.components.color_widgets import RippleMixin
 
 from .ui.components.toggle_switch import ToggleSwitch
 from .ui.components.chip_effect import ChipEffect
@@ -87,7 +87,7 @@ from .ui.components.c_slider import CSliderWidget
 from .compute.cluster_engine import cluster_colors, ColorCluster
 from .compute.auto_mix import AutoMixEngine
 from .ui.components.color_widgets import (
-    JourneyChip, MiniChip, BalanceHint, IconManager, HoverIconBtn,
+    MiniChip, BalanceHint, IconManager, HoverIconBtn,
     CategoryButton, MaterialCycler, CollapsibleSection,
     create_divider, ColorBtn,
     _qcolor_to_hex,
@@ -274,12 +274,6 @@ class ColorManager(QWidget):
         self._pending_picker_color = (0.65, 0.15, 0.0)
         self._notif = FloatingNotification(self)
 
-        # ⚡ PERFORMANCE FIX #1: Debounce timers to prevent UI stalls
-        try:
-            from PyQt6.QtCore import QTimer
-        except:
-            from PyQt5.QtCore import QTimer
-        
         self._update_colors_timer = QTimer(self)
         self._update_colors_timer.setSingleShot(True)
         self._update_colors_timer.setInterval(33)  # ~30fps debounce (33ms)
@@ -308,18 +302,13 @@ class ColorManager(QWidget):
         self.locals_chips_container.setLayout(self.locals_chips_main_layout)
         self.balance_hint = BalanceHint(self)
 
-        self.palette_observer = PaletteObserver(self)
-        self.palette_observer.palette_selected.connect(self._on_palette_selected)
         self.balance_hint.setVisible(True)
 
         # Journey Strip
-        self.journey_light_chips = []
-        self.journey_shadow_chips = []
         self._clusters: list = []
         self._active_cluster_idx = 0
         self._last_active_chip = None
         self._selected_cluster_chip_idx = -1
-        self.journey_container = None
         self.hierarchy_hint_label = None
         self._journey_used_this_session = False
         self._bind_flash_timer = None
@@ -341,7 +330,6 @@ class ColorManager(QWidget):
         # ⚡ Refresh UI to show persisted local colors
         # This ensures colors loaded from load_settings() appear in the chips panel
         self._rebuild_locals_row()
-        self.palette_observer.refresh(self.app.local_colors)
 
         self.destroyed.connect(self._on_destroyed)
 
@@ -574,7 +562,6 @@ class ColorManager(QWidget):
         for btn in self.vrange_btns:
             vrange_row.addWidget(btn)
         swatches_section.add_layout(vrange_row)
-        swatches_section.add_widget(self.journey_container)
         self.color_swatches_section = swatches_section
 
         # ── HUE SHIFT GRID (RIGHT - 40%) ─────────────────────────────────────
@@ -624,12 +611,6 @@ class ColorManager(QWidget):
 
         # ── COLOR HEALTH (RIGHT - 40%) ───────────────────────────────────────
         self.health_visual = ColorHealthVisual()
-
-        # ── PALETTE OBSERVER (BOTTOM - 100%) ─────────────────────────────────
-        character_section = CollapsibleSection("PALETTE OBSERVER")
-        character_section._checked = False
-        character_section.content_area.setVisible(False)
-        character_section.add_widget(self.palette_observer)
 
         # ═══════════════════════════════════════════════════════════════════════
         # ARRANGE LAYOUT
@@ -960,11 +941,6 @@ class ColorManager(QWidget):
         self._install_right_height_watchers()
         main_layout.addWidget(self.split_widget)
         main_layout.addWidget(create_divider())
-
-        # ── BOTTOM (100%): PALETTE OBSERVER ─────────────────────────────────
-        main_layout.addWidget(character_section)
-        main_layout.addWidget(create_divider())
-        self.render_row()
         self.update_color_row()
 
     def _make_slider_row_with_icon(self, icon_name, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
@@ -992,10 +968,7 @@ class ColorManager(QWidget):
         return row
 
     def _install_right_height_watchers(self):
-        try:
-            from PyQt6.QtCore import QEvent, QObject, QTimer
-        except ImportError:
-            from PyQt5.QtCore import QEvent, QObject, QTimer
+        from PyQt5.QtCore import QObject
 
         left = self._split_left
         right = self._split_right
@@ -1251,7 +1224,7 @@ class ColorManager(QWidget):
             btn = self._dir_buttons[idx]
             btn.setChecked(True)
             btn.setIcon(self._lucide_dir_icon(ri, ci, "#D3C6AA"))
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
     def _add_hue_slider_row(self, parent_layout, label, min_val, max_val,
                             left_label=None, right_label=None):
@@ -1277,7 +1250,7 @@ class ColorManager(QWidget):
 
     def _on_hue_warm_changed(self, value):
         self.app.hue_shift_warmth = value / 100.0
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
     def _update_material_badge(self):
         icon_map = {
@@ -1383,7 +1356,7 @@ class ColorManager(QWidget):
             return
         self._active_cluster_idx = idx
         self._update_cluster_tabs()
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
     def _on_cluster_legend_clicked(self, idx):
         """Handle cluster legend button click - switch active cluster."""
@@ -1592,7 +1565,7 @@ class ColorManager(QWidget):
             return
         cluster.anchor_idx = idx
         self._selected_cluster_chip_idx = idx
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
     def _update_zone_labels(self, labels):
         """Set zone row labels."""
@@ -1752,7 +1725,7 @@ class ColorManager(QWidget):
         materials = MATERIAL_LIBRARY.get(cat, [])
         name = materials[idx][1] if 0 <= idx < len(materials) else key
         self._show_status(f"✓ {name} applied", level="success")
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
     def _on_material_blended(self, key: str, blend_amount: float):
         """Blend current material profile toward adjacent material."""
@@ -1789,7 +1762,7 @@ class ColorManager(QWidget):
             slider.blockSignals(False)
         self.material_cycler.set_dirty(True)
         self.update_color_row()
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
     @pyqtSlot(float)
     def slot_roughness_changed(self, value):
@@ -1851,7 +1824,7 @@ class ColorManager(QWidget):
         self._apply_material_preset("gold")
         self.material_cycler.set_dirty(False)
         self._show_status("✓ Reset to defaults", level="success")
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
 
     # ⚡ PERFORMANCE FIX #1: Debounce callback methods
@@ -1894,10 +1867,6 @@ class ColorManager(QWidget):
         self.key_intensity_slider.blockSignals(False)
         self.amb_intensity_slider.blockSignals(False)
         self.main_light_color_btn.set_border("#A7C080", 3)
-        try:
-            from PyQt6.QtCore import QTimer
-        except:
-            from PyQt5.QtCore import QTimer
         QTimer.singleShot(400, lambda: self.main_light_color_btn.clear_border())
         self.update_color_row()
         self.app.save_settings()
@@ -1923,10 +1892,8 @@ class ColorManager(QWidget):
             self.app.save_local_colors()
             self._rebuild_locals_row()
             self._update_binding_status()
-            if hasattr(self, "palette_observer"):
-                self.palette_observer.refresh(self.app.local_colors)
             self.update_color_row()
-            self._regenerate_hue_journey()
+            self._schedule_hue_journey_regen()
             self._show_status("✓ All local colors cleared", level="success")
 
     def _check_duplicate_slot(self, new_idx):
@@ -2028,66 +1995,22 @@ class ColorManager(QWidget):
             color = self.app.intent_color()
             new_idx = self.app.add_local_color(color, binding=None)
             self._rebuild_locals_row()
-            if hasattr(self, "palette_observer"):
-                self.palette_observer.refresh(self.app.local_colors)
             self.update_color_row()
             if self._check_duplicate_slot(new_idx):
                 self._flash_duplicate_border(new_idx)
             self._flash_bind_button()
             self._show_status("✓ Local color pinned", level="success")
-            self._regenerate_hue_journey()
+            self._schedule_hue_journey_regen()
         except Exception as e:
             self._show_status(f"Failed to pin: {str(e)[:40]}", 3000, "error")
 
     def slot_remove_local_color(self, idx):
         self.app.remove_local_color(idx)
         self._rebuild_locals_row()
-        if hasattr(self, "palette_observer"):
-            self.palette_observer.refresh(self.app.local_colors)
         self.update_color_row()
         self._update_binding_status()
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
         self._show_status("✓ Local color removed", level="success")
-
-    def _on_palette_selected(self, hex_colors: list):
-        """Handle Palette Observer strip selection."""
-        try:
-            if not hex_colors or len(hex_colors) == 0:
-                self._show_status("No colors in strip", level="warning")
-                return
-            
-            if self.app.canvas is None:
-                self._show_status("No active canvas", level="warning")
-                return
-            
-            hex_color = hex_colors[0]
-            
-            try:
-                from PyQt6.QtGui import QColor
-            except Exception:
-                from PyQt5.QtGui import QColor
-            
-            first_color = QColor(hex_color)
-            
-            if first_color.isValid():
-                from .core.utils import q_to_managed_color
-                managed = q_to_managed_color(self.app.canvas, first_color)
-                
-                self.app.set_current_color(managed)
-                
-                try:
-                    self.app.try_set_foreground_color(managed)
-                except Exception:
-                    pass
-                
-                self.update_color_row()
-                
-                self._show_status(f"Applied: {hex_color}", level="success")
-            else:
-                self._show_status(f"Invalid color: {hex_color}", level="warning")
-                
-        except Exception:
-            self._show_status(f"Failed to apply color", level="error")
 
 
     @pyqtSlot(int)
@@ -2101,11 +2024,8 @@ class ColorManager(QWidget):
             slot = self.app.local_colors[idx]
             if slot.color is not None:
                 self.app.try_set_foreground_color(slot.color)
-                comps = get_managed_color_comps(slot.color)[:3]
-                self.palette_observer.set_focus_color(_qcolor_to_hex(QColor.fromRgbF(*comps)))
             elif slot._raw_rgba is not None:
                 qc = QColor.fromRgbF(*slot._raw_rgba)
-                self.palette_observer.set_focus_color(_qcolor_to_hex(qc))
                 if self.app.canvas:
                     from .core.utils import q_to_managed_color
                     managed = q_to_managed_color(self.app.canvas, qc)
@@ -2126,7 +2046,7 @@ class ColorManager(QWidget):
         self._update_binding_status()
         if not binding_restored:
             _t0 = time.perf_counter()
-            self._regenerate_hue_journey()
+            self._schedule_hue_journey_regen()
         _P.a("slot_select_local_color", _t_slot)
 
         if binding_restored:
@@ -2209,7 +2129,7 @@ class ColorManager(QWidget):
             slider.blockSignals(True)
             slider.setValue(int(val * 100))
             slider.blockSignals(False)
-        self._regenerate_hue_journey()
+        self._schedule_hue_journey_regen()
 
     def _update_binding_status(self):
         """Update binding status indicator."""
@@ -2479,10 +2399,16 @@ class ColorManager(QWidget):
                 self._hsluv_cache = _cache
             lo_hsluv = _cache[0].get(_lo_key) or to_hsluv((lo_r, lo_g, lo_b))
             _cache[0][_lo_key] = lo_hsluv
+            if len(_cache[0]) > 64:
+                _cache[0].clear()
             ill_hsluv = _cache[1].get(_ill_key) or to_hsluv((ill_r, ill_g, ill_b))
             _cache[1][_ill_key] = ill_hsluv
+            if len(_cache[1]) > 64:
+                _cache[1].clear()
             sh_hsluv = _cache[2].get(_sh_key) or to_hsluv((sh_r, sh_g, sh_b))
             _cache[2][_sh_key] = sh_hsluv
+            if len(_cache[2]) > 64:
+                _cache[2].clear()
 
             # ── Phase 4: Update main swatch buttons ──
             for i, btn in enumerate(self.color_btns):
@@ -2529,9 +2455,6 @@ class ColorManager(QWidget):
             # Only update journey strip if no chip is selected
             # This prevents the indicator from being cleared
             _t1 = time.perf_counter()
-            if JourneyChip._selected_chip is not None:
-                # Just update the selected chip's style
-                JourneyChip._selected_chip.update_style()
 
             # ── Sync color wheel to current foreground ──
             try:
@@ -3022,6 +2945,12 @@ class ColorManager(QWidget):
             pass
 
     def _show_status(self, message: str, duration_ms: int = 2000, level: str = "info"):
+        now = time.perf_counter()
+        last = getattr(self, '_last_status_time', 0)
+        if now - last < 0.5:
+            self._last_status_time = now
+            return
+        self._last_status_time = now
         if hasattr(self, '_notif') and self._notif is not None:
             self._notif.show_message(message, duration_ms, level)
 

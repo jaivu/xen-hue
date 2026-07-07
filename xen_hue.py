@@ -218,7 +218,6 @@ class ZenDocker(DockWidget):
             self.app._state.reify_local_colors()
             if self.color_manager:
                 self.color_manager._rebuild_locals_row()
-                self.color_manager.palette_observer.refresh(self.app.local_colors)
                 if self.app._state.check_profile_mismatch():
                     self.color_manager._show_status("Color profile changed — colors may shift", level="warning")
                 if hasattr(self.color_manager, 'auto_mix_engine'):
