@@ -749,27 +749,12 @@ class ColorManager(QWidget):
         input_row.addWidget(self._a_input)
 
         input_row.addStretch()
-        # ── Always-visible control bar (sliders + inputs) ──
-        self._control_bar = QWidget()
-        self._control_bar.setStyleSheet("background: #1E2326;")
-        bar_layout = QVBoxLayout()
-        bar_layout.setContentsMargins(10, 0, 6, 6)
-        bar_layout.setSpacing(4)
-        bar_layout.addLayout(sliders_row)
-        bar_layout.addLayout(input_row)
-        self._control_bar.setLayout(bar_layout)
+        # Add sliders and inputs inside the collapsible section
+        self._color_wheel_section.content_layout.addLayout(sliders_row)
+        self._color_wheel_section.content_layout.addLayout(input_row)
 
-        # ── Fixed-height container for entire color wheel panel ──
-        self._color_wheel_container = QWidget()
-        self._color_wheel_container.setFixedHeight(350)
-        cw_layout = QVBoxLayout()
-        cw_layout.setContentsMargins(0, 0, 0, 0)
-        cw_layout.setSpacing(0)
-        cw_layout.addWidget(self._color_wheel_section)
-        cw_layout.addWidget(self._control_bar)
-        self._color_wheel_container.setLayout(cw_layout)
-
-        left_side.addWidget(self._color_wheel_container)
+        self._color_wheel_section.setFixedHeight(350)
+        left_side.addWidget(self._color_wheel_section)
 
         self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
         self._build_hue_journey_ui()
