@@ -356,16 +356,25 @@ class DetailPage(QWidget):
         layout.setSpacing(1)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        for (_, ph, pname), prop in zip(items, props):
+        n_seg = len(items)
+        for si, ((_, ph, pname), prop) in enumerate(zip(items, props)):
             seg = QPushButton()
             seg.setToolTip(f"{pname}  •  #{ph.upper()} ({int(prop*100)}%)")
             seg.setCursor(Qt.PointingHandCursor)
             seg.setFlat(True)
             qc = QColor("#" + ph)
             rr, gg, bb = qc.red(), qc.green(), qc.blue()
+            if n_seg == 1:
+                radius = "border-radius: 4px;"
+            elif si == 0:
+                radius = "border-radius: 4px 0px 0px 4px;"
+            elif si == n_seg - 1:
+                radius = "border-radius: 0px 4px 4px 0px;"
+            else:
+                radius = "border-radius: 0px;"
             seg.setStyleSheet(
-                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; }}"
-                f"QPushButton:hover {{ border: 2px solid {_CHIP_BORDER_HOVER}; }}"
+                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; {radius} }}"
+                f"QPushButton:hover {{ border: 2px solid {_CHIP_BORDER_HOVER}; {radius} }}"
             )
             seg.clicked.connect(lambda _, h=ph: self.navigatedToColor.emit("#" + h.upper()))
             layout.addWidget(seg, int(prop * 100))
