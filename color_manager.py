@@ -1422,7 +1422,8 @@ class ColorManager(QWidget):
                 self._sep2.setVisible(False)
             if hasattr(self, '_cluster_row'):
                 self._clear_preview()
-            self.hue_journey_section.set_indicator(False)
+            if hasattr(self, 'hue_journey_section'):
+                self.hue_journey_section.set_indicator(False)
             return
         # Preserve manual anchor selections across cluster recomputation
         preserved = {}
@@ -1476,7 +1477,8 @@ class ColorManager(QWidget):
             journey = generate_hue_journey(self._anchor_oklch, params)
             self._update_hue_preview(journey)
             has_journey = len(journey) > 0
-            self.hue_journey_section.set_indicator(has_journey and not self._journey_used_this_session)
+            if hasattr(self, 'hue_journey_section'):
+                self.hue_journey_section.set_indicator(has_journey and not self._journey_used_this_session)
         except Exception:
                 self._show_status("Journey generation failed", 3000, "error")
         _P.a("_regenerate_hue_journey", _t_rj)
@@ -1487,7 +1489,8 @@ class ColorManager(QWidget):
                 on_click()
             if not self._journey_used_this_session:
                 self._journey_used_this_session = True
-                self.hue_journey_section.set_indicator(False)
+                if hasattr(self, 'hue_journey_section'):
+                    self.hue_journey_section.set_indicator(False)
         if on_click is None:
             chip = MiniChip(qc, tooltip, lambda: self._activate_strip_chip(chip, qc))
         else:
