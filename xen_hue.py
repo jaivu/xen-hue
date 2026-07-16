@@ -426,7 +426,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         color_changed = self.app.sync()
         if color_changed and cm is not None:
             try:
-                cm.update_color_row()
+                cm._debounce_update_colors()
             except RuntimeError:
                 pass
 

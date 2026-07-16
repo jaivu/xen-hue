@@ -263,6 +263,8 @@ class ColorManager(QWidget):
         self.bind_clear_btn = None
         self.bind_status_lbl = None
         self.color_btns = [ColorBtn(QColor.fromRgbF(1.0, 1.0, 1.0), SWATCH_LABELS[i], self) for i in range(4)]
+        for i in range(4):
+            self.color_btns[i].clicked.connect(lambda idx=i: self._on_swatch_btn_clicked(idx))
         self.color_wheel = ColorWheelWidget(self)
         self.color_wheel.colorChanged.connect(self._on_picker_color_changed)
         self.color_wheel.pickStarted.connect(self._on_picker_pick_started)
@@ -756,9 +758,17 @@ class ColorManager(QWidget):
         self._color_wheel_section.setFixedHeight(350)
         left_side.addWidget(self._color_wheel_section)
 
-        self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
-        self._build_hue_journey_ui()
-        left_side.addWidget(self.hue_journey_section)
+        # self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
+        # self._build_hue_journey_ui()
+        # left_side.addWidget(self.hue_journey_section)
+        # ── COLOR ATLAS ───────────────────────────────────────────────────
+        self._color_atlas_section = CollapsibleSection("COLOR ATLAS")
+        from .ui.color_atlas import ColorAtlasWidget
+        self._color_atlas = ColorAtlasWidget()
+        self._color_atlas.colorSelected.connect(self._on_atlas_color_selected)
+        self._color_atlas.addPaletteRequested.connect(self._on_atlas_palette_add)
+        self._color_atlas_section.add_widget(self._color_atlas)
+        left_side.addWidget(self._color_atlas_section)
         left_widget = QWidget()
         left_widget.setLayout(left_side)
 
@@ -2376,9 +2386,15 @@ class ColorManager(QWidget):
             return
         if self._l_slider_dragging:
             return
-        _t_ucr = time.perf_counter()
+        _now = time.perf_counter()
+        _last = getattr(self, '_last_update_color_row_time', 0.0)
+        if _now - _last < 0.016:
+            return
+        self._last_update_color_row_time = _now
+        _t_ucr = _now
         try:
             managed_colors = self.app.current_color_mix
+
 
             # ── Phase 1: Extract RGB once per swatch ──
             lo_comps = get_managed_color_comps(managed_colors[0])
@@ -2400,16 +2416,16 @@ class ColorManager(QWidget):
                 self._hsluv_cache = _cache
             lo_hsluv = _cache[0].get(_lo_key) or to_hsluv((lo_r, lo_g, lo_b))
             _cache[0][_lo_key] = lo_hsluv
-            if len(_cache[0]) > 64:
-                _cache[0].clear()
+            if len(_cache[0]) > 128:
+                _cache[0].pop(next(iter(_cache[0])))
             ill_hsluv = _cache[1].get(_ill_key) or to_hsluv((ill_r, ill_g, ill_b))
             _cache[1][_ill_key] = ill_hsluv
-            if len(_cache[1]) > 64:
-                _cache[1].clear()
+            if len(_cache[1]) > 128:
+                _cache[1].pop(next(iter(_cache[1])))
             sh_hsluv = _cache[2].get(_sh_key) or to_hsluv((sh_r, sh_g, sh_b))
             _cache[2][_sh_key] = sh_hsluv
-            if len(_cache[2]) > 64:
-                _cache[2].clear()
+            if len(_cache[2]) > 128:
+                _cache[2].pop(next(iter(_cache[2])))
 
             # ── Phase 4: Update main swatch buttons ──
             for i, btn in enumerate(self.color_btns):
@@ -2424,7 +2440,8 @@ class ColorManager(QWidget):
             _t1 = time.perf_counter()
             _swatch_key = (round(lo_r, 4), round(lo_g, 4), round(lo_b, 4),
                            round(ill_r, 4), round(ill_g, 4), round(ill_b, 4),
-                           round(sh_r, 4), round(sh_g, 4), round(sh_b, 4))
+                           round(sh_r, 4), round(sh_g, 4), round(sh_b, 4),
+                           self.app.value_range_mode)
             _prev_swatch = getattr(self, '_prev_swatch_key', None)
             _swatch_changed = (_swatch_key != _prev_swatch)
             self._prev_swatch_key = _swatch_key
@@ -2693,6 +2710,16 @@ class ColorManager(QWidget):
         self._pending_picker_color = None
         self._picker_dragging = True
 
+    def _on_swatch_btn_clicked(self, idx: int):
+        """Set foreground color to the clicked swatch color."""
+        from .core.utils import q_to_managed_color
+        try:
+            qc = self.color_btns[idx].color
+            managed = q_to_managed_color(self.app.canvas, qc)
+            self.app.try_set_foreground_color(managed)
+        except Exception:
+            pass
+
     def _on_picker_color_changed(self, L, C, H_rad, A):
         if self._picker_dragging:
             return
@@ -2765,6 +2792,28 @@ class ColorManager(QWidget):
                 self._show_status(f"✓ {hex_color}", level="success")
             except Exception:
                 pass
+
+    def _on_atlas_color_selected(self, hex_: str):
+        try:
+            qc = QColor(hex_)
+            self._set_fg_from_qcolor(qc)
+            self._show_status(f"Wada Sanzo: {hex_}", level="success")
+        except Exception:
+            pass
+
+    def _on_atlas_palette_add(self, pal):
+        try:
+            from PyQt5.QtGui import QColor
+            from .core.utils import q_to_managed_color
+            for ph, pname in pal:
+                qc = QColor("#" + ph)
+                managed = q_to_managed_color(self.app.canvas, qc)
+                self.app.add_local_color(managed)
+            self._rebuild_locals_row()
+            self.app.save_local_colors()
+            self._show_status(f"Added {len(pal)} colors to local palette", level="success")
+        except Exception:
+            pass
 
     def _update_harmony_chips(self):
         layout = self._harmony_chips_layout

@@ -132,6 +132,6 @@ def get_mixed_colors(
         return [l_r, l_g, l_b, a]
 
     mixed_color = copy_managed_color(color)
-    set_managed_color_comps(mixed_color, [l_r, l_g, l_b, l_a] )
+    set_managed_color_comps(mixed_color, [l_r, l_g, l_b, a] )
 
     return mixed_color

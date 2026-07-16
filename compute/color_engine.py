@@ -57,10 +57,12 @@ class ColorEngine:
             color_key = (round(r, 5), round(g, 5), round(b, 5))
         except Exception:
             color_key = (0.5, 0.5, 0.5)
+        ml_r, ml_g, ml_b, _ = get_managed_color_comps(self.state.main_light.color)
+        al_r, al_g, al_b, _ = get_managed_color_comps(self.state.ambient_light.color)
         cache_key = (
             color_key,
-            self.state.main_light.intensity,
-            self.state.ambient_light.intensity,
+            self.state.main_light.intensity, round(ml_r, 5), round(ml_g, 5), round(ml_b, 5),
+            self.state.ambient_light.intensity, round(al_r, 5), round(al_g, 5), round(al_b, 5),
             self.state.surface_roughness,
             self.state.metallic,
             self.state.subsurface_scattering,
@@ -94,7 +96,7 @@ class ColorEngine:
         if self.state.metallic > 0.01:
             metallic_curve = self.state.metallic ** 1.5
             fresnel_factor = 1.0 + ((1.0 - local_v) ** 2) * 0.4
-            metallic_curve_fresnel = min(1.0, metallic_curve * fresnel_factor)
+            metallic_curve_fresnel = min(0.5, metallic_curve * fresnel_factor)
             ill_r = ill_r * (1.0 - metallic_curve_fresnel) + r * metallic_curve_fresnel
             ill_g = ill_g * (1.0 - metallic_curve_fresnel) + g * metallic_curve_fresnel
             ill_b = ill_b * (1.0 - metallic_curve_fresnel) + b * metallic_curve_fresnel
@@ -157,6 +159,7 @@ class ColorEngine:
         bo_r, bo_g, bo_b = value_shift((bo_r, bo_g, bo_b), bounce_value)
         bounce_color = copy_managed_color(managed_color)
         set_managed_color_comps(bounce_color, [bo_r, bo_g, bo_b, a])
+
 
         result = (managed_color, illuminated_color, shadow_color, bounce_color)
 
