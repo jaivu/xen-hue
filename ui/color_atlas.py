@@ -303,9 +303,9 @@ class DetailPage(QWidget):
 
         self._palettes_container = QWidget()
         self._palettes_container.setStyleSheet(f"background: transparent;")
-        self._palettes_layout = QVBoxLayout(self._palettes_container)
-        self._palettes_layout.setSpacing(4)
-        self._palettes_layout.setContentsMargins(0, 0, 0, 0)
+        self._palettes_grid = QGridLayout(self._palettes_container)
+        self._palettes_grid.setSpacing(4)
+        self._palettes_grid.setContentsMargins(0, 0, 0, 0)
 
         pal_scroll.setWidget(self._palettes_container)
         self._layout.addWidget(pal_scroll)
@@ -345,8 +345,8 @@ class DetailPage(QWidget):
         self._hex_label.setText(f"#{c.hex}")
 
         # Clear old palettes
-        for i in reversed(range(self._palettes_layout.count())):
-            item = self._palettes_layout.takeAt(i)
+        while self._palettes_grid.count():
+            item = self._palettes_grid.takeAt(0)
             if item and item.widget():
                 item.widget().deleteLater()
 
@@ -354,34 +354,38 @@ class DetailPage(QWidget):
         if not palettes:
             empty = QLabel("No palettes for this color")
             empty.setStyleSheet(f"color: {_TEXT_DIM}; padding: 8px; font-size: 11px;")
-            self._palettes_layout.addWidget(empty)
+            self._palettes_grid.addWidget(empty, 0, 0)
             return
 
-        for pal in palettes:
+        card_cols = 2
+        for pi, pal in enumerate(palettes):
+            row_i, col_i = pi // card_cols, pi % card_cols
             pal_frame = QFrame()
             pal_frame.setStyleSheet(
                 f"QFrame {{ background: {_SURFACE}; border: 1px solid {_BORDER}; border-radius: 6px; }}"
             )
-            pal_grid = QGridLayout(pal_frame)
-            pal_grid.setSpacing(3)
-            pal_grid.setContentsMargins(6, 6, 6, 6)
-            cols = 4
+            inner = QVBoxLayout(pal_frame)
+            inner.setSpacing(2)
+            inner.setContentsMargins(4, 4, 4, 4)
+            pal_grid = QGridLayout()
+            pal_grid.setSpacing(2)
+            pal_grid.setContentsMargins(0, 0, 0, 0)
+            chip_cols = 4
             for ci, (ph, pname) in enumerate(pal):
                 chip = _make_chip(ph, 24)
                 chip.setToolTip(f"{pname}  •  #{ph.upper()}")
                 chip.setCursor(Qt.PointingHandCursor)
                 chip.clicked.connect(lambda _, h=ph: self.navigatedToColor.emit("#" + h.upper()))
-                pal_grid.addWidget(chip, ci // cols, ci % cols)
+                pal_grid.addWidget(chip, ci // chip_cols, ci % chip_cols)
+            inner.addLayout(pal_grid)
             add_btn = QPushButton("+")
-            add_btn.setFixedSize(20, 20)
+            add_btn.setFixedSize(18, 18)
             add_btn.setStyleSheet(_ADD_STYLE)
             add_btn.setCursor(Qt.PointingHandCursor)
             add_btn.setToolTip("Add to local palette")
             add_btn.clicked.connect(lambda checked, p=pal: self.paletteAddRequested.emit(p))
-            pal_grid.addWidget(add_btn, len(pal) // cols + 1, 0, 1, 1)
-            self._palettes_layout.addWidget(pal_frame)
-
-        self._palettes_layout.addStretch()
+            inner.addWidget(add_btn, alignment=_Qt_AlignLeft)
+            self._palettes_grid.addWidget(pal_frame, row_i, col_i)
 
     @property
     def back_btn(self) -> QPushButton:
