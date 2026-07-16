@@ -332,6 +332,50 @@ class DetailPage(QWidget):
         if self._current_hex:
             self._hex_label.setText(f"#{self._current_hex}")
 
+    def _make_proportional_bar(self, pal, bar_height=24):
+        """Create a horizontal bar with proportional color segments (60-30-10 rule)."""
+        items = []
+        for ph, pname in pal:
+            c = get_by_hex(ph)
+            chroma = c.oklch[2] if c else 0.0
+            items.append((chroma, ph, pname))
+        items.sort(key=lambda x: x[0])  # muted -> vivid
+
+        n = len(items)
+        if n == 1:
+            props = [1.0]
+        elif n == 2:
+            props = [0.6, 0.4]
+        else:
+            props = [0.6, 0.3, 0.1]
+            items = items[:3]
+
+        bar = QWidget()
+        bar.setFixedHeight(bar_height)
+        layout = QHBoxLayout(bar)
+        layout.setSpacing(1)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        for (_, ph, pname), prop in zip(items, props):
+            seg = QPushButton()
+            seg.setToolTip(f"{pname}  •  #{ph.upper()} ({int(prop*100)}%)")
+            seg.setCursor(Qt.PointingHandCursor)
+            seg.setFlat(True)
+            qc = QColor("#" + ph)
+            rr, gg, bb = qc.red(), qc.green(), qc.blue()
+            seg.setStyleSheet(
+                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; }}"
+                f"QPushButton:hover {{ border: 2px solid {_CHIP_BORDER_HOVER}; }}"
+            )
+            seg.clicked.connect(lambda _, h=ph: self.navigatedToColor.emit("#" + h.upper()))
+            layout.addWidget(seg, int(prop * 100))
+
+        # Round corners via container style
+        bar.setStyleSheet(
+            f"background: transparent;"
+        )
+        return bar
+
     def show_color(self, hex_: str):
         self._current_hex = hex_.upper()
         c = get_by_hex(self._current_hex)
@@ -365,19 +409,12 @@ class DetailPage(QWidget):
                 f"QFrame {{ background: {_SURFACE}; border: 1px solid {_BORDER}; border-radius: 6px; }}"
             )
             inner = QVBoxLayout(pal_frame)
-            inner.setSpacing(2)
+            inner.setSpacing(4)
             inner.setContentsMargins(4, 4, 4, 4)
-            pal_grid = QGridLayout()
-            pal_grid.setSpacing(2)
-            pal_grid.setContentsMargins(0, 0, 0, 0)
-            chip_cols = 4
-            for ci, (ph, pname) in enumerate(pal):
-                chip = _make_chip(ph, 24)
-                chip.setToolTip(f"{pname}  •  #{ph.upper()}")
-                chip.setCursor(Qt.PointingHandCursor)
-                chip.clicked.connect(lambda _, h=ph: self.navigatedToColor.emit("#" + h.upper()))
-                pal_grid.addWidget(chip, ci // chip_cols, ci % chip_cols)
-            inner.addLayout(pal_grid)
+
+            bar = self._make_proportional_bar(pal)
+            inner.addWidget(bar)
+
             add_btn = QPushButton("+")
             add_btn.setFixedSize(18, 18)
             add_btn.setStyleSheet(_ADD_STYLE)
