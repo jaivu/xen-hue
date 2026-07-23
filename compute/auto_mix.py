@@ -314,6 +314,8 @@ class AutoMixEngine(QObject):
                 is_ctrl = _QApplication.keyboardModifiers() & _Qt6.ControlModifier
             if is_left and is_ctrl:
                 self._eyedrop_at_cursor(event.pos())
+            elif is_left and self._mode == "dab" and self._base_color_rgb is not None and not self.smudge_mode:
+                self._stroke_start_mix()
         return super().eventFilter(obj, event)
 
     def _eyedrop_at_cursor(self, widget_pos):
@@ -338,6 +340,36 @@ class AutoMixEngine(QObject):
             self._app.try_set_foreground_color(managed)
             if self._mode != "off":
                 self.set_base_color_from_pick(r, g, b)
+        except Exception:
+            pass
+
+    def _stroke_start_mix(self):
+        """On mouse press: sample canvas exactly at cursor, mix with base_color immediately."""
+        try:
+            canvas = self._app.canvas
+            if canvas is None:
+                return
+            doc = _get_document()
+            if doc is None:
+                return
+            view = canvas.view()
+            if view is None:
+                return
+            pos = _get_cursor_canvas_pos(canvas, doc=doc)
+            if pos is None:
+                return
+            cx, cy = pos
+            sample = self._sample_area(doc, cx, cy)
+            if sample is None:
+                return
+            r, g, b, a = sample
+            if a < _EMPTY_THRESHOLD or r + g + b < _EMPTY_THRESHOLD:
+                return
+            mixed = self._mix_colors(self._base_color_rgb, (r, g, b))
+            if mixed is None:
+                return
+            self._paint_color_rgb = mixed
+            self._apply_fg_color(canvas, view, mixed)
         except Exception:
             pass
 
