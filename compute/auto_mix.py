@@ -20,6 +20,7 @@ except ImportError:
 
 import struct
 import math
+import time
 
 try:
     from ..lib_xen import mix_pigment as _mix_pigment
@@ -39,6 +40,7 @@ except ImportError:
     _apply_material_bias = None
 
 _EMPTY_THRESHOLD = 3
+_NON_PAINT_TOOL_FRAGMENTS = ('Select', 'Move', 'Zoom', 'Pan', 'ColorPicker', 'Measure', 'Reference', 'Grid')
 
 _QUALITY_DIST = {
     "low": 10,
@@ -72,51 +74,96 @@ def _read_canvas_pixel(document, x, y):
         return None
 
 
-_canvas_widget = None
-_canvas_widget_pid = None
-
-
-def _find_canvas_widget():
-    global _canvas_widget, _canvas_widget_pid
-    import os
-    current_pid = os.getpid()
-    if _canvas_widget is not None and _canvas_widget_pid == current_pid:
-        try:
-            if _canvas_widget.isVisible():
-                return _canvas_widget
-        except RuntimeError:
-            _canvas_widget = None
-    _canvas_widget_pid = current_pid
+def _get_q_view(view):
     try:
-        from PyQt6.QtWidgets import QApplication
+        window = view.window()
+        q_window = window.qwindow()
+        q_stacked = q_window.centralWidget()
+        try:
+            from PyQt6.QtWidgets import QMdiArea
+        except ImportError:
+            from PyQt5.QtWidgets import QMdiArea
+        q_mdi = q_stacked.findChild(QMdiArea)
+        for v, q_mv in zip(window.views(), q_mdi.subWindowList()):
+            if v == view:
+                return q_mv.widget()
+        return None
+    except Exception:
+        return None
+
+
+def _get_q_canvas(q_view):
+    try:
+        from PyQt6.QtWidgets import QAbstractScrollArea
     except ImportError:
-        from PyQt5.QtWidgets import QApplication
-    for w in QApplication.allWidgets():
-        wn = type(w).__name__
-        if wn == 'QOpenGLWidget' or 'CanvasView' in wn or 'canvas' in wn.lower():
-            if w.isVisible():
-                _canvas_widget = w
-                return w
-    return None
+        from PyQt5.QtWidgets import QAbstractScrollArea
+    try:
+        scroll = q_view.findChild(QAbstractScrollArea)
+        vp = scroll.viewport()
+        for child in vp.children():
+            cn = child.metaObject().className()
+            if cn.startswith('Kis') and 'Canvas' in cn:
+                return child
+        return None
+    except Exception:
+        return None
+
+
+def _get_canvas_xform(canvas, q_view):
+    try:
+        from PyQt6.QtWidgets import QAbstractScrollArea
+    except ImportError:
+        from PyQt5.QtWidgets import QAbstractScrollArea
+    try:
+        from PyQt6.QtGui import QTransform
+    except ImportError:
+        from PyQt5.QtGui import QTransform
+    area = q_view.findChild(QAbstractScrollArea)
+    def _off(sc):
+        mid = (sc.minimum() + sc.maximum()) / 2.0
+        return -(sc.value() - mid)
+    zoom = canvas.zoomLevel()
+    if zoom <= 0:
+        zoom = 1.0
+    xf = QTransform()
+    xf.translate(_off(area.horizontalScrollBar()), _off(area.verticalScrollBar()))
+    xf.rotate(canvas.rotation())
+    xf.scale(zoom, zoom)
+    return xf
 
 
 def _get_cursor_canvas_pos(canvas, doc=None):
     try:
-        zoom = canvas.zoomLevel()
-        if zoom <= 0:
-            zoom = 1.0
         if doc is None:
             doc = _get_document()
         if doc is None:
             return None
-        widget = _find_canvas_widget()
-        if widget is None:
+        from krita import Krita
+        app = Krita.instance()
+        view = app.activeWindow().activeView()
+        if view is None:
             return None
-        local_pos = widget.mapFromGlobal(QCursor.pos())
-        offset_x = (widget.width() - doc.width() * zoom) / 2.0
-        offset_y = (widget.height() - doc.height() * zoom) / 2.0
-        dx = int((local_pos.x() - offset_x) / zoom)
-        dy = int((local_pos.y() - offset_y) / zoom)
+        q_view = _get_q_view(view)
+        if q_view is None:
+            return None
+        q_canvas = _get_q_canvas(q_view)
+        if q_canvas is None:
+            return None
+        xf = _get_canvas_xform(canvas, q_view)
+        if xf is None:
+            return None
+        xf_inv, _ = xf.inverted()
+        try:
+            from PyQt6.QtCore import QPointF
+        except ImportError:
+            from PyQt5.QtCore import QPointF
+        local = q_canvas.mapFromGlobal(QCursor.pos())
+        center = q_canvas.rect().center()
+        result = xf_inv.map(QPointF(local) - QPointF(center))
+        dx = int(result.x() + 0.5 * doc.width())
+        dy = int(result.y() + 0.5 * doc.height())
+        if hasattr(canvas, 'mirror') and canvas.mirror():
+            dx = doc.width() - 1 - dx
         if 0 <= dx < doc.width() and 0 <= dy < doc.height():
             return (dx, dy)
         return None
@@ -162,6 +209,16 @@ class AutoMixEngine(QObject):
         self._is_mixing = False
         self._last_fg_rgb = None
         self._tick_active = False
+        self.suppress_mixing = False
+        self.auto_radius = False
+        self.smudge_mode = False
+        self._smudge_color = None
+
+
+        # Velocity tracking
+        self._last_pos = None
+        self._last_pos_time = 0.0
+        self._current_velocity = 0.0  # px/s
 
         # Per-dab cache
         self._dab_cache_canvas_rgb = None
@@ -206,6 +263,7 @@ class AutoMixEngine(QObject):
 
     def _on_canvas_leave(self):
         """Restore FG to shadow when mouse leaves canvas (KritaColorPlus pattern)."""
+        self._smudge_color = None
         if self._mode != "off" and self._base_color_rgb is not None:
             self.restore_fg()
 
@@ -213,6 +271,8 @@ class AutoMixEngine(QObject):
         if event.type() == _QEvent.Leave:
             self._on_canvas_leave()
         elif event.type() == _QEvent.MouseButtonPress:
+            self._smudge_color = None
+            self._last_pos = None
             try:
                 is_left = event.button() == _Qt6.MouseButton.LeftButton
                 is_ctrl = _QApplication.keyboardModifiers() & _Qt6.KeyboardModifier.ControlModifier
@@ -222,6 +282,37 @@ class AutoMixEngine(QObject):
             if is_left and is_ctrl:
                 self._eyedrop_at_cursor(event.pos())
         return super().eventFilter(obj, event)
+
+    def _hover_pick(self, widget_pos):
+        """Hover: read canvas pixel, set FG and prime trail with exact canvas color."""
+        try:
+            canvas = self._app.canvas
+            if canvas is None:
+                return
+            doc = _get_document()
+            if doc is None:
+                return
+            widget = _find_canvas_widget()
+            if widget is None:
+                return
+            zoom = canvas.zoomLevel()
+            if zoom <= 0:
+                zoom = 1.0
+            offset_x = (widget.width() - doc.width() * zoom) / 2.0
+            offset_y = (widget.height() - doc.height() * zoom) / 2.0
+            cx = int((widget_pos.x() - offset_x) / zoom)
+            cy = int((widget_pos.y() - offset_y) / zoom)
+            if not (0 <= cx < doc.width() and 0 <= cy < doc.height()):
+                return
+            pixel = _read_canvas_pixel(doc, cx, cy)
+            if pixel is not None:
+                r, g, b = pixel[0], pixel[1], pixel[2]
+                qc = QColor.fromRgb(r, g, b)
+                managed = _q_to_managed_color(canvas, qc)
+                self._app.try_set_foreground_color(managed)
+                self._smudge_color = (r, g, b)
+        except Exception:
+            pass
 
     def _eyedrop_at_cursor(self, widget_pos):
         """CTRL+Click eyedropper: read canvas pixel at click position, set as FG."""
@@ -282,14 +373,18 @@ class AutoMixEngine(QObject):
         rgb = self._read_fg_rgb()
         if rgb is not None:
             self._base_color_rgb = rgb
-            self._paint_color_rgb = None
+            self._paint_color_rgb = rgb
+            self._smudge_color = None
             self._last_fg_rgb = None
             self._dab_cache_canvas_rgb = None
             self._dab_cache_result_rgb = None
             self._dab_cache_cursor_pos = None
 
+
     def restore_fg(self):
         """Restore FG to base_color. Safe to call externally."""
+        self._smudge_color = None
+
         if self._base_color_rgb is None:
             return
         try:
@@ -416,7 +511,8 @@ class AutoMixEngine(QObject):
         if new_rgb == self._base_color_rgb:
             return
         self._base_color_rgb = new_rgb
-        self._paint_color_rgb = None
+        self._paint_color_rgb = new_rgb
+        self._smudge_color = None
         self._last_fg_rgb = None
         self._dab_cache_canvas_rgb = None
         self._dab_cache_result_rgb = None
@@ -430,11 +526,13 @@ class AutoMixEngine(QObject):
         self._timer.stop()
 
     def _reset_cache(self):
-        self._paint_color_rgb = None
+        self._paint_color_rgb = self._base_color_rgb
+        self._smudge_color = None
         self._last_fg_rgb = None
         self._dab_cache_canvas_rgb = None
         self._dab_cache_result_rgb = None
         self._dab_cache_cursor_pos = None
+        self._last_pos = None
 
     def reset_cache(self):
         """Public API to reset mixing cache."""
@@ -454,6 +552,8 @@ class AutoMixEngine(QObject):
             self._timer.stop()
             return
         if self._tick_active:
+            return
+        if self.suppress_mixing:
             return
         self._tick_active = True
         try:
@@ -477,11 +577,12 @@ class AutoMixEngine(QObject):
                     else:
                         # User actually picked a new color
                         self._base_color_rgb = current_fg
-                        self._paint_color_rgb = None
+                        self._paint_color_rgb = current_fg
                         self._last_fg_rgb = None
                         self._dab_cache_canvas_rgb = None
                         self._dab_cache_result_rgb = None
                         self._dab_cache_cursor_pos = None
+                
 
             if self._base_color_rgb is None:
                 return
@@ -493,13 +594,37 @@ class AutoMixEngine(QObject):
             if view is None:
                 return
 
+            # Skip mixing when a non-paint tool is active
+            try:
+                tool_id = view.currentTool()
+                if tool_id and any(frag in tool_id for frag in _NON_PAINT_TOOL_FRAGMENTS):
+                    return
+            except Exception:
+                pass
+
             pos = _get_cursor_canvas_pos(canvas, doc=document)
             if pos is None:
                 return
             cx, cy = pos
 
+            # Velocity-adaptive quality
+            now = time.monotonic()
+            old_pos = self._last_pos
+            if old_pos is not None:
+                dt = now - self._last_pos_time
+                if dt > 0:
+                    dx = cx - old_pos[0]
+                    dy = cy - old_pos[1]
+                    self._current_velocity = math.sqrt(dx*dx + dy*dy) / dt
+
             if self._mode == "dab":
-                self._tick_dab(document, view, canvas, cx, cy)
+                if self.smudge_mode:
+                    self._tick_smudge(document, view, canvas, cx, cy, old_pos)
+                else:
+                    self._tick_dab(document, view, canvas, cx, cy)
+
+            self._last_pos = (cx, cy)
+            self._last_pos_time = now
 
         except Exception as e:
             import traceback
@@ -509,19 +634,32 @@ class AutoMixEngine(QObject):
             self._tick_active = False
 
     def _tick_dab(self, document, view, canvas, cx, cy):
+        if self.auto_radius:
+            try:
+                brush_size = view.brushSize()
+                if brush_size > 0:
+                    self._mix_radius = max(1, int(brush_size // 4))
+            except Exception:
+                pass
+
         canvas_rgb = self._sample_area(document, cx, cy)
         if canvas_rgb is None:
             return
-
         r, g, b, a = canvas_rgb
         if a < _EMPTY_THRESHOLD:
             return
         if r + g + b < _EMPTY_THRESHOLD:
             return
+        if self._base_color_rgb and _color_diff_rgb(self._base_color_rgb, (r, g, b)) < 1000:
+            return
 
         cursor_pos = (cx, cy)
         dist = _distance_xy(cursor_pos, self._dab_cache_cursor_pos)
         min_dist = _QUALITY_DIST.get(self._quality, 5)
+
+        if self._current_velocity > 100:
+            vel_step = int(self._current_velocity / 50)
+            min_dist = max(min_dist, min(20, vel_step))
 
         canvas_similar = _color_diff_rgb(
             (r, g, b), self._dab_cache_canvas_rgb
@@ -535,7 +673,11 @@ class AutoMixEngine(QObject):
                     self._apply_fg_color(canvas, view, self._dab_cache_result_rgb)
                 return
 
-        mixed = self._mix_colors(self._base_color_rgb, (r, g, b))
+        eff_strength = self._mix_strength / 100.0
+        if self._current_velocity > 200:
+            fade = max(0.3, 1.0 - (self._current_velocity - 200) / 2000)
+            eff_strength *= fade
+        mixed = self._mix_colors(self._base_color_rgb, (r, g, b), eff_strength)
         if mixed is None:
             return
 
@@ -550,7 +692,39 @@ class AutoMixEngine(QObject):
 
         self._apply_fg_color(canvas, view, mixed)
 
-    def _mix_colors(self, base_rgb, canvas_rgb):
+    def _tick_smudge(self, document, view, canvas, cx, cy, old_pos):
+        # Sample area proportional to brush size — adapts to any brush
+        saved_radius = self._mix_radius
+        try:
+            brush_size = view.brushSize()
+            self._mix_radius = max(1, int(brush_size // 6))
+        except Exception:
+            self._mix_radius = 1
+        sample = self._sample_area(document, cx, cy)
+        self._mix_radius = saved_radius
+        if sample is None:
+            return
+        r, g, b, a = sample
+        if a < _EMPTY_THRESHOLD:
+            return
+        if r + g + b < _EMPTY_THRESHOLD:
+            return
+
+        from_color = self._smudge_color or (r, g, b)
+        pickup = 0.7
+        mixed = (
+            max(0, min(255, int(from_color[0] * (1 - pickup) + r * pickup + 0.5))),
+            max(0, min(255, int(from_color[1] * (1 - pickup) + g * pickup + 0.5))),
+            max(0, min(255, int(from_color[2] * (1 - pickup) + b * pickup + 0.5))),
+        )
+        self._smudge_color = mixed
+        if mixed == self._last_fg_rgb:
+            return
+        self._last_fg_rgb = mixed
+        self._paint_color_rgb = mixed
+        self._apply_fg_color(canvas, view, mixed)
+
+    def _mix_colors(self, base_rgb, canvas_rgb, strength=None):
         global _mixbox_warned
         if _mix_pigment is None:
             if not _mixbox_warned:
@@ -574,10 +748,13 @@ class AutoMixEngine(QObject):
             mod_f = (modulated[0] / 255.0, modulated[1] / 255.0, modulated[2] / 255.0)
 
             # Strength lerp: base → pigment result
-            strength = self._mix_strength / 100.0
-            mr = base_f[0] + strength * (mod_f[0] - base_f[0])
-            mg = base_f[1] + strength * (mod_f[1] - base_f[1])
-            mb = base_f[2] + strength * (mod_f[2] - base_f[2])
+            if strength is None:
+                s = self._mix_strength / 100.0
+            else:
+                s = max(0.0, min(1.0, strength))
+            mr = base_f[0] + s * (mod_f[0] - base_f[0])
+            mg = base_f[1] + s * (mod_f[1] - base_f[1])
+            mb = base_f[2] + s * (mod_f[2] - base_f[2])
             return (max(0, min(255, int(mr * 255))),
                     max(0, min(255, int(mg * 255))),
                     max(0, min(255, int(mb * 255))))

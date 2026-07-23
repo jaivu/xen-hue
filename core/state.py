@@ -105,6 +105,7 @@ class ApplicationState:
         self.__auto_mix_radius = 0
         self.__auto_mix_quality = "medium"  # "low", "medium", "high", "ultra"
         self.__auto_mix_strength = 100  # 0-100, default 100
+        self.__auto_mix_auto_radius = False
 
         # Shortcut settings
         self.__shortcut_lock = "Ctrl+L"
@@ -476,6 +477,14 @@ class ApplicationState:
     def auto_mix_strength(self, value: int):
         self.__auto_mix_strength = max(0, min(100, int(value)))
 
+    @property
+    def auto_mix_auto_radius(self) -> bool:
+        return self.__auto_mix_auto_radius
+
+    @auto_mix_auto_radius.setter
+    def auto_mix_auto_radius(self, value: bool):
+        self.__auto_mix_auto_radius = bool(value)
+
     # ── Local color slots ───────────────────────────────────────────────────────
 
     def add_local_color(self, color: ManagedColor = None, binding: MaterialProfile = None) -> int:
@@ -674,6 +683,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "auto_mix_radius", str(self.__auto_mix_radius))
             k.writeSetting(SETTINGS_KEY, "auto_mix_quality", self.__auto_mix_quality)
             k.writeSetting(SETTINGS_KEY, "auto_mix_strength", str(self.__auto_mix_strength))
+            k.writeSetting(SETTINGS_KEY, "auto_mix_auto_radius", str(self.__auto_mix_auto_radius))
 
         except Exception:
             pass
@@ -803,6 +813,7 @@ class ApplicationState:
             if loaded_quality in ("low", "medium", "high", "ultra"):
                 self.__auto_mix_quality = loaded_quality
             self.__auto_mix_strength = int(k.readSetting(SETTINGS_KEY, "auto_mix_strength", "100"))
+            self.__auto_mix_auto_radius = k.readSetting(SETTINGS_KEY, "auto_mix_auto_radius", "False") == "True"
 
             # Load local colors using Krita's settings API (Flatpak-safe)
             local_colors_count = int(k.readSetting(SETTINGS_KEY, "local_colors_count", "0"))

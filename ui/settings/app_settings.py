@@ -354,10 +354,10 @@ class AppSettingsUI(object):
         tab_widget.setStyleSheet("""
             QTabWidget::pane {
                 border: 1px solid #475258;
-                background: #232A2E;
+                background: #343F44;
             }
             QTabBar::tab {
-                background: #343F44;
+                background: #2D353B;
                 color: #9DA9A0;
                 padding: 8px 16px;
                 border: 1px solid #475258;
@@ -365,7 +365,7 @@ class AppSettingsUI(object):
                 margin-right: 2px;
             }
             QTabBar::tab:selected {
-                background: #232A2E;
+                background: #343F44;
                 color: #D699B6;
                 border: 1px solid #D699B6;
                 border-bottom: none;

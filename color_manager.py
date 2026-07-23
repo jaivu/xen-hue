@@ -111,10 +111,10 @@ class FloatingNotification(QWidget):
     """Floating pill notification that slides up and fades in with easing."""
 
     _STYLES = {
-        "info":    "background: #2B3338; color: #D3C6AA;",
-        "success": "background: #2B3338; color: #A7C080;",
-        "warning": "background: #2B3338; color: #DBBC7F;",
-        "error":   "background: #2B3338; color: #E67E80;",
+        "info":    "background: #3F5865; color: #D3C6AA;",
+        "success": "background: #48584E; color: #A7C080;",
+        "warning": "background: #55544A; color: #DBBC7F;",
+        "error":   "background: #59464C; color: #E67E80;",
     }
 
     def __init__(self, parent=None):
@@ -234,6 +234,10 @@ class ColorManager(QWidget):
         super().__init__(parent)
         self.app = app
         self.name = name
+        self.setStyleSheet(
+            "QToolTip { background: #2D353B; color: #D3C6AA; border: 1px solid #475258;"
+            " border-radius: 4px; padding: 4px 8px; font-size: 10px; }"
+        )
         self.color_lock = False
         self.last_selected_btn = None
         self.icons = IconManager(app.krita_instance)
@@ -302,6 +306,8 @@ class ColorManager(QWidget):
         self.locals_chips_main_layout.setSpacing(2)
         self.locals_chips_main_layout.setContentsMargins(0, 0, 0, 0)
         self.locals_chips_container.setLayout(self.locals_chips_main_layout)
+        self._last_palette_colors = None  # (hex, name) list for 60-30-10 bar
+        self._palette_bar_widget = None   # Cached bar widget
         self.balance_hint = BalanceHint(self)
 
         self.balance_hint.setVisible(True)
@@ -327,6 +333,7 @@ class ColorManager(QWidget):
         self.auto_mix_engine.mix_strength = self.app.auto_mix_strength
         self.auto_mix_engine.mix_radius = self.app.auto_mix_radius
         self.auto_mix_engine.quality = self.app.auto_mix_quality
+        self.auto_mix_engine.auto_radius = self.app.auto_mix_auto_radius
         self.app._auto_mix_engine = self.auto_mix_engine
 
         # ⚡ Refresh UI to show persisted local colors
@@ -352,7 +359,7 @@ class ColorManager(QWidget):
     def setup_ui(self):
         main_layout = QVBoxLayout()
         main_layout.setSpacing(8)
-        main_layout.setContentsMargins(6, 6, 6, 6)
+        main_layout.setContentsMargins(0, 6, 0, 6)
         self.setLayout(main_layout)
 
 
@@ -542,7 +549,7 @@ class ColorManager(QWidget):
         vrange_lbl = QLabel("Value Range (7 steps)")
         vrange_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; margin-top: 6px;")
         vrange_header.addWidget(vrange_lbl)
-        _vr_btn_style = "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #232A2E; color: #7A8478; } QPushButton:checked { background: #475258; color: #D3C6AA; border-color: #A7C080; }"
+        _vr_btn_style = "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #859289; } QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
         self._vr_off_btn = QPushButton("OFF")
         self._vr_off_btn.setCheckable(True)
         self._vr_off_btn.setChecked(self.app.value_range_mode != "auto")
@@ -634,11 +641,11 @@ class ColorManager(QWidget):
             btn.setCheckable(True)
             btn.setFixedHeight(20)
             btn.setStyleSheet(
-                "QPushButton { font-size: 9px; color: #859289; background: #2D3439; "
-                "border: 1px solid #40505A; border-radius: 3px; padding: 0 6px; }"
+                "QPushButton { font-size: 9px; color: #859289; background: #343F44; "
+                "border: 1px solid #475258; border-radius: 3px; padding: 0 6px; }"
                 "QPushButton:checked { color: #A7C080; border: 1px solid #A7C080; "
-                "background: #343F44; }"
-                "QPushButton:hover { border: 1px solid #A7C080; }"
+                "background: #3D484D; }"
+                "QPushButton:hover { background: #3D484D; color: #D3C6AA; border: 1px solid #A7C080; }"
             )
             btn.clicked.connect(lambda checked, k=mode_key: self._on_harmony_mode_changed(k))
             harmony_row.addWidget(btn)
@@ -654,10 +661,10 @@ class ColorManager(QWidget):
         self._harmony_angle_slider.setValue(30)
         self._harmony_angle_slider.setFixedHeight(18)
         self._harmony_angle_slider.setStyleSheet(
-            "QSlider::groove:horizontal { background: #272E33; height: 3px; border-radius: 1px; }"
+            "QSlider::groove:horizontal { background: #2D353B; height: 3px; border-radius: 1px; }"
             "QSlider::handle:horizontal { background: #A7C080; width: 8px; height: 8px; "
             "margin: -3px 0; border-radius: 4px; }"
-            "QSlider::sub-page:horizontal { background: #5A7A5A; border-radius: 1px; }"
+            "QSlider::sub-page:horizontal { background: #7FBBB3; border-radius: 1px; }"
         )
         self._harmony_angle_slider.valueChanged.connect(self._on_harmony_angle_changed)
         self._harmony_angle_slider.setVisible(False)
@@ -706,15 +713,15 @@ class ColorManager(QWidget):
         self._hex_input.setFixedWidth(62)
         self._hex_input.setFixedHeight(18)
         self._hex_input.setStyleSheet(
-            "QLineEdit { font-size: 9px; color: #D3C6AA; background: #2D3439; "
-            "border: 1px solid #40505A; border-radius: 3px; padding: 0 3px; }"
+            "QLineEdit { font-size: 9px; color: #D3C6AA; background: #343F44; "
+            "border: 1px solid #475258; border-radius: 3px; padding: 0 3px; }"
         )
         self._hex_input.editingFinished.connect(self._on_hex_edit)
         input_row.addWidget(self._hex_input)
 
         _input_ss = (
-            "QLineEdit { font-size: 9px; color: #D3C6AA; background: #2D3439; "
-            "border: 1px solid #40505A; border-radius: 3px; padding: 0 3px; }"
+            "QLineEdit { font-size: 9px; color: #D3C6AA; background: #343F44; "
+            "border: 1px solid #475258; border-radius: 3px; padding: 0 3px; }"
         )
 
         self._h_input = QLineEdit()
@@ -765,6 +772,7 @@ class ColorManager(QWidget):
         self._color_atlas_section = CollapsibleSection("COLOR ATLAS")
         from .ui.color_atlas import ColorAtlasWidget
         self._color_atlas = ColorAtlasWidget()
+        self._color_atlas.setFixedHeight(350)
         self._color_atlas.colorSelected.connect(self._on_atlas_color_selected)
         self._color_atlas.addPaletteRequested.connect(self._on_atlas_palette_add)
         self._color_atlas_section.add_widget(self._color_atlas)
@@ -793,6 +801,14 @@ class ColorManager(QWidget):
         )
         self.auto_mix_toggle.toggled.connect(self._on_auto_mix_toggled)
         am_toggle_row.addWidget(self.auto_mix_toggle)
+        self._am_indicator = QLabel("●")
+        self._am_indicator.setStyleSheet(
+            f"color: #7FBBB3; font-size: 10px;" if self.app.auto_mix_mode != "off"
+            else "color: #475258; font-size: 10px;"
+        )
+        self._am_indicator.setToolTip("Auto-mix active indicator")
+        am_toggle_row.addWidget(self._am_indicator)
+        am_toggle_row.addStretch()
         automix_section.add_layout(am_toggle_row)
 
         # Quality preset (visible only in per-dab mode)
@@ -801,10 +817,11 @@ class ColorManager(QWidget):
         am_quality_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
         self.auto_mix_quality_combo = QComboBox()
         self.auto_mix_quality_combo.setStyleSheet("font-size: 9px;")
-        self.auto_mix_quality_combo.addItems(["LOW (10px)", "MEDIUM (5px)", "HIGH (2px)", "ULTRA (0px)"])
+        self.auto_mix_quality_combo.addItems(["LOW (10px move)", "MEDIUM (5px move)", "HIGH (2px move)", "ULTRA (every dab)"])
         self.auto_mix_quality_combo.setToolTip(
-            "Recompute distance threshold for per-dab mode.\n"
-            "LOW: recompute every 10px. MEDIUM: 5px. HIGH: 2px. ULTRA: every dab."
+            "Re-mix distance threshold.\n"
+            "LOW: re-mix every 10px of cursor movement.\n"
+            "MEDIUM: every 5px. HIGH: every 2px. ULTRA: every dab."
         )
         quality_map = {"low": 0, "medium": 1, "high": 2, "ultra": 3}
         rev_quality = {0: "low", 1: "medium", 2: "high", 3: "ultra"}
@@ -830,15 +847,15 @@ class ColorManager(QWidget):
 
         _preset_style = (
             "QPushButton { font-size: 8px; padding: 2px 8px; border: 1px solid #475258; "
-            "border-radius: 3px; background: #232A2E; color: #7A8478; } "
+            "border-radius: 3px; background: #343F44; color: #859289; } "
             "QPushButton:hover { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
         )
         self._am_preset_btns = []
         for name, strength, quality, radius in [
-            ("Subtle", 30, "medium", 0),
-            ("Balanced", 60, "medium", 0),
-            ("Strong", 85, "high", 0),
-            ("Wet", 100, "ultra", 0),
+            ("Subtle", 30, "low", 5),
+            ("Balanced", 60, "medium", 10),
+            ("Strong", 85, "high", 15),
+            ("Wet", 100, "ultra", 20),
         ]:
             btn = QPushButton(name)
             btn.setStyleSheet(_preset_style)
@@ -856,12 +873,33 @@ class ColorManager(QWidget):
         )
         automix_section.add_layout(am_strength_row)
 
-        am_radius_row = self._make_slider_row_with_icon(
-            "droplet", "Sample radius (px)", self.app.auto_mix_radius,
-            "auto_mix_radius_slider", "auto_mix_radius_label",
-            self._on_auto_mix_radius_changed, label_text="Radius"
+        am_radius_row = QHBoxLayout()
+        am_radius_slider = ParameterSlider(
+            label="Radius", min=0, max=50, value=self.app.auto_mix_radius,
+            decimals=0, suffix="px"
         )
+        am_radius_slider.setToolTip("Sample radius in pixels for canvas color pickup. 0px = single pixel under cursor.")
+        am_radius_slider.valueChanged.connect(self._on_auto_mix_radius_changed)
+        self.auto_mix_radius_slider = am_radius_slider
+        self.auto_mix_radius_label = am_radius_slider.value_widget
+        am_radius_row.addWidget(am_radius_slider, 1)
+        self._am_auto_radius_cb = QCheckBox("Auto")
+        self._am_auto_radius_cb.setChecked(self.app.auto_mix_auto_radius)
+        self._am_auto_radius_cb.setStyleSheet("font-size: 8px; color: #9DA9A0;")
+        self._am_auto_radius_cb.setToolTip("Automatically match sample radius to brush size")
+        self._am_auto_radius_cb.toggled.connect(self._on_auto_radius_toggled)
+        am_radius_row.addWidget(self._am_auto_radius_cb)
         automix_section.add_layout(am_radius_row)
+
+        am_smudge_row = QHBoxLayout()
+        self._am_smudge_cb = QCheckBox("Smudge")
+        self._am_smudge_cb.setChecked(False)
+        self._am_smudge_cb.setStyleSheet("font-size: 8px; color: #9DA9A0;")
+        self._am_smudge_cb.setToolTip("Smudge mode: mixes canvas with itself instead of FG color. Creates a finger-paint / smearing effect.")
+        self._am_smudge_cb.toggled.connect(self._on_am_smudge_toggled)
+        am_smudge_row.addWidget(self._am_smudge_cb)
+        am_smudge_row.addStretch()
+        automix_section.add_layout(am_smudge_row)
 
         right_side.addWidget(automix_section)
         right_side.addWidget(create_divider())
@@ -1025,6 +1063,10 @@ class ColorManager(QWidget):
         mode = "dab" if checked else "off"
         self.app.auto_mix_mode = mode
         self.auto_mix_engine.mode = mode
+        self._am_indicator.setStyleSheet(
+            f"color: #7FBBB3; font-size: 10px;" if checked
+            else "color: #475258; font-size: 10px;"
+        )
         self._show_status(f"Auto-mix: {mode.upper()}", level="info")
 
     def _on_auto_mix_quality_changed(self, quality):
@@ -1040,6 +1082,16 @@ class ColorManager(QWidget):
         radius = int(val)
         self.app.auto_mix_radius = radius
         self.auto_mix_engine.mix_radius = radius
+        # Disable auto-radius when user manually adjusts
+        if self._am_auto_radius_cb.isChecked():
+            self._am_auto_radius_cb.setChecked(False)
+
+    def _on_auto_radius_toggled(self, checked):
+        self.app.auto_mix_auto_radius = checked
+        self.auto_mix_engine.auto_radius = checked
+
+    def _on_am_smudge_toggled(self, checked):
+        self.auto_mix_engine.smudge_mode = checked
 
     def _apply_auto_mix_preset(self, strength, quality, radius):
         self.app.auto_mix_strength = strength
@@ -1052,6 +1104,8 @@ class ColorManager(QWidget):
         self.app.auto_mix_radius = radius
         self.auto_mix_engine.mix_radius = radius
         self.auto_mix_radius_slider.setValue(radius)
+        if self._am_auto_radius_cb.isChecked():
+            self._am_auto_radius_cb.setChecked(False)
 
         self.auto_mix_engine.reset_cache()
         self._show_status(f"Auto-mix preset: {strength}% | {quality} | {radius}px", level="info")
@@ -1077,7 +1131,7 @@ class ColorManager(QWidget):
         row1.addWidget(self.hue_anchor_swatch)
 
         sync_label = QLabel("auto-sync")
-        sync_label.setStyleSheet("font-size:7px; color:#4F585E;")
+        sync_label.setStyleSheet("font-size:7px; color:#859289;")
         row1.addWidget(sync_label)
 
         self.hue_material_badge = QLabel()
@@ -1125,7 +1179,7 @@ class ColorManager(QWidget):
                     "QPushButton { color:#859289; background:#343F44; "
                     "border:1px solid #475258; border-radius:3px; }"
                     "QPushButton:hover { background:#3D484D; }"
-                    "QPushButton:checked { background:#4F6A5E; border-color:#A7C080; }"
+                    "QPushButton:checked { background:#3D484D; border-color:#A7C080; }"
                 )
                 d_val = dir_values[ri][ci]
                 btn.clicked.connect(lambda checked, v=d_val, ri=ri, ci=ci: self._on_dir_pad(v, ri, ci))
@@ -1167,7 +1221,8 @@ class ColorManager(QWidget):
         # ── Separators (hidden by default, shown when clusters exist) ──
         self._sep1 = QLabel()
         self._sep1.setFixedHeight(1)
-        self._sep1.setStyleSheet("background: #272E33;")
+        self._sep1.setStyleSheet("background: #2D353B;")
+
         self._sep1.setVisible(False)
         layout.addWidget(self._sep1)
 
@@ -1186,7 +1241,7 @@ class ColorManager(QWidget):
         # ── Separator ──
         self._sep2 = QLabel()
         self._sep2.setFixedHeight(1)
-        self._sep2.setStyleSheet("background: #272E33;")
+        self._sep2.setStyleSheet("background: #2D353B;")
         self._sep2.setVisible(False)
         layout.addWidget(self._sep2)
 
@@ -1195,7 +1250,7 @@ class ColorManager(QWidget):
         self._zone_row.setContentsMargins(0, 0, 0, 0)
         for label, stretch in [("HL", 1), ("MT", 4), ("SH", 4), ("BO", 3)]:
             lbl = QLabel(label)
-            lbl.setStyleSheet("font-size:7px; color:#7A8478;")
+            lbl.setStyleSheet("font-size:7px; color:#859289;")
             self._zone_row.addWidget(lbl)
             self._zone_row.addSpacing(stretch)
         layout.addLayout(self._zone_row)
@@ -1244,7 +1299,7 @@ class ColorManager(QWidget):
 
         if left_label:
             ll = QLabel(left_label)
-            ll.setStyleSheet("font-size:7px; color:#7A8478;")
+            ll.setStyleSheet("font-size:7px; color:#859289;")
             row.addWidget(ll)
 
         ivs = ParameterSlider(label=label, min=min_val, max=max_val,
@@ -1252,7 +1307,7 @@ class ColorManager(QWidget):
 
         if right_label:
             rl = QLabel(right_label)
-            rl.setStyleSheet("font-size:7px; color:#7A8478;")
+            rl.setStyleSheet("font-size:7px; color:#859289;")
             row.addWidget(rl)
 
         row.addWidget(ivs, 1)
@@ -1299,7 +1354,8 @@ class ColorManager(QWidget):
                     _P.w_destroy()
                     _P.w_deletelater()
             lbl = QLabel("No clusters")
-            lbl.setStyleSheet("font-size:8px; color:#4F585E; font-style:italic;")
+            lbl.setStyleSheet("font-size:8px; color:#859289; font-style:italic;")
+
             self._cluster_row_layout.addWidget(lbl)
             _P.w_create()
             _P.w_add()
@@ -1313,8 +1369,8 @@ class ColorManager(QWidget):
                 is_active = i == self._active_cluster_idx
                 if is_active:
                     btn.setStyleSheet(
-                        "QPushButton { font-size:8px; color:#D3C6AA; background:#4a6a8a; "
-                        "border:1px solid #6a8aaa; border-radius:3px; padding:0px 6px; }"
+                        "QPushButton { font-size:8px; color:#D3C6AA; background:#3D484D; "
+                        "border:1px solid #A7C080; border-radius:3px; padding:0px 6px; }"
                     )
                 else:
                     btn.setStyleSheet(
@@ -1346,8 +1402,8 @@ class ColorManager(QWidget):
             is_active = i == self._active_cluster_idx
             if is_active:
                 btn.setStyleSheet(
-                    "QPushButton { font-size:8px; color:#D3C6AA; background:#4a6a8a; "
-                    "border:1px solid #6a8aaa; border-radius:3px; padding:0px 6px; }"
+                    "QPushButton { font-size:8px; color:#D3C6AA; background:#3D484D; "
+                    "border:1px solid #A7C080; border-radius:3px; padding:0px 6px; }"
                 )
             else:
                 btn.setStyleSheet(
@@ -1520,6 +1576,7 @@ class ColorManager(QWidget):
             self._show_status(f"✓ {_qcolor_to_hex(qc)}", level="success")
         except Exception:
             pass
+        self.update_color_row(True)
         # Smart auto-mix: immediately update base color from picked chip
         self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
 
@@ -1532,9 +1589,9 @@ class ColorManager(QWidget):
         is_first = self._active_cluster_idx == 0
         if is_first:
             name_btn.setStyleSheet(
-                "QPushButton { font-size:7px; color:#D3C6AA; background:#4a6a8a; "
-                "border:1px solid #6a8aaa; border-radius:3px; padding:0 5px; }"
-                "QPushButton:hover { background:#5a7a9a; }"
+                "QPushButton { font-size:7px; color:#D3C6AA; background:#3D484D; "
+                "border:1px solid #A7C080; border-radius:3px; padding:0 5px; }"
+                "QPushButton:hover { background:#343F44; }"
             )
         else:
             name_btn.setStyleSheet(
@@ -1546,7 +1603,7 @@ class ColorManager(QWidget):
         name_btn.clicked.connect(self._toggle_cluster)
         self._cluster_row.addWidget(name_btn)
         sep_lbl = QLabel("|")
-        sep_lbl.setStyleSheet("font-size:7px; color:#4F585E; padding:0 1px;")
+        sep_lbl.setStyleSheet("font-size:7px; color:#859289; padding:0 1px;")
         self._cluster_row.addWidget(sep_lbl)
 
         for i, managed in enumerate(cluster.colors):
@@ -1591,7 +1648,7 @@ class ColorManager(QWidget):
                 item.widget().deleteLater()
         for text, stretch in labels:
             lbl = QLabel(text)
-            lbl.setStyleSheet("font-size:7px; color:#7A8478;")
+            lbl.setStyleSheet("font-size:7px; color:#859289;")
             self._zone_row.addWidget(lbl)
             if stretch:
                 self._zone_row.addSpacing(stretch)
@@ -1605,7 +1662,7 @@ class ColorManager(QWidget):
                     item.widget().deleteLater()
             for label, stretch in [("HL", 1), ("MT", 4), ("SH", 4), ("BO", 3)]:
                 lbl = QLabel(label)
-                lbl.setStyleSheet("font-size:7px; color:#7A8478;")
+                lbl.setStyleSheet("font-size:7px; color:#859289;")
                 self._zone_row.addWidget(lbl)
                 self._zone_row.addSpacing(stretch)
         for L, C, h in journey:
@@ -1959,7 +2016,7 @@ class ColorManager(QWidget):
         chips = []
         for row_idx in range(self.locals_chips_main_layout.count()):
             row_layout = self.locals_chips_main_layout.itemAt(row_idx)
-            if row_layout:
+            if row_layout is not None and row_layout.layout() is not None:
                 for col_idx in range(row_layout.count()):
                     item = row_layout.itemAt(col_idx)
                     if item and item.widget() and isinstance(item.widget(), ColorBtn):
@@ -2015,6 +2072,7 @@ class ColorManager(QWidget):
             self._flash_bind_button()
             self._show_status("✓ Local color pinned", level="success")
             self._schedule_hue_journey_regen()
+            self._rebuild_palette_bar(None)
         except Exception as e:
             self._show_status(f"Failed to pin: {str(e)[:40]}", 3000, "error")
 
@@ -2036,14 +2094,19 @@ class ColorManager(QWidget):
         _t0 = time.perf_counter()
         try:
             slot = self.app.local_colors[idx]
-            if slot.color is not None:
-                self.app.try_set_foreground_color(slot.color)
-            elif slot._raw_rgba is not None:
+            if slot._raw_rgba is not None:
                 qc = QColor.fromRgbF(*slot._raw_rgba)
                 if self.app.canvas:
                     from .core.utils import q_to_managed_color
                     managed = q_to_managed_color(self.app.canvas, qc)
+                    slot.color = managed
                     self.app.try_set_foreground_color(managed)
+                self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
+            elif slot.color is not None:
+                self.app.try_set_foreground_color(slot.color)
+                from .core.utils import managed_to_q_color
+                qc = managed_to_q_color(self.app.canvas, slot.color)
+                self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
         except Exception:
             pass
 
@@ -2055,7 +2118,7 @@ class ColorManager(QWidget):
         _t0 = time.perf_counter()
         self._refresh_pbr_preset_indicators()
         _t0 = time.perf_counter()
-        self.update_color_row()
+        self.update_color_row(True)
         _t0 = time.perf_counter()
         self._update_binding_status()
         if not binding_restored:
@@ -2159,7 +2222,7 @@ class ColorManager(QWidget):
                     font-weight: bold;
                     color: #D699B6;
                     padding: 2px 6px;
-                    background: #4A444E;
+                    background: #3D484D;
                     border-radius: 3px;
                     border: 1px solid #D699B6;
                 }
@@ -2226,7 +2289,7 @@ class ColorManager(QWidget):
         _n_updated = 0
         for row_idx in range(self.locals_chips_main_layout.count()):
             row_layout = self.locals_chips_main_layout.itemAt(row_idx)
-            if row_layout:
+            if row_layout is not None and row_layout.layout() is not None:
                 for col_idx in range(row_layout.count()):
                     item = row_layout.itemAt(col_idx)
                     if item and item.widget() and isinstance(item.widget(), ColorBtn):
@@ -2267,16 +2330,20 @@ class ColorManager(QWidget):
         self._prev_active_local_idx = -2  # Force border refresh after rebuild
         _n_deleted = 0
         while self.locals_chips_main_layout.count():
-            row_layout = self.locals_chips_main_layout.takeAt(0)
-            if row_layout:
-                while row_layout.count():
-                    item = row_layout.takeAt(0)
-                    if item and item.widget():
-                        item.widget().deleteLater()
-                        _n_deleted += 1
-                        _P.w_destroy()
-                        _P.w_deletelater()
-                row_layout.deleteLater()
+            item = self.locals_chips_main_layout.takeAt(0)
+            if item:
+                sub_layout = item.layout()
+                if sub_layout is not None:
+                    while sub_layout.count():
+                        child = sub_layout.takeAt(0)
+                        if child and child.widget():
+                            child.widget().deleteLater()
+                            _n_deleted += 1
+                            _P.w_destroy()
+                            _P.w_deletelater()
+                    sub_layout.deleteLater()
+                elif item.widget():
+                    item.widget().deleteLater()
 
         _t_destroy = time.perf_counter()
 
@@ -2348,6 +2415,7 @@ class ColorManager(QWidget):
                         break
 
         _P.a("_rebuild_locals_row", _t_rlr)
+        self._rebuild_palette_bar(None)
         self._refresh_chip_borders()
 
     def _show_local_context_menu(self, pos, idx):
@@ -2384,8 +2452,8 @@ class ColorManager(QWidget):
         elif action == remove_action:
             self.slot_remove_local_color(idx)
 
-    def update_color_row(self):
-        if self.color_lock:
+    def update_color_row(self, force=False):
+        if not force and self.color_lock:
             return
         if self._l_slider_dragging:
             return
@@ -2551,14 +2619,14 @@ class ColorManager(QWidget):
             lo_h, lo_s, lo_v = lo_hsluv
             sh_v = sh_hsluv[2]
             il_v = ill_hsluv[2]
-            cool_shifts = [-15, -30, -45, -60, -75, -90, -105]
             for col in range(7):
                 t = (1.0 - math.cos(math.pi * col / 6.0)) / 2.0
                 v = sh_v + (il_v - sh_v) * t
                 if lo_s < 0.05:
                     r, g, b = value_shift((lo_r, lo_g, lo_b), v)
                 else:
-                    shift_amount = cool_shifts[col] * (1.0 - t * 0.7)
+                    # Warm light ☀️: shadow=cool(-), highlight=warm(+)
+                    shift_amount = 60.0 * (2.0 * t - 1.0)
                     r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), shift_amount)
                     r, g, b = value_shift((r, g, b), v)
                     if 0.3 < v < 0.7:
@@ -2580,14 +2648,14 @@ class ColorManager(QWidget):
                         abs(g - cur.greenF()) > 0.001 or
                         abs(b - cur.blueF()) > 0.001):
                     btn.color = [r, g, b, 1.0]
-            warm_shifts = [15, 30, 45, 60, 75, 90, 105]
             for col in range(7):
                 t = (1.0 - math.cos(math.pi * col / 6.0)) / 2.0
                 v = sh_v + (il_v - sh_v) * t
                 if lo_s < 0.05:
                     r, g, b = value_shift((lo_r, lo_g, lo_b), v)
                 else:
-                    shift_amount = warm_shifts[col] * (1.0 - t * 0.7)
+                    # Cool light 🌙: shadow=warm(+), highlight=cool(-)
+                    shift_amount = 60.0 * (1.0 - 2.0 * t)
                     r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), shift_amount)
                     r, g, b = value_shift((r, g, b), v)
                     if 0.3 < v < 0.7:
@@ -2644,9 +2712,7 @@ class ColorManager(QWidget):
                 v = sh_v + (il_v - sh_v) * t
 
                 if amount > 0.01 and lo_s > 0.05:
-                    shadow_warm = 12.0 * warmth * (1.0 - t) * amount
-                    highlight_cool = -2.0 * warmth * t * amount
-                    hue_deg = shadow_warm + highlight_cool
+                    hue_deg = -amount * warmth * (12.0 * (1.0 - t) - 2.0 * t)
                     hue_deg *= (1.0 - metallic * 0.5)
                     hue_deg += sss * 3.0 * (1.0 - t)
                     r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), hue_deg)
@@ -2699,6 +2765,8 @@ class ColorManager(QWidget):
             self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
         except Exception:
             pass
+        if not self.color_lock:
+            self.update_color_row(True)
         # Smart auto-mix: immediately update base color from picked chip
         c = btn.color
         self._notify_auto_mix_pick(c.red(), c.green(), c.blue())
@@ -2720,6 +2788,7 @@ class ColorManager(QWidget):
             qc = self.color_btns[idx].color
             managed = q_to_managed_color(self.app.canvas, qc)
             self.app.try_set_foreground_color(managed)
+            self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
         except Exception:
             pass
 
@@ -2813,10 +2882,140 @@ class ColorManager(QWidget):
                 managed = q_to_managed_color(self.app.canvas, qc)
                 self.app.add_local_color(managed)
             self._rebuild_locals_row()
+            self._rebuild_palette_bar(pal)
             self.app.save_local_colors()
             self._show_status(f"Added {len(pal)} colors to local palette", level="success")
         except Exception:
             pass
+
+    def _rebuild_palette_bar(self, pal=None):
+        """Rebuild the 60-30-10 proportional bar at the bottom of the LOCAL PALETTE panel."""
+        try:
+            from PyQt6.QtGui import QColor
+        except ImportError:
+            from PyQt5.QtGui import QColor
+
+        if pal is None:
+            pal = getattr(self, '_last_palette_colors', None)
+            if pal is not None:
+                # Check if locals match the stored palette
+                wada_hexes = {h for h, _ in pal}
+                local_hexes = set()
+                try:
+                    from .core.utils import managed_to_q_color
+                    for slot in self.app.local_colors:
+                        qc = managed_to_q_color(self.app.canvas, slot.color)
+                        local_hexes.add(qc.name().lstrip('#'))
+                except Exception:
+                    local_hexes = set()
+                if local_hexes != wada_hexes:
+                    pal = None  # Fall through to manual mode
+            if pal is None:
+                # Compute from all local colors
+                try:
+                    from .core.utils import managed_to_q_color
+                    n = len(self.app.local_colors)
+                    if n > 0:
+                        pal = []
+                        for slot in self.app.local_colors:
+                            qc = managed_to_q_color(self.app.canvas, slot.color)
+                            pal.append((qc.name().lstrip('#'), ""))
+                except Exception:
+                    pal = None
+        else:
+            self._last_palette_colors = pal
+
+        # Remove old bar from locals_row_layout
+        if self._palette_bar_widget is not None:
+            try:
+                self.locals_row_layout.removeWidget(self._palette_bar_widget)
+                self._palette_bar_widget.deleteLater()
+            except Exception:
+                pass
+            self._palette_bar_widget = None
+
+        if not pal or len(pal) < 2:
+            return
+
+        # Determine source: Wada (named) or manual (computed from locals, no names)
+        is_wada = any(pname for _, pname in pal)
+
+        if is_wada:
+            # Chroma sorting + chroma-ranked proportional
+            items = []
+            from .compute.wada_sanzo import get_by_hex
+            for ph, pname in pal:
+                c = get_by_hex(ph)
+                chroma = c.oklch[2] if c else 0.0
+                items.append((chroma, ph, pname))
+            items.sort(key=lambda x: x[0])  # muted -> vivid
+            n = len(items)
+            if n == 1:
+                props = [1.0]
+            elif n == 2:
+                props = [0.6, 0.4]
+            elif n == 3:
+                props = [0.6, 0.3, 0.1]
+                items = items[:3]
+            else:
+                weights = [max(0.01, c) for c, _, _ in items]
+                total = sum(weights)
+                props = [w / total for w in weights]
+        else:
+            # Lightness sorting + fixed 60-30-10
+            items = []
+            for ph, pname in pal:
+                qc = QColor("#" + ph)
+                L = _rgb_to_oklch(qc.redF(), qc.greenF(), qc.blueF())[0]
+                items.append((L, ph, pname))
+            items.sort(key=lambda x: x[0], reverse=True)
+            n = len(items)
+            if n == 1:
+                props = [1.0]
+            elif n == 2:
+                props = [0.6, 0.4]
+            elif n == 3:
+                props = [0.6, 0.3, 0.1]
+                items = items[:3]
+            else:
+                # Lightness-ranked proportional
+                weights = [max(0.01, L) for L, _, _ in items]
+                total = sum(weights)
+                props = [w / total for w in weights]
+
+        container = QWidget()
+        bar_layout = QHBoxLayout(container)
+        bar_layout.setSpacing(1)
+        bar_layout.setContentsMargins(0, 0, 0, 0)
+
+        n_seg = len(items)
+        for si, ((_, ph, pname), prop) in enumerate(zip(items, props)):
+            seg = QPushButton()
+            seg.setToolTip(f"60-30-10: {pname} ({int(prop*100)}%)")
+            seg.setCursor(Qt.PointingHandCursor)
+            seg.setFlat(True)
+            qc = QColor("#" + ph)
+            rr, gg, bb = qc.red(), qc.green(), qc.blue()
+            seg.setStyleSheet(
+                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; border-radius: 0px; }}"
+                f"QPushButton:hover {{ border: 2px solid #A7C080; border-radius: 0px; }}"
+            )
+            seg.clicked.connect(lambda _, h=ph: self._set_fg_from_qcolor(QColor("#" + h)))
+            bar_layout.addWidget(seg, int(prop * 100))
+
+        # Wrap in a container row with label
+        row = QWidget()
+        row_layout = QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 2, 0, 2)
+        row_layout.setSpacing(4)
+        label = QLabel("60-30-10")
+        label.setStyleSheet("color: #859289; font-size: 8px; padding: 0;")
+        label.setFixedWidth(40)
+        row_layout.addWidget(label)
+        row_layout.addWidget(container, 1)
+
+        self._palette_bar_widget = row
+        self.locals_row_layout.addWidget(row)
 
     def _update_harmony_chips(self):
         layout = self._harmony_chips_layout
@@ -2835,7 +3034,7 @@ class ColorManager(QWidget):
                 btn = existing[i]
                 ri, gi, bi = max(0, min(255, int(r * 255))), max(0, min(255, int(g * 255))), max(0, min(255, int(b * 255)))
                 btn.setStyleSheet(
-                    f"QPushButton {{ background: rgb({ri},{gi},{bi}); border: 1px solid #40505A; border-radius: 3px; }}"
+                    f"QPushButton {{ background: rgb({ri},{gi},{bi}); border: 1px solid #475258; border-radius: 0px; }}"
                     f"QPushButton:hover {{ border: 1px solid #D3C6AA; }}"
                 )
             return
@@ -2852,7 +3051,7 @@ class ColorManager(QWidget):
             btn.setFixedSize(32, 18)
             ri, gi, bi = max(0, min(255, int(r * 255))), max(0, min(255, int(g * 255))), max(0, min(255, int(b * 255)))
             btn.setStyleSheet(
-                f"QPushButton {{ background: rgb({ri},{gi},{bi}); border: 1px solid #40505A; border-radius: 3px; }}"
+                f"QPushButton {{ background: rgb({ri},{gi},{bi}); border: 1px solid #475258; border-radius: 0px; }}"
                 f"QPushButton:hover {{ border: 1px solid #D3C6AA; }}"
             )
             btn.clicked.connect(lambda checked, idx=i: self._on_harmony_chip_clicked(idx))
@@ -2861,6 +3060,8 @@ class ColorManager(QWidget):
     def _on_l_drag_started(self):
         self._l_slider_dragging = True
         self.color_wheel._skip_overlay = True
+        if hasattr(self, 'auto_mix_engine'):
+            self.auto_mix_engine.suppress_mixing = True
 
     def _on_l_drag_ended(self):
         self._l_slider_dragging = False
@@ -2868,6 +3069,8 @@ class ColorManager(QWidget):
         self._apply_l_fg()
         self.color_wheel.update()
         self._update_harmony_chips()
+        if hasattr(self, 'auto_mix_engine'):
+            self.auto_mix_engine.suppress_mixing = False
 
     def _apply_l_fg_drag(self):
         try:
@@ -2901,6 +3104,8 @@ class ColorManager(QWidget):
     def _on_c_drag_started(self):
         self._c_slider_dragging = True
         self.color_wheel._skip_overlay = True
+        if hasattr(self, 'auto_mix_engine'):
+            self.auto_mix_engine.suppress_mixing = True
 
     def _on_c_drag_ended(self):
         self._c_slider_dragging = False
@@ -2908,6 +3113,8 @@ class ColorManager(QWidget):
         self._apply_c_fg()
         self.color_wheel.update()
         self._update_harmony_chips()
+        if hasattr(self, 'auto_mix_engine'):
+            self.auto_mix_engine.suppress_mixing = False
 
     def _apply_c_fg_drag(self):
         try:

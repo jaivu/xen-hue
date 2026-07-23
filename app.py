@@ -343,6 +343,14 @@ class App:
     def auto_mix_radius(self, value: int):
         self._state.auto_mix_radius = value
 
+    @property
+    def auto_mix_auto_radius(self) -> bool:
+        return self._state.auto_mix_auto_radius
+
+    @auto_mix_auto_radius.setter
+    def auto_mix_auto_radius(self, value: bool):
+        self._state.auto_mix_auto_radius = value
+
     # ── Local Color Management (delegated) ──────────────────────────────────
     
     def add_local_color(self, color: ManagedColor = None, binding=None) -> int:

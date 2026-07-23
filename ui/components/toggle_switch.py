@@ -16,7 +16,7 @@ class ToggleSwitch(QWidget):
     THUMB_DIAMETER = 20
     PADDING = 2
 
-    TRACK_OFF = QColor("#4F585E")
+    TRACK_OFF = QColor("#475258")
     TRACK_ON = QColor("#A7C080")
     THUMB_COLOR = QColor("#D3C6AA")
     TRACK_BORDER = QColor("#475258")

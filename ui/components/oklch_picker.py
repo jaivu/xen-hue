@@ -40,11 +40,11 @@ _AREA_MIN_H = 180
 
 _INPUT_STYLE = (
     "QLineEdit {"
-    "  background: #2B3338; color: #D3C6AA; border: 1px solid #475258;"
+    "  background: #343F44; color: #D3C6AA; border: 1px solid #475258;"
     "  border-radius: 3px; padding: 1px 4px; font-size: 10px;"
-    "  selection-background-color: #56635D;"
+    "  selection-background-color: #3D484D;"
     "}"
-    "QLineEdit:focus { border: 1px solid #7F9E8E; }"
+    "QLineEdit:focus { border: 1px solid #A7C080; }"
 )
 _LABEL_STYLE = "font-size: 9px; color: #9DA9A0; font-weight: bold;"
 
@@ -588,9 +588,9 @@ class OklchPicker(QWidget):
         self._p3_btn.setFixedHeight(16)
         self._p3_btn.setStyleSheet(
             "QPushButton { font-size: 9px; font-weight: bold; padding: 0px;"
-            " background: #2B3338; color: #9DA9A0; border: 1px solid #475258; border-radius: 3px; }"
-            "QPushButton:checked { background: #475258; color: #D3C6AA; border-color: #7F9E8E; }"
-            "QPushButton:hover { border-color: #7F9E8E; }"
+            " background: #343F44; color: #9DA9A0; border: 1px solid #475258; border-radius: 3px; }"
+            "QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
+            "QPushButton:hover { background: #3D484D; color: #D3C6AA; }"
         )
         self._p3_btn.clicked.connect(self._on_p3_toggle)
         layout.addWidget(self._p3_btn, 0)

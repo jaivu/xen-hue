@@ -28,7 +28,7 @@ class _SliderArea(QWidget):
 
     TRACK_H = 12
     THUMB_D = 1.5
-    TRACK_C = QColor("#232A2E")
+    TRACK_C = QColor("#343F44")
     THUMB_C = QColor("#D3C6AA")
     THUMB_GREEN = QColor("#A7C080")
     LABEL_C = QColor("#9DA9A0")

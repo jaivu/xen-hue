@@ -37,17 +37,16 @@ from ..compute.wada_sanzo import ATLAS, HUE_GROUPS, search, get_hue_range, get_b
 _BG = "#2D353B"
 _SURFACE = "#343F44"
 _SURFACE2 = "#3D484D"
-_BORDER = "#4F585E"
+_BORDER = "#475258"
 _TEXT = "#D3C6AA"
 _TEXT_DIM = "#859289"
-_ACCENT = "#E69875"
-_ACCENT_GREEN = "#A7C080"
+_ACCENT = "#A7C080"
 _ACCENT_BLUE = "#7FBBB3"
-_CHIP_BORDER = "#5A666C"
-_CHIP_BORDER_HOVER = "#E69875"
+_CHIP_BORDER = "#475258"
+_CHIP_BORDER_HOVER = "#A7C080"
 
 # ── Shared ────────────────────────────────────────────────────────────
-_CHIP_SIZE = 28
+_CHIP_SIZE = 16
 _COLS = 12
 _PILL_STYLE = (
     f"QPushButton {{"
@@ -59,7 +58,7 @@ _PILL_STYLE = (
     f"  background: {_SURFACE}; color: {_TEXT}; border-color: {_ACCENT};"
     f"}}"
     f"QPushButton:checked {{"
-    f"  background: {_ACCENT}; color: {_BG}; border-color: {_ACCENT};"
+    f"  background: {_ACCENT}; color: {_BG};"
     f"  font-weight: bold;"
     f"}}"
 )
@@ -79,12 +78,12 @@ _CHIP_STYLE = (
     "QPushButton {{"
     "  background-color: rgb({r},{g},{b});"
     "  border: 1px solid " + _CHIP_BORDER + ";"
-    "  border-radius: 5px;"
+    "  border-radius: 0px;"
     "}}"
     "QPushButton:hover {{"
     "  background-color: rgb({r},{g},{b});"
     "  border: 2px solid " + _CHIP_BORDER_HOVER + ";"
-    "  border-radius: 5px;"
+    "  border-radius: 0px;"
     "}}"
 )
 
@@ -107,7 +106,7 @@ _ADD_STYLE = (
     f"  padding: 0px 6px;"
     f"}}"
     f"QPushButton:hover {{"
-    f"  background: {_ACCENT_GREEN}; color: {_BG}; border-color: {_ACCENT_GREEN};"
+    f"  background: {_ACCENT}; color: {_BG}; border-color: {_ACCENT};"
     f"}}"
 )
 
@@ -159,7 +158,7 @@ class AtlasGridPage(QWidget):
         self._clear_btn.setStyleSheet(
             f"QPushButton {{"
             f"  background: {_SURFACE2}; color: {_TEXT_DIM};"
-            f"  border: 1px solid {_BORDER}; border-radius: 11px;"
+            f"  border: 1px solid {_BORDER};"
             f"  font-size: 10px; padding: 0;"
             f"}}"
             f"QPushButton:hover {{ background: {_ACCENT}; color: {_BG}; }}"
@@ -346,9 +345,14 @@ class DetailPage(QWidget):
             props = [1.0]
         elif n == 2:
             props = [0.6, 0.4]
-        else:
+        elif n == 3:
             props = [0.6, 0.3, 0.1]
             items = items[:3]
+        else:
+            # n > 3: chroma-ranked proportional (higher chroma = wider segment)
+            weights = [max(0.01, c) for c, _, _ in items]
+            total = sum(weights)
+            props = [w / total for w in weights]
 
         bar = QWidget()
         bar.setFixedHeight(bar_height)
@@ -364,17 +368,9 @@ class DetailPage(QWidget):
             seg.setFlat(True)
             qc = QColor("#" + ph)
             rr, gg, bb = qc.red(), qc.green(), qc.blue()
-            if n_seg == 1:
-                radius = "border-radius: 4px;"
-            elif si == 0:
-                radius = "border-radius: 4px 0px 0px 4px;"
-            elif si == n_seg - 1:
-                radius = "border-radius: 0px 4px 4px 0px;"
-            else:
-                radius = "border-radius: 0px;"
             seg.setStyleSheet(
-                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; {radius} }}"
-                f"QPushButton:hover {{ border: 2px solid {_CHIP_BORDER_HOVER}; {radius} }}"
+                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; border-radius: 0px; }}"
+                f"QPushButton:hover {{ border: 2px solid {_CHIP_BORDER_HOVER}; border-radius: 0px; }}"
             )
             seg.clicked.connect(lambda _, h=ph: self.navigatedToColor.emit("#" + h.upper()))
             layout.addWidget(seg, int(prop * 100))
@@ -417,12 +413,12 @@ class DetailPage(QWidget):
             pal_frame.setStyleSheet(
                 f"QFrame {{ background: {_SURFACE}; border: 1px solid {_BORDER}; border-radius: 6px; }}"
             )
-            inner = QVBoxLayout(pal_frame)
+            inner = QHBoxLayout(pal_frame)
             inner.setSpacing(4)
-            inner.setContentsMargins(4, 4, 4, 4)
+            inner.setContentsMargins(2, 2, 2, 2)
 
-            bar = self._make_proportional_bar(pal)
-            inner.addWidget(bar)
+            bar = self._make_proportional_bar(pal, bar_height=16)
+            inner.addWidget(bar, 1)
 
             add_btn = QPushButton("+")
             add_btn.setFixedSize(18, 18)
@@ -430,7 +426,7 @@ class DetailPage(QWidget):
             add_btn.setCursor(Qt.PointingHandCursor)
             add_btn.setToolTip("Add to local palette")
             add_btn.clicked.connect(lambda checked, p=pal: self.paletteAddRequested.emit(p))
-            inner.addWidget(add_btn, alignment=_Qt_AlignLeft)
+            inner.addWidget(add_btn)
             self._palettes_grid.addWidget(pal_frame, row_i, col_i)
 
     @property

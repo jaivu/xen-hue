@@ -246,8 +246,8 @@ class ZenDocker(DockWidget):
                 border-radius: 4px;
             }
             QPushButton:hover {
-                color: #D699B6;
-                border: 1px solid #D699B6;
+                color: #D3C6AA;
+                border: 1px solid #A7C080;
                 background: #3D484D;
             }
         """)
@@ -308,7 +308,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.right_toggle_btn = QPushButton("◀")
         self.right_toggle_btn.setFixedSize(22, 22)
         self.right_toggle_btn.setToolTip("Toggle right panel")
-        self.right_toggle_btn.setStyleSheet("QPushButton { font-size: 10px; border: 1px solid #4F585E; border-radius: 3px; background: #343F44; color: #9DA9A0; } QPushButton:hover { background: #3D484D; color: #D3C6AA; }")
+        self.right_toggle_btn.setStyleSheet("QPushButton { font-size: 10px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #9DA9A0; } QPushButton:hover { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }")
         self.right_toggle_btn.clicked.connect(self._toggle_right_panel)
         toolbar_row.addWidget(self.right_toggle_btn)
         toolbar_row.addStretch()

@@ -303,8 +303,8 @@ class BalanceHint(QWidget):
                 )
             else:
                 btn.setStyleSheet(
-                    f"QPushButton {{ font-size:7px; color:#859289; background:#2B3336; "
-                    f"border:1px solid #3D484D; border-radius:2px; padding:0px 4px; }}"
+                    f"QPushButton {{ font-size:7px; color:#859289; background:#343F44; "
+                    f"border:1px solid #475258; border-radius:2px; padding:0px 4px; }}"
                     f"QPushButton:hover {{ background:#3D484D; color:#D3C6AA; border-color:{c}; }}"
                 )
         self._layout.setSpacing(4)
@@ -536,12 +536,12 @@ class CategoryButton(QPushButton):
         self.clicked.connect(self._show_menu)
         self.setStyleSheet("""
             QPushButton {
-                background: #2A2F33; border: 1px solid #505860;
-                border-radius: 3px; color: #A0A8B0;
+                background: #343F44; border: 1px solid #475258;
+                border-radius: 3px; color: #9DA9A0;
                 font-size: 9px; font-weight: bold;
                 padding: 0 6px;
             }
-            QPushButton:hover { background: #343A3F; color: #D0D5D8; }
+            QPushButton:hover { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }
         """)
 
     def set_category(self, key: str):
@@ -555,10 +555,10 @@ class CategoryButton(QPushButton):
     def _show_menu(self):
         menu = QMenu(self)
         menu.setStyleSheet("""
-            QMenu { background: #1E2326; border: 1px solid #505860;
-                   color: #D0D5D8; padding: 4px; }
+            QMenu { background: #1E2326; border: 1px solid #475258;
+                   color: #D3C6AA; padding: 4px; }
             QMenu::item { padding: 4px 12px; border-radius: 3px; }
-            QMenu::item:selected { background: #3D4550; }
+            QMenu::item:selected { background: #3D484D; }
         """)
         for key in MATERIAL_LIBRARY:
             label = CATEGORY_LABELS.get(key, key)
@@ -654,10 +654,10 @@ class MaterialCycler(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        bg = QColor("#2A2F33") if not self._hover else QColor("#343A3F")
+        bg = QColor("#343F44") if not self._hover else QColor("#3D484D")
         painter.fillRect(self.rect(), bg)
 
-        painter.setPen(QPen(QColor("#505860"), 1))
+        painter.setPen(QPen(QColor("#475258"), 1))
         painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 3, 3)
 
         if self._index > 0:
@@ -665,7 +665,7 @@ class MaterialCycler(QWidget):
             painter.setFont(self._font_normal)
             painter.drawText(QRect(4, 0, 14, self.height()), align, "\u25c0")
 
-        painter.setPen(QPen(QColor("#D0D5D8") if self._hover else QColor("#A0A8B0")))
+        painter.setPen(QPen(QColor("#D3C6AA") if self._hover else QColor("#9DA9A0")))
         painter.setFont(self._font_bold)
         name_rect = QRect(20, 0, self.width() - 40, self.height())
         painter.drawText(name_rect, align, self.current_name())
@@ -679,13 +679,13 @@ class MaterialCycler(QWidget):
         # Dirty indicator: small amber dot top-right
         if self._dirty:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#E5A54A"))
+            painter.setBrush(QColor("#DBBC7F"))
             painter.drawEllipse(self.width() - 10, 2, 6, 6)
 
         # Favorite star: small gold star top-left (overlaps prev arrow area)
         key = self.current_key()
         if key in self._favorites:
-            painter.setPen(QPen(QColor("#D4A843")))
+            painter.setPen(QPen(QColor("#DBBC7F")))
             painter.setFont(self._font_star)
             painter.drawText(QRect(self.width() - 22, 0, 14, self.height()),
                              align, "\u2605")
@@ -760,11 +760,11 @@ class MaterialCycler(QWidget):
         """Structured menu: Favorites, Recent, Category submenus."""
         menu = QMenu(self)
         menu.setStyleSheet("""
-            QMenu { background: #1E2326; border: 1px solid #505860;
-                   color: #D0D5D8; padding: 4px; }
+            QMenu { background: #1E2326; border: 1px solid #475258;
+                   color: #D3C6AA; padding: 4px; }
             QMenu::item { padding: 4px 16px; border-radius: 3px; }
-            QMenu::item:selected { background: #3D4550; }
-            QMenu::separator { height: 1px; background: #505860; margin: 2px 6px; }
+            QMenu::item:selected { background: #3D484D; }
+            QMenu::separator { height: 1px; background: #475258; margin: 2px 6px; }
         """)
 
         # ── Favorites section ──────────────────────────────────────────────────
@@ -966,7 +966,7 @@ def create_divider():
     line = QFrame()
     line.setFrameShape(QFrame.HLine)
     line.setFrameShadow(QFrame.Sunken)
-    line.setStyleSheet("background: #232A2E; margin: 3px 0;")
+    line.setStyleSheet("background: #2D353B; margin: 3px 0;")
     line.setMaximumHeight(2)
     return line
 

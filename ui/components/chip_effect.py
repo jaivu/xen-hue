@@ -7,8 +7,8 @@ except:
 
 
 EXTRA_CSS = """
-QPushButton:hover { background: #4a4a4a; border-color: #aaa; }
-QPushButton:pressed { background: #141414; border-color: #333; }
+QPushButton:hover { background: #3D484D; border-color: #A7C080; }
+QPushButton:pressed { background: #2D353B; border-color: #7FBBB3; }
 """
 
 

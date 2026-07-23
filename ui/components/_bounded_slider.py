@@ -21,10 +21,10 @@ except ImportError:
                              QBrush, QPixmap, QFont, QPainterPath)
     from PyQt5.QtWidgets import QWidget
 
-_GRAY_BG = QColor(45, 52, 57)        # #2D3439 — inactive regions
-_BOUNDARY_COLOR = QColor(64, 80, 90)  # #40505A — boundary markers
+_GRAY_BG = QColor(52, 63, 68)        # #343F44 — inactive regions
+_BOUNDARY_COLOR = QColor(71, 82, 88)  # #475258 — boundary markers
 _HANDLE_OUTER = QColor(255, 255, 255, 200)
-_HANDLE_INNER = QColor(45, 52, 57)
+_HANDLE_INNER = QColor(30, 35, 38)  # #1E2326
 _LABEL_COLOR = QColor(133, 146, 137)
 _VAL_COLOR = QColor(211, 198, 170)
 _LABEL_FONT = QFont("sans-serif", 8)

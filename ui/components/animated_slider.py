@@ -18,7 +18,7 @@ class AnimatedSlider(QWidget):
     TRACK_C = QColor("#3D484D")
     FILL_C = QColor("#7FBBB3")
     THUMB_C = QColor("#D3C6AA")
-    BORDER_C = QColor("#888888")
+    BORDER_C = QColor("#475258")
 
     def __init__(self, orientation=Qt.Horizontal, parent=None):
         super().__init__(parent)
