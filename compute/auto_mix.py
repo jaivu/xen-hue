@@ -359,10 +359,10 @@ class AutoMixEngine(QObject):
             if pos is None:
                 return
             cx, cy = pos
-            sample = self._sample_area(doc, cx, cy)
-            if sample is None:
+            pixel = _read_canvas_pixel(doc, cx, cy)
+            if pixel is None:
                 return
-            r, g, b, a = sample
+            r, g, b, a = pixel
             if a < _EMPTY_THRESHOLD or r + g + b < _EMPTY_THRESHOLD:
                 return
             mixed = self._mix_colors(self._base_color_rgb, (r, g, b))
@@ -763,9 +763,13 @@ class AutoMixEngine(QObject):
         try:
             base_f = (base_rgb[0] / 255.0, base_rgb[1] / 255.0, base_rgb[2] / 255.0)
             cv_f = (canvas_rgb[0] / 255.0, canvas_rgb[1] / 255.0, canvas_rgb[2] / 255.0)
-            # Mixbox t=0.5 = true subtractive pigment midpoint (blue+yellow=green)
-            # Strength blends base → pigment result (0=base, 1=pure pigment mix)
-            mixbox_result = _mix_pigment(base_f, cv_f, 0.5)
+            if strength is None:
+                s = self._mix_strength / 100.0
+            else:
+                s = max(0.0, min(1.0, strength))
+            # Mixbox t = strength (0=base, 0.5=max true midpoint)
+            t = s * 0.5
+            mixbox_result = _mix_pigment(base_f, cv_f, t)
 
             # Material modulation
             mixbox_int = (
@@ -774,19 +778,7 @@ class AutoMixEngine(QObject):
                 max(0, min(255, int(mixbox_result[2] * 255))),
             )
             modulated = self._apply_material_modulation(mixbox_int)
-            mod_f = (modulated[0] / 255.0, modulated[1] / 255.0, modulated[2] / 255.0)
-
-            # Strength lerp: base → pigment result
-            if strength is None:
-                s = self._mix_strength / 100.0
-            else:
-                s = max(0.0, min(1.0, strength))
-            mr = base_f[0] + s * (mod_f[0] - base_f[0])
-            mg = base_f[1] + s * (mod_f[1] - base_f[1])
-            mb = base_f[2] + s * (mod_f[2] - base_f[2])
-            return (max(0, min(255, int(mr * 255))),
-                    max(0, min(255, int(mg * 255))),
-                    max(0, min(255, int(mb * 255))))
+            return (modulated[0], modulated[1], modulated[2])
         except Exception:
             return None
 
