@@ -62,16 +62,40 @@ def _read_canvas_pixel(document, x, y):
     try:
         x = max(0, min(x, document.width() - 1))
         y = max(0, min(y, document.height() - 1))
-        node = document.activeNode()
-        if node is None:
-            return None
-        data = node.pixelData(x, y, 1, 1)
+        data = document.pixelData(x, y, 1, 1)
         if data is None or len(data) < 4:
             return None
         b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
         return (r_val, g_val, b_val, a_val)
     except Exception:
         return None
+
+
+def _is_empty_canvas_at(document, x, y):
+    """Return True if only the bottom/background layer has content at (x,y)."""
+    try:
+        root = document.rootNode()
+        all_layers = []
+        def collect(node):
+            for child in node.childNodes():
+                if child.type() == 'paintlayer':
+                    all_layers.append(child)
+                elif child.type() == 'grouplayer':
+                    collect(child)
+        collect(root)
+        if len(all_layers) <= 1:
+            return False
+        for i in range(1, len(all_layers)):
+            cur = all_layers[i]
+            cx = max(0, min(x, document.width() - 1))
+            cy = max(0, min(y, document.height() - 1))
+            data = cur.pixelData(cx, cy, 1, 1)
+            if data and len(data) >= 4:
+                if struct.unpack("BBBB", data[:4])[3] > 0:
+                    return False
+        return True
+    except Exception:
+        return False
 
 
 def _get_q_view(view):
@@ -254,10 +278,19 @@ class AutoMixEngine(QObject):
         """
         self._disconnect_painting_signals()
         try:
-            widget = _find_canvas_widget()
-            if widget is not None:
-                widget.installEventFilter(self)
-                self._event_filter_widget = widget
+            from krita import Krita
+            app = Krita.instance()
+            view = app.activeWindow().activeView()
+            if view is None:
+                return
+            q_view = _get_q_view(view)
+            if q_view is None:
+                return
+            q_canvas = _get_q_canvas(q_view)
+            if q_canvas is None:
+                return
+            q_canvas.installEventFilter(self)
+            self._event_filter_widget = q_canvas
         except Exception:
             pass
 
@@ -283,37 +316,6 @@ class AutoMixEngine(QObject):
                 self._eyedrop_at_cursor(event.pos())
         return super().eventFilter(obj, event)
 
-    def _hover_pick(self, widget_pos):
-        """Hover: read canvas pixel, set FG and prime trail with exact canvas color."""
-        try:
-            canvas = self._app.canvas
-            if canvas is None:
-                return
-            doc = _get_document()
-            if doc is None:
-                return
-            widget = _find_canvas_widget()
-            if widget is None:
-                return
-            zoom = canvas.zoomLevel()
-            if zoom <= 0:
-                zoom = 1.0
-            offset_x = (widget.width() - doc.width() * zoom) / 2.0
-            offset_y = (widget.height() - doc.height() * zoom) / 2.0
-            cx = int((widget_pos.x() - offset_x) / zoom)
-            cy = int((widget_pos.y() - offset_y) / zoom)
-            if not (0 <= cx < doc.width() and 0 <= cy < doc.height()):
-                return
-            pixel = _read_canvas_pixel(doc, cx, cy)
-            if pixel is not None:
-                r, g, b = pixel[0], pixel[1], pixel[2]
-                qc = QColor.fromRgb(r, g, b)
-                managed = _q_to_managed_color(canvas, qc)
-                self._app.try_set_foreground_color(managed)
-                self._smudge_color = (r, g, b)
-        except Exception:
-            pass
-
     def _eyedrop_at_cursor(self, widget_pos):
         """CTRL+Click eyedropper: read canvas pixel at click position, set as FG."""
         try:
@@ -323,18 +325,10 @@ class AutoMixEngine(QObject):
             doc = _get_document()
             if doc is None:
                 return
-            widget = _find_canvas_widget()
-            if widget is None:
+            pos = _get_cursor_canvas_pos(canvas, doc=doc)
+            if pos is None:
                 return
-            zoom = canvas.zoomLevel()
-            if zoom <= 0:
-                zoom = 1.0
-            offset_x = (widget.width() - doc.width() * zoom) / 2.0
-            offset_y = (widget.height() - doc.height() * zoom) / 2.0
-            cx = int((widget_pos.x() - offset_x) / zoom)
-            cy = int((widget_pos.y() - offset_y) / zoom)
-            if not (0 <= cx < doc.width() and 0 <= cy < doc.height()):
-                return
+            cx, cy = pos
             pixel = _read_canvas_pixel(doc, cx, cy)
             if pixel is None:
                 return
@@ -693,6 +687,9 @@ class AutoMixEngine(QObject):
         self._apply_fg_color(canvas, view, mixed)
 
     def _tick_smudge(self, document, view, canvas, cx, cy, old_pos):
+        # Skip if cursor is over unpainted canvas area
+        if _is_empty_canvas_at(document, cx, cy):
+            return
         # Sample area proportional to brush size — adapts to any brush
         saved_radius = self._mix_radius
         try:
@@ -817,9 +814,6 @@ class AutoMixEngine(QObject):
 
         radius = self._mix_radius
         step = max(1, radius // 2)
-        node = document.activeNode()
-        if node is None:
-            return None
 
         x0 = max(0, cx - radius)
         y0 = max(0, cy - radius)
@@ -830,7 +824,7 @@ class AutoMixEngine(QObject):
         if w <= 0 or h <= 0:
             return None
 
-        data = node.pixelData(x0, y0, w, h)
+        data = document.pixelData(x0, y0, w, h)
         if data is None or len(data) < w * h * 4:
             return None
 
