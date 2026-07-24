@@ -150,6 +150,7 @@ class ZenDocker(DockWidget):
         clear_key = k.readSetting(SETTINGS_KEY, "shortcut_clear_bind", "Ctrl+Shift+B")
         add_local_key = k.readSetting(SETTINGS_KEY, "shortcut_add_local", "Ctrl+P")
         automix_key = k.readSetting(SETTINGS_KEY, "shortcut_automix", "Ctrl+M")
+        am_smudge_key = k.readSetting(SETTINGS_KEY, "shortcut_automix_smudge", "Ctrl+Shift+M")
 
         # Lock swatches
         self.shortcut_lock = QShortcut(QKeySequence(lock_key), self)
@@ -170,6 +171,10 @@ class ZenDocker(DockWidget):
         # Auto-mix toggle
         self.shortcut_automix = QShortcut(QKeySequence(automix_key), self)
         self.shortcut_automix.activated.connect(self._toggle_automix)
+
+        # Auto-mix smudge toggle
+        self.shortcut_automix_smudge = QShortcut(QKeySequence(am_smudge_key), self)
+        self.shortcut_automix_smudge.activated.connect(self._toggle_automix_smudge)
 
     def _toggle_lock(self):
         """Toggle color lock via shortcut."""
@@ -208,6 +213,16 @@ class ZenDocker(DockWidget):
         self.app.auto_mix_mode = new_mode
         self.color_manager.auto_mix_engine.mode = new_mode
         self.color_manager.auto_mix_toggle.setChecked(new_mode != "off")
+
+    def _toggle_automix_smudge(self):
+        """Toggle smudge mode on/off."""
+        if not self.color_manager:
+            return
+        eng = self.color_manager.auto_mix_engine
+        eng.smudge_mode = not eng.smudge_mode
+        cb = getattr(self.color_manager, '_am_smudge_cb', None)
+        if cb is not None:
+            cb.setChecked(eng.smudge_mode)
 
     # ══════════════════════════════════════════════════════════════════════════
     # UI SETUP

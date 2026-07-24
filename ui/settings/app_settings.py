@@ -66,6 +66,7 @@ class ShortcutEditor(QWidget):
             ("shortcut_clear_bind", "Clear Binding", "Ctrl+Shift+B"),
             ("shortcut_add_local", "Pin Local Color", "Ctrl+P"),
             ("shortcut_automix", "Auto-Mix Toggle", "Ctrl+M"),
+            ("shortcut_automix_smudge", "Smudge Toggle", "Ctrl+Shift+M"),
         ]
 
         for setting_key, label, default in shortcuts:
@@ -233,6 +234,8 @@ class ShortcutEditor(QWidget):
             self.app.shortcut_add_local = shortcut
         elif setting_key == "shortcut_automix":
             self.app.shortcut_automix = shortcut
+        elif setting_key == "shortcut_automix_smudge":
+            self.app.shortcut_automix_smudge = shortcut
 
         docker = self.app.dock_widget
         shortcut_map = {
@@ -241,6 +244,7 @@ class ShortcutEditor(QWidget):
             "shortcut_clear_bind": "shortcut_clear_bind",
             "shortcut_add_local": "shortcut_add_local",
             "shortcut_automix": "shortcut_automix",
+            "shortcut_automix_smudge": "shortcut_automix_smudge",
         }
         attr = shortcut_map.get(setting_key)
         if attr and hasattr(docker, attr):

@@ -113,6 +113,7 @@ class ApplicationState:
         self.__shortcut_clear_bind = "Ctrl+Shift+B"
         self.__shortcut_add_local = "Ctrl+P"
         self.__shortcut_automix = "Ctrl+M"
+        self.__shortcut_automix_smudge = "Ctrl+Shift+M"
 
         self.load_settings()
 
@@ -430,6 +431,14 @@ class ApplicationState:
     def shortcut_automix(self, value: str):
         self.__shortcut_automix = value
 
+    @property
+    def shortcut_automix_smudge(self) -> str:
+        return self.__shortcut_automix_smudge
+
+    @shortcut_automix_smudge.setter
+    def shortcut_automix_smudge(self, value: str):
+        self.__shortcut_automix_smudge = value
+
     # ── Auto-mix properties ────────────────────────────────────────────────────
 
     @property
@@ -672,6 +681,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "shortcut_clear_bind", self.__shortcut_clear_bind)
             k.writeSetting(SETTINGS_KEY, "shortcut_add_local", self.__shortcut_add_local)
             k.writeSetting(SETTINGS_KEY, "shortcut_automix", self.__shortcut_automix)
+            k.writeSetting(SETTINGS_KEY, "shortcut_automix_smudge", self.__shortcut_automix_smudge)
 
             # Save UI state
             k.writeSetting(SETTINGS_KEY, "contrast", str(self.__contrast))
@@ -799,6 +809,9 @@ class ApplicationState:
             loaded_automix = k.readSetting(SETTINGS_KEY, "shortcut_automix", "Ctrl+M")
             if loaded_automix and loaded_automix.strip():
                 self.__shortcut_automix = loaded_automix
+            loaded_am_smudge = k.readSetting(SETTINGS_KEY, "shortcut_automix_smudge", "Ctrl+Shift+M")
+            if loaded_am_smudge and loaded_am_smudge.strip():
+                self.__shortcut_automix_smudge = loaded_am_smudge
 
             # Load UI state
             self.__contrast = float(k.readSetting(SETTINGS_KEY, "contrast", "1.0"))

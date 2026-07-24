@@ -293,6 +293,14 @@ class App:
     def shortcut_automix(self, value: str):
         self._state.shortcut_automix = value
 
+    @property
+    def shortcut_automix_smudge(self) -> str:
+        return self._state.shortcut_automix_smudge
+
+    @shortcut_automix_smudge.setter
+    def shortcut_automix_smudge(self, value: str):
+        self._state.shortcut_automix_smudge = value
+
     # ── Auto-Mix Properties (delegated) ────────────────────────────────────
 
     @property
