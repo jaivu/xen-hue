@@ -266,7 +266,7 @@ class DetailPage(QWidget):
         swatch_row.setSpacing(8)
 
         self._swatch = QPushButton()
-        self._swatch.setFixedSize(50, 50)
+        self._swatch.setFixedSize(25, 25)
         self._swatch.setCursor(Qt.PointingHandCursor)
         self._swatch.setStyleSheet(f"border-radius: 6px; border: 1px solid {_CHIP_BORDER};")
         swatch_row.addWidget(self._swatch)
