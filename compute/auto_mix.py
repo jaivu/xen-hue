@@ -42,6 +42,11 @@ except ImportError:
 _EMPTY_THRESHOLD = 3
 _NON_PAINT_TOOL_FRAGMENTS = ('Select', 'Move', 'Zoom', 'Pan', 'ColorPicker', 'Measure', 'Reference', 'Grid')
 
+try:
+    from .color_kernel import rgb_to_oklch as _rgb_to_oklch
+except ImportError:
+    _rgb_to_oklch = None
+
 _QUALITY_DIST = {
     "low": 10,
     "medium": 5,
@@ -740,12 +745,44 @@ class AutoMixEngine(QObject):
             return
 
         from_color = self._smudge_color or (r, g, b)
-        pickup = 0.7
-        mixed = (
-            max(0, min(255, int(from_color[0] * (1 - pickup) + r * pickup + 0.5))),
-            max(0, min(255, int(from_color[1] * (1 - pickup) + g * pickup + 0.5))),
-            max(0, min(255, int(from_color[2] * (1 - pickup) + b * pickup + 0.5))),
-        )
+
+        if _mix_pigment is not None:
+            # Mixbox pigment smudge: blue+yellow=green, not gray
+            base_f = (from_color[0] / 255.0, from_color[1] / 255.0, from_color[2] / 255.0)
+            cv_f = (r / 255.0, g / 255.0, b / 255.0)
+            t = 0.7 * 0.5
+            mixed_f = _mix_pigment(base_f, cv_f, t)
+            mixed = (
+                max(0, min(255, int(mixed_f[0] * 255 + 0.5))),
+                max(0, min(255, int(mixed_f[1] * 255 + 0.5))),
+                max(0, min(255, int(mixed_f[2] * 255 + 0.5))),
+            )
+            # Chroma guard: detect muddy convergence (mixed chroma < 50% of lower source)
+            try:
+                if _rgb_to_oklch is not None:
+                    _, _, bc = _rgb_to_oklch(from_color[0]/255, from_color[1]/255, from_color[2]/255)
+                    _, _, cc = _rgb_to_oklch(r/255, g/255, b/255)
+                    _, _, mc = _rgb_to_oklch(mixed[0]/255, mixed[1]/255, mixed[2]/255)
+                    min_sc = bc if bc < cc else cc
+                    if min_sc > 0.02 and mc < min_sc * 0.5:
+                        f = (min_sc * 0.5 - mc) / (min_sc * 0.5)
+                        if f > 1.0: f = 1.0
+                        src = from_color if bc >= cc else (r, g, b)
+                        mixed = (
+                            int(src[0] * f + mixed[0] * (1 - f) + 0.5),
+                            int(src[1] * f + mixed[1] * (1 - f) + 0.5),
+                            int(src[2] * f + mixed[2] * (1 - f) + 0.5),
+                        )
+            except Exception:
+                pass
+        else:
+            pickup = 0.7
+            mixed = (
+                max(0, min(255, int(from_color[0] * (1 - pickup) + r * pickup + 0.5))),
+                max(0, min(255, int(from_color[1] * (1 - pickup) + g * pickup + 0.5))),
+                max(0, min(255, int(from_color[2] * (1 - pickup) + b * pickup + 0.5))),
+            )
+
         self._smudge_color = mixed
         if mixed == self._last_fg_rgb:
             return
