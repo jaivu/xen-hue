@@ -420,6 +420,7 @@ class ColorManager(QWidget):
         self._chip_effect.apply(reset_btn)
         preset_row.addWidget(reset_btn)
         lighting_section.add_layout(preset_row)
+        self._sync_light_preset_selection()
 
         key_row = self._make_slider_row_with_icon("bulb", "Key light intensity", int(self.app.main_light.intensity * 100), "key_intensity_slider", "key_intensity_label", self.slot_key_intensity_changed)
         lighting_section.add_layout(key_row)
@@ -486,6 +487,12 @@ class ColorManager(QWidget):
         self.locals_row_layout.addWidget(self.locals_chips_container)
         self.locals_row_layout.addStretch()
 
+        # Outer vertical layout: chips row on top, proportional bar below
+        self.locals_outer_layout = QVBoxLayout()
+        self.locals_outer_layout.setSpacing(2)
+        self.locals_outer_layout.setContentsMargins(0, 0, 0, 0)
+        self.locals_outer_layout.addLayout(self.locals_row_layout)
+
         cluster_legend_row = QHBoxLayout()
         cluster_legend_row.setSpacing(4)
         cluster_legend_row.setContentsMargins(45, 0, 0, 0)
@@ -521,7 +528,7 @@ class ColorManager(QWidget):
         binding_row.addStretch()
 
         self.local_palette_section = CollapsibleSection("LOCAL PALETTE")
-        self.local_palette_section.add_layout(self.locals_row_layout)
+        self.local_palette_section.add_layout(self.locals_outer_layout)
         self.local_palette_section.add_layout(cluster_legend_row)
         self.local_palette_section.add_layout(binding_row)
 
@@ -572,6 +579,27 @@ class ColorManager(QWidget):
             vrange_row.addWidget(btn)
         swatches_section.add_layout(vrange_row)
         self.color_swatches_section = swatches_section
+
+        # ── PHYSICAL SHADING ROW (7 STEP BRDF) ───────────────────────────────
+        self.phys_range_btns = [ColorBtn(QColor.fromRgbF(0.1*i, 0.1*i, 0.1*i), f"P{i+1}", self) for i in range(7)]
+        for btn in self.phys_range_btns:
+            btn.setFixedHeight(20)
+            btn.clicked.connect(lambda b=btn: self._set_fg(b))
+            btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
+
+        phys_header = QHBoxLayout()
+        phys_header.setSpacing(4)
+        phys_lbl = QLabel("Physical Shading (7 steps)")
+        phys_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; margin-top: 6px;")
+        phys_header.addWidget(phys_lbl)
+        phys_header.addStretch()
+        swatches_section.add_layout(phys_header)
+        phys_row = QHBoxLayout()
+        phys_row.setSpacing(3)
+        for btn in self.phys_range_btns:
+            phys_row.addWidget(btn)
+        swatches_section.add_layout(phys_row)
+        self.physical_shading_section = phys_row
 
         # ── HUE SHIFT GRID (RIGHT - 40%) ─────────────────────────────────────
         self.grid_section = CollapsibleSection("HUE SHIFT GRID")
@@ -1952,6 +1980,22 @@ class ColorManager(QWidget):
                 if other != btn:
                     other.setChecked(False)
 
+    def _sync_light_preset_selection(self):
+        try:
+            kr, kg, kb, _ = get_managed_color_comps(self.app.main_light.color)
+            ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
+            ki = self.app.main_light.intensity
+            ai = self.app.ambient_light.intensity
+            for i, (_, krp, kip, arp, aip, _) in enumerate(LIGHT_PRESETS):
+                cmatch = all(abs(a - b) < 0.02 for a, b in zip((kr, kg, kb), krp)) \
+                     and all(abs(a - b) < 0.02 for a, b in zip((ar, ag, ab), arp))
+                imatch = abs(ki - kip) < 0.05 and abs(ai - aip) < 0.05
+                if cmatch and imatch:
+                    self._light_preset_btns[i].setChecked(True)
+                    return
+        except Exception:
+            pass
+
     @pyqtSlot()
     def slot_clear_all_locals(self):
         if not self.app.local_colors:
@@ -2531,6 +2575,7 @@ class ColorManager(QWidget):
                     lo_hsluv=lo_hsluv, ill_hsluv=ill_hsluv, sh_hsluv=sh_hsluv,
                     lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
                 )
+                self._update_physical_range(lo_hsluv=lo_hsluv, lo_rgb=(lo_r, lo_g, lo_b))
                 _t1 = time.perf_counter()
                 self.update_halftone_grid(
                     lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
@@ -2706,29 +2751,153 @@ class ColorManager(QWidget):
             shadow_chroma_comp = self.app.shadow_chroma_compression
             highlight_exp = self.app.highlight_expansion
 
-            steps = []
-            for i in range(7):
-                t = (1.0 - math.cos(math.pi * i / 6.0)) / 2.0
-                v = sh_v + (il_v - sh_v) * t
+            kr, kg, kb, _ = get_managed_color_comps(self.app.main_light.color)
+            ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
+            ki = self.app.main_light.intensity
+            ai = self.app.ambient_light.intensity
 
-                if amount > 0.01 and lo_s > 0.05:
-                    hue_deg = -amount * warmth * (12.0 * (1.0 - t) - 2.0 * t)
+            # Per-step config: (family, mix_factor, v_lerp)
+            #   family: "amb" | "key" | "base"
+            #   mix_factor * light_intensity = t passed to mix_pigment
+            #   v_lerp: 0→1 lerp from sh_v→lo_v (amb) or lo_v→il_v (key)
+            steps_config = [
+                ("amb",  1.0,  0.0),   # 0: full ambient → sh_v
+                ("amb",  0.6,  0.3),   # 1: partial amb → between sh_v & lo_v
+                ("amb",  0.25, 0.65),  # 2: amb tint → near lo_v
+                ("base", 0.0,  1.0),   # 3: base → lo_v
+                ("key",  0.25, 0.35),  # 4: key tint → near lo_v
+                ("key",  0.6,  0.65),  # 5: partial key → between lo_v & il_v
+                ("key",  1.0,  1.0),   # 6: full key → il_v
+            ]
+
+            steps = []
+            for i, (family, mix_factor, v_lerp) in enumerate(steps_config):
+                if family == "amb":
+                    t = mix_factor * ai
+                    lr, lg, lb = ar, ag, ab
+                    target_v = sh_v + (lo_v - sh_v) * v_lerp
+                elif family == "key":
+                    t = mix_factor * ki
+                    lr, lg, lb = kr, kg, kb
+                    target_v = lo_v + (il_v - lo_v) * v_lerp
+                else:
+                    t = 0.0
+                    lr, lg, lb = 0.0, 0.0, 0.0
+                    target_v = lo_v
+
+                if t > 0.001:
+                    r, g, b = mix_pigment((lo_r, lo_g, lo_b), (lr, lg, lb), t)
+                else:
+                    r, g, b = lo_r, lo_g, lo_b
+
+                # Specular bump for full key step
+                if i == 6:
+                    roughness_curve = 1.0 - (roughness ** 1.8)
+                    specular_boost = roughness_curve * 0.18 * ki
+                    target_v = min(1.0, target_v + specular_boost)
+
+                r, g, b = value_shift((r, g, b), target_v)
+
+                if amount > 0.01 and lo_s > 0.05 and family != "base":
+                    family_t = v_lerp
+                    hue_deg = -amount * warmth * (12.0 * (1.0 - family_t) - 2.0 * family_t)
                     hue_deg *= (1.0 - metallic * 0.5)
-                    hue_deg += sss * 3.0 * (1.0 - t)
-                    r, g, b = hue_shift_uv((lo_r, lo_g, lo_b), hue_deg)
-                    r, g, b = value_shift((r, g, b), v)
-                    chroma_mod = 1.0 + 0.08 * (1.0 - (2.0 * t - 1.0) ** 2) * highlight_exp
-                    shadow_compress = 1.0 - 0.05 * (1.0 - t) * (1.0 - roughness * 0.3) * shadow_chroma_comp
+                    hue_deg += sss * 3.0 * (1.0 - family_t)
+                    r, g, b = hue_shift_uv((r, g, b), hue_deg)
+                    r, g, b = value_shift((r, g, b), target_v)
+
+                    chroma_mod = 1.0 + 0.08 * (1.0 - (2.0 * family_t - 1.0) ** 2) * highlight_exp
+                    shadow_compress = 1.0 - 0.05 * (1.0 - family_t) * (1.0 - roughness * 0.3) * shadow_chroma_comp
                     s_scale = lo_s * chroma_mod * shadow_compress
                     s_scale = max(0.0, min(1.0, s_scale))
-                    if 0.3 < v < 0.7:
+                    if 0.3 < target_v < 0.7:
                         s_scale = max(s_scale, lo_s + (1.0 - lo_s) * 0.06)
                     r, g, b = saturation_shift((r, g, b), s_scale)
-                else:
-                    r, g, b = value_shift((lo_r, lo_g, lo_b), v)
 
                 steps.append([r, g, b, 1.0])
+
             for btn, comps in zip(self.vrange_btns, steps):
+                cur = btn.color
+                if (abs(comps[0] - cur.redF()) > 0.001 or
+                        abs(comps[1] - cur.greenF()) > 0.001 or
+                        abs(comps[2] - cur.blueF()) > 0.001):
+                    btn.color = comps
+        except Exception:
+            pass
+
+    def _update_physical_range(self, lo_hsluv, lo_rgb):
+        try:
+            if lo_hsluv is None:
+                return
+            lo_h, lo_s, lo_v = lo_hsluv
+            lo_r, lo_g, lo_b = lo_rgb
+
+            kr, kg, kb, _ = get_managed_color_comps(self.app.main_light.color)
+            ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
+            ki = self.app.main_light.intensity
+            ai = self.app.ambient_light.intensity
+            roughness = self.app.surface_roughness
+            metallic = self.app.metallic
+            sss = self.app.subsurface_scattering
+            ao = self.app.ao_factor
+
+            step_factors = [
+                (0.0,  1.0),   # 0: shadow (ambient only)
+                (0.15, 1.0),   # 1: hint of key
+                (0.30, 1.0),   # 2: weak key
+                (0.50, 1.0),   # 3: balanced
+                (0.70, 1.0),   # 4: clear key
+                (1.0,  1.0),   # 5: full key + full ambient (matches illuminated)
+                (1.0,  1.0),   # 6: same, + specular highlight
+            ]
+
+            steps = []
+            for i, (kf, af) in enumerate(step_factors):
+                k_i = ki * kf
+                a_i = ai * af
+
+                r, g, b = lo_r, lo_g, lo_b
+
+                if k_i > 0.001:
+                    r, g, b = mix_pigment((r, g, b), (kr, kg, kb), k_i)
+                if a_i > 0.001:
+                    r, g, b = mix_pigment((r, g, b), (ar, ag, ab), a_i * 0.3)
+
+                combined_i = k_i + a_i
+                target_v = max(0.02, min(1.0, lo_v * combined_i * ao))
+
+                specular_boost = 0.0
+                if k_i > 0.01:
+                    roughness_curve = 1.0 - (roughness ** 1.8)
+                    specular_boost = roughness_curve * 0.18 * k_i
+                if i == 6:
+                    specular_boost += roughness_curve * 0.25 * ki
+                target_v = min(1.0, target_v + specular_boost)
+                r, g, b = value_shift((r, g, b), target_v)
+
+                if metallic > 0.01 and k_i > 0.01:
+                    metallic_curve = metallic ** 1.5
+                    fresnel_factor = 1.0 + ((1.0 - lo_v) ** 2) * 0.4
+                    metallic_curve_fresnel = min(0.5, metallic_curve * fresnel_factor)
+                    r = r * (1.0 - metallic_curve_fresnel) + lo_r * metallic_curve_fresnel
+                    g = g * (1.0 - metallic_curve_fresnel) + lo_g * metallic_curve_fresnel
+                    b = b * (1.0 - metallic_curve_fresnel) + lo_b * metallic_curve_fresnel
+
+                if sss > 0.01 and a_i > ai * 0.5:
+                    sss_curve = sss ** 1.2
+                    sss_brighten = 1.0 + (sss_curve * 0.3)
+                    sh_v_sss = min(1.0, target_v * sss_brighten)
+                    sss_tint_r = 1.0 + (sss_curve * 0.15)
+                    sss_tint_g = 1.0 + (sss_curve * 0.05)
+                    sss_tint_b = 1.0 - (sss_curve * 0.10)
+                    r = min(1.0, r * sss_tint_r)
+                    g = min(1.0, g * sss_tint_g)
+                    b = max(0.0, b * sss_tint_b)
+                    r, g, b = value_shift((r, g, b), sh_v_sss)
+
+                steps.append([r, g, b, 1.0])
+
+            for btn, comps in zip(self.phys_range_btns, steps):
                 cur = btn.color
                 if (abs(comps[0] - cur.redF()) > 0.001 or
                         abs(comps[1] - cur.greenF()) > 0.001 or
@@ -2753,6 +2922,9 @@ class ColorManager(QWidget):
         for vr_btn in self.vrange_btns:
             if vr_btn != btn:
                 vr_btn.clear_border()
+        for pr_btn in self.phys_range_btns:
+            if pr_btn != btn:
+                pr_btn.clear_border()
         for swatch_btn in self.color_btns:
             if swatch_btn != btn:
                 swatch_btn.clear_border()
@@ -2868,7 +3040,11 @@ class ColorManager(QWidget):
     def _on_atlas_color_selected(self, hex_: str):
         try:
             qc = QColor(hex_)
+            managed = q_to_managed_color(self.app.canvas, qc)
+            # Update current_color so active_local_color fallback returns it
+            self.app.set_current_color(managed)
             self._set_fg_from_qcolor(qc)
+            self._schedule_hue_journey_regen()
             self._show_status(f"Wada Sanzo: {hex_}", level="success")
         except Exception:
             pass
@@ -2925,10 +3101,10 @@ class ColorManager(QWidget):
         else:
             self._last_palette_colors = pal
 
-        # Remove old bar from locals_row_layout
+        # Remove old bar from locals_outer_layout
         if self._palette_bar_widget is not None:
             try:
-                self.locals_row_layout.removeWidget(self._palette_bar_widget)
+                self.locals_outer_layout.removeWidget(self._palette_bar_widget)
                 self._palette_bar_widget.deleteLater()
             except Exception:
                 pass
@@ -2989,24 +3165,27 @@ class ColorManager(QWidget):
         bar_layout.setContentsMargins(0, 0, 0, 0)
 
         n_seg = len(items)
+        max_stretch = max(1, int(max(props) * 1000))
         for si, ((_, ph, pname), prop) in enumerate(zip(items, props)):
             seg = QPushButton()
             seg.setToolTip(f"60-30-10: {pname} ({int(prop*100)}%)")
             seg.setCursor(Qt.PointingHandCursor)
             seg.setFlat(True)
+            seg.setMinimumWidth(1)
             qc = QColor("#" + ph)
             rr, gg, bb = qc.red(), qc.green(), qc.blue()
             seg.setStyleSheet(
-                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; border-radius: 0px; }}"
+                f"QPushButton {{ background-color: rgb({rr},{gg},{bb}); border: none; border-radius: 0px; min-width: 1px; min-height: 1px; max-width: 16777215px; }}"
                 f"QPushButton:hover {{ border: 2px solid #A7C080; border-radius: 0px; }}"
             )
             seg.clicked.connect(lambda _, h=ph: self._set_fg_from_qcolor(QColor("#" + h)))
-            bar_layout.addWidget(seg, int(prop * 100))
+            bar_layout.addWidget(seg, max(1, int(prop * 1000)))
 
         # Wrap in a container row with label
         row = QWidget()
+        row.setFixedHeight(10)
         row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 2, 0, 2)
+        row_layout.setContentsMargins(0, 0, 0, 0)
         row_layout.setSpacing(4)
         label = QLabel("60-30-10")
         label.setStyleSheet("color: #859289; font-size: 8px; padding: 0;")
@@ -3015,7 +3194,25 @@ class ColorManager(QWidget):
         row_layout.addWidget(container, 1)
 
         self._palette_bar_widget = row
-        self.locals_row_layout.addWidget(row)
+        expanded = getattr(self.app.dock_widget, '_right_expanded', False)
+        if expanded:
+            self.locals_row_layout.insertWidget(3, row, 1)
+        else:
+            self.locals_outer_layout.addWidget(row)
+
+    def reposition_palette_bar(self):
+        bar = self._palette_bar_widget
+        if bar is None:
+            return
+        try:
+            bar.parent().layout().removeWidget(bar)
+        except Exception:
+            pass
+        expanded = getattr(self.app.dock_widget, '_right_expanded', False)
+        if expanded:
+            self.locals_row_layout.insertWidget(3, bar, 1)
+        else:
+            self.locals_outer_layout.addWidget(bar)
 
     def _update_harmony_chips(self):
         layout = self._harmony_chips_layout

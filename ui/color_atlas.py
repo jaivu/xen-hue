@@ -466,4 +466,4 @@ class ColorAtlasWidget(QStackedWidget):
     def _on_swatch_clicked(self):
         h = self._detail_page.current_hex
         if h:
-            self.colorSelected.emit("#" + h)
+            self.colorSelected.emit(h)

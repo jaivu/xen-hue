@@ -350,6 +350,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.right_toggle_btn.setText("▶" if not self._right_expanded else "◀")
         target = self._expanded_width if self._right_expanded else self._compact_width
         self._animate_dock_width(target)
+        self.color_manager.reposition_palette_bar()
         _P.a("_toggle_right_panel", _t0)
 
     def _animate_dock_width(self, target):

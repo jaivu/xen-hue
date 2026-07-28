@@ -57,11 +57,11 @@ class ApplicationState:
 
         self.__main_light = Light(
             q_to_managed_color(self.canvas, self.default_light_color),
-            0.5
+            0.70
         )
         self.__ambient_light = Light(
             q_to_managed_color(self.canvas, self.default_ambient_color),
-            0.4
+            0.20
         )
 
         self.__color_to_match: ManagedColor = None
@@ -737,11 +737,11 @@ class ApplicationState:
             kr    = float(k.readSetting(SETTINGS_KEY, "key_r", str(dl.redF())))
             kg    = float(k.readSetting(SETTINGS_KEY, "key_g", str(dl.greenF())))
             kb    = float(k.readSetting(SETTINGS_KEY, "key_b", str(dl.blueF())))
-            key_i = float(k.readSetting(SETTINGS_KEY, "key_i", "0.5"))
+            key_i = float(k.readSetting(SETTINGS_KEY, "key_i", "0.70"))
             ar    = float(k.readSetting(SETTINGS_KEY, "amb_r", str(da.redF())))
             ag    = float(k.readSetting(SETTINGS_KEY, "amb_g", str(da.greenF())))
             ab    = float(k.readSetting(SETTINGS_KEY, "amb_b", str(da.blueF())))
-            amb_i = float(k.readSetting(SETTINGS_KEY, "amb_i", "0.4"))
+            amb_i = float(k.readSetting(SETTINGS_KEY, "amb_i", "0.20"))
             self.__bounce_intensity = float(k.readSetting(SETTINGS_KEY, "bounce_i", "0.20"))
             self.__surface_roughness = float(k.readSetting(SETTINGS_KEY, "roughness", "0.5"))
             self.__metallic = float(k.readSetting(SETTINGS_KEY, "metallic", "0.0"))
