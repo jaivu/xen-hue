@@ -33,6 +33,7 @@ from krita import (
 from .app import App, SETTINGS_KEY
 from .color_manager import ColorManager
 from .ui.settings.app_settings import AppSettingsUI
+from .ui.components import HoverIconBtn
 from .prof import P as _P, t as _pt
 from .anim_prof import anim as _anim
 import time
@@ -320,10 +321,10 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_layout.setSpacing(2)
         toolbar_row = QHBoxLayout()
         toolbar_row.addWidget(settings_button)
-        self.right_toggle_btn = QPushButton("◀")
+        self.right_toggle_btn = HoverIconBtn(self.color_manager.icons, "adjustments-horizontal", 16)
         self.right_toggle_btn.setFixedSize(22, 22)
         self.right_toggle_btn.setToolTip("Toggle right panel")
-        self.right_toggle_btn.setStyleSheet("QPushButton { font-size: 10px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #9DA9A0; } QPushButton:hover { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }")
+        self.right_toggle_btn.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 3px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
         self.right_toggle_btn.clicked.connect(self._toggle_right_panel)
         toolbar_row.addWidget(self.right_toggle_btn)
         toolbar_row.addStretch()
@@ -347,7 +348,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         old_expanded = self._right_expanded
         self._right_expanded = not self._right_expanded
         self.color_manager.right_container.setVisible(self._right_expanded)
-        self.right_toggle_btn.setText("▶" if not self._right_expanded else "◀")
         target = self._expanded_width if self._right_expanded else self._compact_width
         self._animate_dock_width(target)
         self.color_manager.reposition_palette_bar()
@@ -413,12 +413,10 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         if self._right_expanded and dock_w < COLLAPSE_AT:
             self._right_expanded = False
             self.color_manager.right_container.setVisible(False)
-            self.right_toggle_btn.setText("▶")
             self._animate_dock_width(self._compact_width)
         elif not self._right_expanded and dock_w > EXPAND_AT:
             self._right_expanded = True
             self.color_manager.right_container.setVisible(True)
-            self.right_toggle_btn.setText("◀")
             self._animate_dock_width(self._expanded_width)
 
     def eventFilter(self, obj, event):
