@@ -35,7 +35,7 @@ class RangeSlider(QWidget):
         upper_limit = 0, 
         parent = None
     ):
-        super(RangeSlider, self).__init__()
+        super().__init__()
         self.app = app
         self.name = name
         self.left_color = left_color

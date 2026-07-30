@@ -50,7 +50,7 @@ class ColorSlider(QWidget):
         luminosity_lock = True,
         parent=None
     ):
-        super(ColorSlider, self).__init__()
+        super().__init__()
         self.app = app
         self.left_color = left_color
         self.right_color = right_color
