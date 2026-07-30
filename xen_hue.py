@@ -355,7 +355,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                 except Exception:
                     pass
 
-        from xen_hue.ui.components.color_widgets import SVG_ICONS as new_icons
+        from xen_hue.ui.components.color_widgets import IconManager as NewIconManager
+        new_icons = NewIconManager.SVG_ICONS
         old = self.color_manager.icons
         old.SVG_ICONS.clear()
         old.SVG_ICONS.update(new_icons)
