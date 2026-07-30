@@ -67,7 +67,10 @@ def _read_canvas_pixel(document, x, y):
     try:
         x = max(0, min(x, document.width() - 1))
         y = max(0, min(y, document.height() - 1))
-        data = document.pixelData(x, y, 1, 1)
+        node = document.activeNode()
+        if node is None:
+            return None
+        data = node.pixelData(x, y, 1, 1)
         if data is None or len(data) < 4:
             return None
         b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[:4])
@@ -77,27 +80,16 @@ def _read_canvas_pixel(document, x, y):
 
 
 def _is_empty_canvas_at(document, x, y):
-    """Return True if only the bottom/background layer has content at (x,y)."""
+    """Return True if active node has no paint at (x,y)."""
     try:
-        root = document.rootNode()
-        all_layers = []
-        def collect(node):
-            for child in node.childNodes():
-                if child.type() == 'paintlayer':
-                    all_layers.append(child)
-                elif child.type() == 'grouplayer':
-                    collect(child)
-        collect(root)
-        if len(all_layers) <= 1:
+        node = document.activeNode()
+        if node is None:
             return False
-        for i in range(1, len(all_layers)):
-            cur = all_layers[i]
-            cx = max(0, min(x, document.width() - 1))
-            cy = max(0, min(y, document.height() - 1))
-            data = cur.pixelData(cx, cy, 1, 1)
-            if data and len(data) >= 4:
-                if struct.unpack("BBBB", data[:4])[3] > 0:
-                    return False
+        cx = max(0, min(x, document.width() - 1))
+        cy = max(0, min(y, document.height() - 1))
+        data = node.pixelData(cx, cy, 1, 1)
+        if data and len(data) >= 4:
+            return struct.unpack("BBBB", data[:4])[3] == 0
         return True
     except Exception:
         return False
@@ -885,7 +877,10 @@ class AutoMixEngine(QObject):
         if w <= 0 or h <= 0:
             return None
 
-        data = document.pixelData(x0, y0, w, h)
+        node = document.activeNode()
+        if node is None:
+            return None
+        data = node.pixelData(x0, y0, w, h)
         if data is None or len(data) < w * h * 4:
             return None
 
