@@ -259,6 +259,12 @@ class ZenDocker(DockWidget):
         settings_button.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 4px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
         settings_button.clicked.connect(self.render_settings_ui)
 
+        reload_btn = HoverIconBtn(self.color_manager.icons, "reset", 16)
+        reload_btn.setFixedSize(26, 26)
+        reload_btn.setToolTip("Reload plugin modules")
+        reload_btn.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 4px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
+        reload_btn.clicked.connect(self._reload_plugin)
+
         self.scroll_area = SmoothScrollArea()
         self.scroll_area.setWidget(self.color_manager)
         self.scroll_area.setWidgetResizable(True)
@@ -305,6 +311,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_layout.setSpacing(2)
         toolbar_row = QHBoxLayout()
         toolbar_row.addWidget(settings_button)
+        toolbar_row.addWidget(reload_btn)
         self.right_toggle_btn = HoverIconBtn(self.color_manager.icons, "transition-right", 16)
         self.right_toggle_btn.setFixedSize(26, 26)
         self.right_toggle_btn.setToolTip("Toggle right panel")
@@ -336,6 +343,22 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self._animate_dock_width(target)
         self.color_manager.reposition_palette_bar()
         _P.a("_toggle_right_panel", _t0)
+
+    def _reload_plugin(self):
+        import importlib
+        import sys
+
+        for name in sorted(sys.modules.keys(), reverse=True):
+            if name.startswith('xen_hue') and name != 'xen_hue.xen_hue':
+                try:
+                    importlib.reload(sys.modules[name])
+                except Exception:
+                    pass
+
+        self.color_manager.icons._cache.clear()
+        self.widget.deleteLater()
+        self.widget = QWidget()
+        self.setup_ui()
 
     def _animate_dock_width(self, target):
         _t0 = time.perf_counter()
