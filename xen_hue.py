@@ -253,8 +253,8 @@ class ZenDocker(DockWidget):
             "color_manager"
         )
 
-        settings_button = HoverIconBtn(self.color_manager.icons, "adjustments-horizontal", 18)
-        settings_button.setFixedSize(30, 30)
+        settings_button = HoverIconBtn(self.color_manager.icons, "adjustments-horizontal", 16)
+        settings_button.setFixedSize(26, 26)
         settings_button.setToolTip("Change settings")
         settings_button.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 4px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
         settings_button.clicked.connect(self.render_settings_ui)
@@ -306,7 +306,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_row = QHBoxLayout()
         toolbar_row.addWidget(settings_button)
         self.right_toggle_btn = HoverIconBtn(self.color_manager.icons, "transition-right", 16)
-        self.right_toggle_btn.setFixedSize(22, 22)
+        self.right_toggle_btn.setFixedSize(26, 26)
         self.right_toggle_btn.setToolTip("Toggle right panel")
         self.right_toggle_btn.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 3px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
         self.right_toggle_btn.clicked.connect(self._toggle_right_panel)
