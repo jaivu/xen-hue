@@ -525,6 +525,9 @@ class HoverIconBtn(QPushButton):
 
     def __init__(self, icons, name, size, parent=None):
         super().__init__(parent)
+        self._icons = icons
+        self._icon_name = name
+        self._icon_size = size
         self._white = icons.get_icon(name, size, "#859289")
         self._green = icons.get_icon(name, size, "#A7C080")
         self.setIcon(self._white)
@@ -534,6 +537,11 @@ class HoverIconBtn(QPushButton):
 
     def _update_icon(self):
         self.setIcon(self._green if (self.isChecked() or self.underMouse()) else self._white)
+
+    def refresh_icon(self):
+        self._white = self._icons.get_icon(self._icon_name, self._icon_size, "#859289")
+        self._green = self._icons.get_icon(self._icon_name, self._icon_size, "#A7C080")
+        self._update_icon()
 
     def enterEvent(self, event):
         self._update_icon()

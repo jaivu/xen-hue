@@ -355,10 +355,17 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                 except Exception:
                     pass
 
-        self.color_manager.icons._cache.clear()
-        self.widget.deleteLater()
-        self.widget = QWidget()
-        self.setup_ui()
+        from xen_hue.ui.components.color_widgets import SVG_ICONS as new_icons
+        old = self.color_manager.icons
+        old.SVG_ICONS.clear()
+        old.SVG_ICONS.update(new_icons)
+        old._cache.clear()
+
+        for btn in self.findChildren(HoverIconBtn):
+            try:
+                btn.refresh_icon()
+            except Exception:
+                pass
 
     def _animate_dock_width(self, target):
         _t0 = time.perf_counter()
