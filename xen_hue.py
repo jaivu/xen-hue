@@ -248,16 +248,16 @@ class ZenDocker(DockWidget):
     def setup_ui(self):
         top_layout = QVBoxLayout()
 
+        self.color_manager = ColorManager(
+            self.app,
+            "color_manager"
+        )
+
         settings_button = HoverIconBtn(self.color_manager.icons, "adjustments-horizontal", 18)
         settings_button.setFixedSize(30, 30)
         settings_button.setToolTip("Change settings")
         settings_button.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 4px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
         settings_button.clicked.connect(self.render_settings_ui)
-
-        self.color_manager = ColorManager(
-            self.app,
-            "color_manager"
-        )
 
         self.scroll_area = SmoothScrollArea()
         self.scroll_area.setWidget(self.color_manager)
