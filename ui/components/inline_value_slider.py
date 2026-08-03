@@ -25,7 +25,7 @@ class InlineValueSlider(QWidget):
 
         init_text = f"{value:+d}{suffix}" if signed else f"{value}{suffix}"
         self._value = AnimLabel(init_text, width=value_width)
-        self._value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._value.setStyleSheet("font-size:9px; color:#D3C6AA;")
 
         lo = QHBoxLayout(self)
@@ -35,7 +35,7 @@ class InlineValueSlider(QWidget):
 
         if label:
             self._label = QLabel(label)
-            self._label.setAlignment(Qt.AlignCenter)
+            self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self._label.setStyleSheet("font-size:9px; color:#aaa;")
             lo.addWidget(self._label)
 

@@ -17,4 +17,11 @@ class Dialog(QDialog):
         super().accept()
 
     def closeEvent(self, event):
-        event.accept()
+        try:
+            event.accept()
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
+##XHANDLEDBRAND##

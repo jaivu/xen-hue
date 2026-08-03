@@ -244,7 +244,7 @@ class OklchGradientRenderer:
         try:
             fmt = QImage.Format.Format_RGB888
         except AttributeError:
-            fmt = QImage.Format_RGB888
+            fmt = QImage.Format.Format_RGB888
 
         cos_h = math.cos(hue_rad)
         sin_h = math.sin(hue_rad)
@@ -277,7 +277,7 @@ class OklchGradientRenderer:
         try:
             fmt = QImage.Format.Format_RGB888
         except AttributeError:
-            fmt = QImage.Format_RGB888
+            fmt = QImage.Format.Format_RGB888
 
         inv_w = 1.0 / max(width - 1, 1)
         data = bytearray(width * 3)
@@ -320,7 +320,7 @@ class OklchAreaWidget(QWidget):
         self._boundary_hue = None   # hue at which boundary was computed
         self.setMinimumHeight(_AREA_MIN_H)
         self.setMinimumWidth(120)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
 
     def set_hue(self, hue_rad):
@@ -380,53 +380,57 @@ class OklchAreaWidget(QWidget):
         self._boundary_hue = self._hue_rad
 
     def paintEvent(self, event):
-        _pt0 = _time.perf_counter()
-        self._ensure_gradient()
-        painter = QPainter(self)
-        w, h = self.width(), self.height()
+        try:
+            _pt0 = _time.perf_counter()
+            self._ensure_gradient()
+            painter = QPainter(self)
+            w, h = self.width(), self.height()
 
-        if self._gradient_img is not None and not self._gradient_img.isNull():
-            painter.drawImage(QRect(0, 0, w, h), self._gradient_img)
-        else:
-            painter.fillRect(0, 0, w, h, QColor(50, 50, 50))
+            if self._gradient_img is not None and not self._gradient_img.isNull():
+                painter.drawImage(QRect(0, 0, w, h), self._gradient_img)
+            else:
+                painter.fillRect(0, 0, w, h, QColor(50, 50, 50))
 
-        # ── Draw sRGB gamut boundary in P3 mode ──
-        if self._p3_mode:
-            self._ensure_srgb_boundary()
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            pen = QPen(QColor(255, 255, 255, 153), 1.5)
-            painter.setPen(pen)
-            painter.setBrush(Qt.NoBrush)
-            points = []
-            for x_frac, L in self._srgb_boundary:
-                px = x_frac * w
-                py = (1.0 - L) * h
-                points.append(QPointF(px, py))
-            if len(points) >= 2:
-                polygon = QPolygonF(points)
-                painter.drawPolyline(polygon)
-            painter.setRenderHint(QPainter.Antialiasing, False)
+                    # ── Draw sRGB gamut boundary in P3 mode ──
+            if self._p3_mode:
+                self._ensure_srgb_boundary()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                pen = QPen(QColor(255, 255, 255, 153), 1.5)
+                painter.setPen(pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                points = []
+                for x_frac, L in self._srgb_boundary:
+                    px = x_frac * w
+                    py = (1.0 - L) * h
+                    points.append(QPointF(px, py))
+                if len(points) >= 2:
+                    polygon = QPolygonF(points)
+                    painter.drawPolyline(polygon)
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
 
-        # ── Cursor ──
-        cx = self._cursor_C / max(self._c_max, 0.001) * w
-        cy = (1.0 - self._cursor_L) * h
-        cx_i, cy_i = int(cx), int(cy)
+                    # ── Cursor ──
+            cx = self._cursor_C / max(self._c_max, 0.001) * w
+            cy = (1.0 - self._cursor_L) * h
+            cx_i, cy_i = int(cx), int(cy)
 
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 200))
-        painter.drawEllipse(cx_i - 8, cy_i - 8, 16, 16)
-        painter.setPen(QPen(QColor(255, 255, 255, 230), 2))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(cx_i - 7, cy_i - 7, 14, 14)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 200))
+            painter.drawEllipse(cx_i - 8, cy_i - 8, 16, 16)
+            painter.setPen(QPen(QColor(255, 255, 255, 230), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(cx_i - 7, cy_i - 7, 14, 14)
 
-        painter.setPen(QPen(QColor(71, 82, 88), 1))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRect(0, 0, w - 1, h - 1)
-        painter.end()
-        _dt_ms = (_time.perf_counter() - _pt0) * 1000
-        _anim.end_paint("OklchAreaWidget", _dt_ms)
-        _fprof.record_paint(_widget_id(self), _dt_ms, self)
+            painter.setPen(QPen(QColor(71, 82, 88), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(0, 0, w - 1, h - 1)
+            painter.end()
+            _dt_ms = (_time.perf_counter() - _pt0) * 1000
+            _anim.end_paint("OklchAreaWidget", _dt_ms)
+            _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _pos_to_LC(self, pos):
         w, h = max(self.width(), 1), max(self.height(), 1)
         u = max(0.0, min(1.0, pos.x() / w))
@@ -435,36 +439,48 @@ class OklchAreaWidget(QWidget):
 
     def mousePressEvent(self, event):
         try:
-            is_left = event.button() == Qt.MouseButton.LeftButton
-        except AttributeError:
-            is_left = event.button() == Qt.LeftButton
-        if is_left:
-            self._dragging = True
-            self.pickStarted.emit()
-            L, C = self._pos_to_LC(event.pos())
-            self._cursor_L = L
-            self._cursor_C = C
-            self.colorPicked.emit(L, C)
-            self.update()
+            try:
+                is_left = event.button() == Qt.MouseButton.LeftButton
+            except AttributeError:
+                is_left = event.button() == Qt.MouseButton.LeftButton
+            if is_left:
+                self._dragging = True
+                self.pickStarted.emit()
+                L, C = self._pos_to_LC(event.pos())
+                self._cursor_L = L
+                self._cursor_C = C
+                self.colorPicked.emit(L, C)
+                self.update()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseMoveEvent(self, event):
         try:
-            is_dragging = event.buttons() & Qt.MouseButton.LeftButton
-        except AttributeError:
-            is_dragging = event.buttons() & Qt.LeftButton
-        if is_dragging and self._dragging:
-            L, C = self._pos_to_LC(event.pos())
-            self._cursor_L = L
-            self._cursor_C = C
-            self.colorPicked.emit(L, C)
-            self.update()
+            try:
+                is_dragging = event.buttons() & Qt.MouseButton.LeftButton
+            except AttributeError:
+                is_dragging = event.buttons() & Qt.MouseButton.LeftButton
+            if is_dragging and self._dragging:
+                L, C = self._pos_to_LC(event.pos())
+                self._cursor_L = L
+                self._cursor_C = C
+                self.colorPicked.emit(L, C)
+                self.update()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        if self._dragging:
-            self._dragging = False
-            self.pickEnded.emit()
+        try:
+            if self._dragging:
+                self._dragging = False
+                self.pickEnded.emit()
 
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
 # ═══════════════════════════════════════════════════════════════════
 # 3b. OKLCH HUE SLIDER
 # ═══════════════════════════════════════════════════════════════════
@@ -482,7 +498,7 @@ class OklchHueSlider(QWidget):
         self._dragging = False
         self.setFixedHeight(_HUE_SLIDER_HEIGHT)
         self.setMinimumWidth(80)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
 
     def set_hue(self, hue_rad):
@@ -502,34 +518,38 @@ class OklchHueSlider(QWidget):
         self._strip_img, self._strip_data = OklchGradientRenderer.render_hue_strip(rw)
 
     def paintEvent(self, event):
-        _pt0 = _time.perf_counter()
-        self._ensure_strip()
-        painter = QPainter(self)
-        w, h = self.width(), self.height()
+        try:
+            _pt0 = _time.perf_counter()
+            self._ensure_strip()
+            painter = QPainter(self)
+            w, h = self.width(), self.height()
 
-        if self._strip_img is not None and not self._strip_img.isNull():
-            painter.drawImage(QRect(0, 0, w, h), self._strip_img)
-        else:
-            painter.fillRect(0, 0, w, h, QColor(80, 80, 80))
+            if self._strip_img is not None and not self._strip_img.isNull():
+                painter.drawImage(QRect(0, 0, w, h), self._strip_img)
+            else:
+                painter.fillRect(0, 0, w, h, QColor(80, 80, 80))
 
-        t = max(0.0, min(1.0, self._hue_rad / _TWO_PI))
-        pos_x = int(t * w)
+            t = max(0.0, min(1.0, self._hue_rad / _TWO_PI))
+            pos_x = int(t * w)
 
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 200))
-        painter.drawEllipse(pos_x - 7, h // 2 - 7, 14, 14)
-        painter.setPen(QPen(QColor(255, 255, 255), 2))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(pos_x - 6, h // 2 - 6, 12, 12)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 200))
+            painter.drawEllipse(pos_x - 7, h // 2 - 7, 14, 14)
+            painter.setPen(QPen(QColor(255, 255, 255), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(pos_x - 6, h // 2 - 6, 12, 12)
 
-        painter.setPen(QPen(QColor(71, 82, 88), 1))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRect(0, 0, w - 1, h - 1)
-        painter.end()
-        _dt_ms = (_time.perf_counter() - _pt0) * 1000
-        _anim.end_paint("OklchHueSlider", _dt_ms)
-        _fprof.record_paint(_widget_id(self), _dt_ms, self)
+            painter.setPen(QPen(QColor(71, 82, 88), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(0, 0, w - 1, h - 1)
+            painter.end()
+            _dt_ms = (_time.perf_counter() - _pt0) * 1000
+            _anim.end_paint("OklchHueSlider", _dt_ms)
+            _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _pick_from_x(self, x):
         w = max(self.width(), 1)
         self._hue_rad = max(0.0, min(1.0, x / w)) * _TWO_PI
@@ -538,25 +558,37 @@ class OklchHueSlider(QWidget):
 
     def mousePressEvent(self, event):
         try:
-            is_left = event.button() == Qt.MouseButton.LeftButton
-        except AttributeError:
-            is_left = event.button() == Qt.LeftButton
-        if is_left:
-            self._dragging = True
-            self._pick_from_x(event.pos().x())
+            try:
+                is_left = event.button() == Qt.MouseButton.LeftButton
+            except AttributeError:
+                is_left = event.button() == Qt.MouseButton.LeftButton
+            if is_left:
+                self._dragging = True
+                self._pick_from_x(event.pos().x())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseMoveEvent(self, event):
         try:
-            is_dragging = event.buttons() & Qt.MouseButton.LeftButton
-        except AttributeError:
-            is_dragging = event.buttons() & Qt.LeftButton
-        if is_dragging and self._dragging:
-            self._pick_from_x(event.pos().x())
+            try:
+                is_dragging = event.buttons() & Qt.MouseButton.LeftButton
+            except AttributeError:
+                is_dragging = event.buttons() & Qt.MouseButton.LeftButton
+            if is_dragging and self._dragging:
+                self._pick_from_x(event.pos().x())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        self._dragging = False
+        try:
+            self._dragging = False
 
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
 # ═══════════════════════════════════════════════════════════════════
 # 4. OKLCH PICKER — container with inputs, full sync
 # ═══════════════════════════════════════════════════════════════════
@@ -778,3 +810,6 @@ class OklchPicker(QWidget):
 
     def current_state(self):
         return self._state.clone()
+
+
+##XHANDLEDBRAND##

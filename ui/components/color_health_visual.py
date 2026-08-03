@@ -62,60 +62,64 @@ class ColorHealthVisual(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        _pt0 = _time.perf_counter()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, True)
-        w = self.width()
+        try:
+            _pt0 = _time.perf_counter()
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            w = self.width()
 
-        y = 0
+            y = 0
 
-        # ── Value strip ──
-        self._paint_gradient_strip(p, 0, y, w, self._STRIP_H,
-                                   QColor(10, 10, 10), QColor(245, 245, 245))
-        for r, g, b in self._colors:
-            lgt = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            cx = max(self._DOT_R, min(w - self._DOT_R, lgt * w))
-            cy = y + self._STRIP_H // 2
-            self._paint_dot(p, cx, cy, r, g, b)
-        p.setPen(QPen(QColor(71, 82, 88), 1))
-        p.setBrush(Qt.NoBrush)
-        p.drawRect(0, y, w - 1, self._STRIP_H - 1)
-        y += self._STRIP_H
+                    # ── Value strip ──
+            self._paint_gradient_strip(p, 0, y, w, self._STRIP_H,
+                                       QColor(10, 10, 10), QColor(245, 245, 245))
+            for r, g, b in self._colors:
+                lgt = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                cx = max(self._DOT_R, min(w - self._DOT_R, lgt * w))
+                cy = y + self._STRIP_H // 2
+                self._paint_dot(p, cx, cy, r, g, b)
+            p.setPen(QPen(QColor(71, 82, 88), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(0, y, w - 1, self._STRIP_H - 1)
+            y += self._STRIP_H
 
-        # ── "dark → light" label ──
-        p.setPen(QColor(157, 169, 160))
-        p.setFont(p.font())
-        dw = p.fontMetrics().horizontalAdvance("dark → light")
-        p.drawText((w - dw) // 2, y + 10, "dark → light")
-        y += 14
+                    # ── "dark → light" label ──
+            p.setPen(QColor(157, 169, 160))
+            p.setFont(p.font())
+            dw = p.fontMetrics().horizontalAdvance("dark → light")
+            p.drawText((w - dw) // 2, y + 10, "dark → light")
+            y += 14
 
-        # ── Temperature strip ──
-        self._paint_temp_strip(p, 0, y, w, self._STRIP_H)
-        for r, g, b in self._colors:
-            sat = max(r, g, b) - min(r, g, b)
-            if sat < 0.05:
-                continue
-            hue = _rgb_to_hue_deg(r, g, b)
-            tx = self._hue_to_temp_x(hue, w)
-            cy = y + self._STRIP_H // 2
-            self._paint_dot(p, tx, cy, r, g, b)
-        p.setPen(QPen(QColor(71, 82, 88), 1))
-        p.setBrush(Qt.NoBrush)
-        p.drawRect(0, y, w - 1, self._STRIP_H - 1)
-        y += self._STRIP_H + 2
+                    # ── Temperature strip ──
+            self._paint_temp_strip(p, 0, y, w, self._STRIP_H)
+            for r, g, b in self._colors:
+                sat = max(r, g, b) - min(r, g, b)
+                if sat < 0.05:
+                    continue
+                hue = _rgb_to_hue_deg(r, g, b)
+                tx = self._hue_to_temp_x(hue, w)
+                cy = y + self._STRIP_H // 2
+                self._paint_dot(p, tx, cy, r, g, b)
+            p.setPen(QPen(QColor(71, 82, 88), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(0, y, w - 1, self._STRIP_H - 1)
+            y += self._STRIP_H + 2
 
-        # ── Labels ──
-        p.setPen(QColor(157, 169, 160))
-        p.setFont(p.font())
-        tw = p.fontMetrics().horizontalAdvance("cool → warm")
-        p.drawText((w - tw) // 2, y + 10, "cool → warm")
+                    # ── Labels ──
+            p.setPen(QColor(157, 169, 160))
+            p.setFont(p.font())
+            tw = p.fontMetrics().horizontalAdvance("cool → warm")
+            p.drawText((w - tw) // 2, y + 10, "cool → warm")
 
-        p.setRenderHint(QPainter.Antialiasing, False)
-        p.end()
-        _dt_ms = (_time.perf_counter() - _pt0) * 1000
-        _anim.end_paint("ColorHealthVisual", _dt_ms)
-        _fprof.record_paint(_widget_id(self), _dt_ms, self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            p.end()
+            _dt_ms = (_time.perf_counter() - _pt0) * 1000
+            _anim.end_paint("ColorHealthVisual", _dt_ms)
+            _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _paint_gradient_strip(self, p, x, y, w, h, c_left, c_right):
         grad = QLinearGradient(x, 0, x + w, 0)
         grad.setColorAt(0, c_left)
@@ -131,7 +135,7 @@ class ColorHealthVisual(QWidget):
 
     def _paint_dot(self, p, cx, cy, r, g, b):
         ri, gi, bi = int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5)
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 200))
         p.drawEllipse(int(cx) - self._DOT_R - 1, int(cy) - self._DOT_R - 1,
                        self._DOT_R * 2 + 2, self._DOT_R * 2 + 2)
@@ -150,3 +154,6 @@ class ColorHealthVisual(QWidget):
         t = ((hue_deg - 240.0) % 360.0) / 360.0
         tx = t * width
         return max(5, min(width - 5, tx))
+
+
+##XHANDLEDBRAND##

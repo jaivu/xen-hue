@@ -20,7 +20,7 @@ class AnimatedSlider(QWidget):
     THUMB_C = QColor("#D3C6AA")
     BORDER_C = QColor("#475258")
 
-    def __init__(self, orientation=Qt.Horizontal, parent=None):
+    def __init__(self, orientation=Qt.Orientation.Horizontal, parent=None):
         super().__init__(parent)
         self._val = 0
         self._min = 0
@@ -30,7 +30,7 @@ class AnimatedSlider(QWidget):
         self._drag = False
         self.setFixedHeight(24)
         self.setMinimumWidth(40)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def sizeHint(self):
         return QSize(100, 24)
@@ -75,7 +75,7 @@ class AnimatedSlider(QWidget):
         self._anim.setDuration(180)
         self._anim.setStartValue(self._pos)
         self._anim.setEndValue(t)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._anim.start()
 
     def _snap(self, x):
@@ -88,45 +88,61 @@ class AnimatedSlider(QWidget):
         self.update()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._drag = True
-            self.sliderPressed.emit()
-            self._snap(event.pos().x())
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._drag = True
+                self.sliderPressed.emit()
+                self._snap(event.pos().x())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseMoveEvent(self, event):
-        if self._drag:
-            self._snap(event.pos().x())
+        try:
+            if self._drag:
+                self._snap(event.pos().x())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._drag = False
-            self.sliderReleased.emit()
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._drag = False
+                self.sliderReleased.emit()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w = self.width()
-        h = self.height()
-        ty = (h - self.TRACK_H) / 2
-        cx = self._cx()
-        cy = h / 2
-        r2 = self.TRACK_H / 2
+        try:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w = self.width()
+            h = self.height()
+            ty = (h - self.TRACK_H) / 2
+            cx = self._cx()
+            cy = h / 2
+            r2 = self.TRACK_H / 2
 
-        p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(self.TRACK_C))
-        p.drawRoundedRect(QRectF(0, ty, w, self.TRACK_H), r2, r2)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(self.TRACK_C))
+            p.drawRoundedRect(QRectF(0, ty, w, self.TRACK_H), r2, r2)
 
-        fw = int(cx)
-        if fw > 0:
-            p.setBrush(QBrush(self.FILL_C))
-            p.drawRoundedRect(QRectF(0, ty, fw, self.TRACK_H), r2, r2)
+            fw = int(cx)
+            if fw > 0:
+                p.setBrush(QBrush(self.FILL_C))
+                p.drawRoundedRect(QRectF(0, ty, fw, self.TRACK_H), r2, r2)
 
-        p.setPen(QPen(self.BORDER_C, 1))
-        p.setBrush(QBrush(self.THUMB_C))
-        r = self.THUMB_D / 2
-        p.drawEllipse(QRectF(cx - r, cy - r, self.THUMB_D, self.THUMB_D))
-        p.end()
+            p.setPen(QPen(self.BORDER_C, 1))
+            p.setBrush(QBrush(self.THUMB_C))
+            r = self.THUMB_D / 2
+            p.drawEllipse(QRectF(cx - r, cy - r, self.THUMB_D, self.THUMB_D))
+            p.end()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     @pyqtProperty(float)
     def pos(self):
         return self._pos
@@ -135,3 +151,6 @@ class AnimatedSlider(QWidget):
     def pos(self, value):
         self._pos = value
         self.update()
+
+
+##XHANDLEDBRAND##

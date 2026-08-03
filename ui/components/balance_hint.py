@@ -36,58 +36,62 @@ class BalanceStrip(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        _pt0 = _time.perf_counter()
-        painter = QPainter(self)
-        w, h = self.width(), self.height()
+        try:
+            _pt0 = _time.perf_counter()
+            painter = QPainter(self)
+            w, h = self.width(), self.height()
 
-        if not self._colors:
-            painter.fillRect(0, 0, w, h, QColor(50, 50, 50))
+            if not self._colors:
+                painter.fillRect(0, 0, w, h, QColor(50, 50, 50))
+                painter.end()
+                _dt_ms = (_time.perf_counter() - _pt0) * 1000
+                _anim.end_paint("BalanceStrip", _dt_ms)
+                _fprof.record_paint(_widget_id(self), _dt_ms, self)
+                return
+
+                    # Draw dark background
+            painter.fillRect(0, 0, w, h, QColor(30, 30, 30))
+
+                    # Calculate total weight
+            total = sum(self._weights) or 1
+
+                    # Draw each color segment proportional to visual weight
+            x = 0
+            for i, (color, weight) in enumerate(zip(self._colors, self._weights)):
+                portion = weight / total
+                seg_w = max(2, int(portion * w))
+
+                        # Get actual color
+                r, g, b = color
+                qcolor = QColor(int(r * 255), int(g * 255), int(b * 255))
+
+                        # Draw color segment
+                painter.fillRect(x, 0, seg_w, h, qcolor)
+
+                        # Draw subtle separator between segments
+                if i < len(self._colors) - 1:
+                    painter.setPen(QColor(0, 0, 0, 40))
+                    painter.drawLine(x + seg_w - 1, 0, x + seg_w - 1, h)
+
+                x += seg_w
+
+                    # Fill remaining space
+            if x < w:
+                painter.fillRect(x, 0, w - x, h, QColor(50, 50, 50))
+
+                    # Draw border
+            painter.setPen(QColor(70, 70, 70))
+            painter.drawRect(0, 0, w - 1, h - 1)
+
             painter.end()
             _dt_ms = (_time.perf_counter() - _pt0) * 1000
             _anim.end_paint("BalanceStrip", _dt_ms)
             _fprof.record_paint(_widget_id(self), _dt_ms, self)
-            return
-
-        # Draw dark background
-        painter.fillRect(0, 0, w, h, QColor(30, 30, 30))
-
-        # Calculate total weight
-        total = sum(self._weights) or 1
-
-        # Draw each color segment proportional to visual weight
-        x = 0
-        for i, (color, weight) in enumerate(zip(self._colors, self._weights)):
-            portion = weight / total
-            seg_w = max(2, int(portion * w))
-
-            # Get actual color
-            r, g, b = color
-            qcolor = QColor(int(r * 255), int(g * 255), int(b * 255))
-
-            # Draw color segment
-            painter.fillRect(x, 0, seg_w, h, qcolor)
-
-            # Draw subtle separator between segments
-            if i < len(self._colors) - 1:
-                painter.setPen(QColor(0, 0, 0, 40))
-                painter.drawLine(x + seg_w - 1, 0, x + seg_w - 1, h)
-
-            x += seg_w
-
-        # Fill remaining space
-        if x < w:
-            painter.fillRect(x, 0, w - x, h, QColor(50, 50, 50))
-
-        # Draw border
-        painter.setPen(QColor(70, 70, 70))
-        painter.drawRect(0, 0, w - 1, h - 1)
-
-        painter.end()
-        _dt_ms = (_time.perf_counter() - _pt0) * 1000
-        _anim.end_paint("BalanceStrip", _dt_ms)
-        _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
 class BalanceHint(QWidget):
     """Visual balance hint with color ratio strip."""
 
@@ -168,3 +172,6 @@ class BalanceHint(QWidget):
             parts.append("• Accent")
 
         self._label.setText("  ".join(parts) if parts else "")
+
+
+##XHANDLEDBRAND##

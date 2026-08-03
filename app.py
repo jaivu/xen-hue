@@ -200,6 +200,30 @@ class App:
         self._state.value_range_mode = v
 
     @property
+    def value_colorize_enabled(self) -> bool:
+        return self._state.value_colorize_enabled
+
+    @value_colorize_enabled.setter
+    def value_colorize_enabled(self, v: bool):
+        self._state.value_colorize_enabled = v
+
+    @property
+    def value_colorize_sensitivity(self) -> int:
+        return self._state.value_colorize_sensitivity
+
+    @value_colorize_sensitivity.setter
+    def value_colorize_sensitivity(self, v: int):
+        self._state.value_colorize_sensitivity = v
+
+    @property
+    def value_colorize_layer_below(self) -> bool:
+        return self._state.value_colorize_layer_below
+
+    @value_colorize_layer_below.setter
+    def value_colorize_layer_below(self, v: bool):
+        self._state.value_colorize_layer_below = v
+
+    @property
     def saved_colors(self):
         return self._state.saved_colors
     
@@ -300,6 +324,14 @@ class App:
     @shortcut_automix_smudge.setter
     def shortcut_automix_smudge(self, value: str):
         self._state.shortcut_automix_smudge = value
+
+    @property
+    def shortcut_value_colorize(self) -> str:
+        return self._state.shortcut_value_colorize
+
+    @shortcut_value_colorize.setter
+    def shortcut_value_colorize(self, value: str):
+        self._state.shortcut_value_colorize = value
 
     # ── Auto-Mix Properties (delegated) ────────────────────────────────────
 
@@ -431,7 +463,7 @@ class App:
         This method returns base_color_rgb instead, which is the artist's selected color.
         """
         engine = self._auto_mix_engine
-        if engine is not None and engine.enabled and engine.base_color_rgb is not None:
+        if engine is not None and (engine.enabled or engine.value_colorize) and engine.base_color_rgb is not None:
             r, g, b = engine.base_color_rgb
             canvas = self.canvas
             if canvas is not None:

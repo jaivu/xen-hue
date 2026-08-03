@@ -56,7 +56,7 @@ class CharacterPanel(QWidget):
         layout.addWidget(self._details)
 
         sep = QFrame()
-        sep.setFrameShape(QFrame.HLine)
+        sep.setFrameShape(QFrame.Shape.HLine)
         sep.setStyleSheet("background: #333; max-height: 1px;")
         layout.addWidget(sep)
 

@@ -67,6 +67,7 @@ class ShortcutEditor(QWidget):
             ("shortcut_add_local", "Pin Local Color", "Ctrl+P"),
             ("shortcut_automix", "Auto-Mix Toggle", "Ctrl+M"),
             ("shortcut_automix_smudge", "Smudge Toggle", "Ctrl+Shift+M"),
+            ("shortcut_value_colorize", "Value Colorize", "Ctrl+Shift+V"),
         ]
 
         for setting_key, label, default in shortcuts:
@@ -142,57 +143,61 @@ class ShortcutEditor(QWidget):
                 padding: 4px 8px;
             }
         """)
-        edit.setFocus(Qt.OtherFocusReason)
+        edit.setFocus(Qt.FocusReason.OtherFocusReason)
         edit._capturing = True
         edit._capture_setting_key = setting_key
         edit._capture_default = default
 
     def keyPressEvent(self, event):
-        for setting_key, (edit, default) in self._fields.items():
-            if hasattr(edit, '_capturing') and edit._capturing:
-                modifiers = event.modifiers()
-                key_code = event.key()
+        try:
+            for setting_key, (edit, default) in self._fields.items():
+                if hasattr(edit, '_capturing') and edit._capturing:
+                    modifiers = event.modifiers()
+                    key_code = event.key()
 
-                if key_code in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta):
-                    return
+                    if key_code in (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta):
+                        return
 
-                parts = []
-                if modifiers & Qt.ControlModifier:
-                    parts.append("Ctrl")
-                if modifiers & Qt.ShiftModifier:
-                    parts.append("Shift")
-                if modifiers & Qt.AltModifier:
-                    parts.append("Alt")
-                if modifiers & Qt.MetaModifier:
-                    parts.append("Meta")
+                    parts = []
+                    if modifiers & Qt.KeyboardModifier.ControlModifier:
+                        parts.append("Ctrl")
+                    if modifiers & Qt.KeyboardModifier.ShiftModifier:
+                        parts.append("Shift")
+                    if modifiers & Qt.KeyboardModifier.AltModifier:
+                        parts.append("Alt")
+                    if modifiers & Qt.KeyboardModifier.MetaModifier:
+                        parts.append("Meta")
 
-                key_name = QKeySequence(key_code).toString()
-                if key_name and len(key_name) == 1:
-                    key_name = key_name.upper()
-                if key_name:
-                    parts.append(key_name)
+                    key_name = QKeySequence(key_code).toString()
+                    if key_name and len(key_name) == 1:
+                        key_name = key_name.upper()
+                    if key_name:
+                        parts.append(key_name)
 
-                shortcut = "+".join(parts)
+                    shortcut = "+".join(parts)
 
-                if len(parts) < 2:
-                    edit.setText("Need modifier!")
-                    QTimer.singleShot(1000, lambda e=edit, sk=setting_key, d=default: self._cancel_capture(e, sk, d))
-                    return
-
-                for other_key, (other_edit, _) in self._fields.items():
-                    if other_key != setting_key and other_edit.text() == shortcut:
-                        edit.setText("Conflict!")
+                    if len(parts) < 2:
+                        edit.setText("Need modifier!")
                         QTimer.singleShot(1000, lambda e=edit, sk=setting_key, d=default: self._cancel_capture(e, sk, d))
                         return
 
-                self.k.writeSetting(SETTINGS_KEY, setting_key, shortcut)
-                edit.setText(shortcut)
-                self._restore_edit(edit)
-                self._update_docker_shortcut(setting_key, shortcut)
-                return
+                    for other_key, (other_edit, _) in self._fields.items():
+                        if other_key != setting_key and other_edit.text() == shortcut:
+                            edit.setText("Conflict!")
+                            QTimer.singleShot(1000, lambda e=edit, sk=setting_key, d=default: self._cancel_capture(e, sk, d))
+                            return
 
-        super().keyPressEvent(event)
+                    self.k.writeSetting(SETTINGS_KEY, setting_key, shortcut)
+                    edit.setText(shortcut)
+                    self._restore_edit(edit)
+                    self._update_docker_shortcut(setting_key, shortcut)
+                    return
 
+            super().keyPressEvent(event)
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _cancel_capture(self, edit, setting_key, default):
         current = self.k.readSetting(SETTINGS_KEY, setting_key, "")
         if not current or current.strip() == "":
@@ -236,6 +241,8 @@ class ShortcutEditor(QWidget):
             self.app.shortcut_automix = shortcut
         elif setting_key == "shortcut_automix_smudge":
             self.app.shortcut_automix_smudge = shortcut
+        elif setting_key == "shortcut_value_colorize":
+            self.app.shortcut_value_colorize = shortcut
 
         docker = self.app.dock_widget
         shortcut_map = {
@@ -245,6 +252,7 @@ class ShortcutEditor(QWidget):
             "shortcut_add_local": "shortcut_add_local",
             "shortcut_automix": "shortcut_automix",
             "shortcut_automix_smudge": "shortcut_automix_smudge",
+            "shortcut_value_colorize": "shortcut_value_colorize",
         }
         attr = shortcut_map.get(setting_key)
         if attr and hasattr(docker, attr):
@@ -351,7 +359,7 @@ class AppSettingsUI(object):
                 padding: 8px;
             }
         """)
-        title.setAlignment(Qt.AlignCenter)
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.vbox.addWidget(title)
 
         tab_widget = QTabWidget()
@@ -417,7 +425,7 @@ class AppSettingsUI(object):
         # Local Colors section
         backup_layout.addSpacing(10)
         local_divider = QFrame()
-        local_divider.setFrameShape(QFrame.HLine)
+        local_divider.setFrameShape(QFrame.Shape.HLine)
         local_divider.setStyleSheet("background: #475258;")
         backup_layout.addWidget(local_divider)
 
@@ -569,6 +577,9 @@ class AppSettingsUI(object):
                 "shortcut_bind": "Ctrl+B",
                 "shortcut_clear_bind": "Ctrl+Shift+B",
                 "shortcut_add_local": "Ctrl+P",
+                "shortcut_automix": "Ctrl+M",
+                "shortcut_automix_smudge": "Ctrl+Shift+M",
+                "shortcut_value_colorize": "Ctrl+Shift+V",
             }
             for key, value in defaults.items():
                 k.writeSetting(SETTINGS_KEY, key, value)
@@ -651,3 +662,6 @@ class AppSettingsUI(object):
                     QMessageBox.critical(self.main_dialog, "Import Failed", message)
         except Exception as e:
             QMessageBox.critical(self.main_dialog, "Error", f"Error: {str(e)}")
+
+
+##XHANDLEDBRAND##

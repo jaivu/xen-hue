@@ -28,7 +28,7 @@ class ToggleSwitch(QWidget):
         self._anim_progress = 1.0 if initial else 0.0
         self._animation = None
         self.setFixedSize(self.TRACK_WIDTH, self.TRACK_HEIGHT)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def _thumb_left(self):
         return self.PADDING
@@ -54,7 +54,7 @@ class ToggleSwitch(QWidget):
         self._animation.setDuration(200)
         self._animation.setStartValue(self._anim_progress)
         self._animation.setEndValue(target)
-        self._animation.setEasingCurve(QEasingCurve.OutCubic)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._animation.finished.connect(lambda: None)
         self._animation.start()
 
@@ -66,39 +66,50 @@ class ToggleSwitch(QWidget):
         return self._checked
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._checked = not self._checked
-            self._animated_set(self._checked)
-            self.toggled.emit(self._checked)
-        super().mouseReleaseEvent(event)
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._checked = not self._checked
+                self._animated_set(self._checked)
+                self.toggled.emit(self._checked)
+            super().mouseReleaseEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        try:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        thumb_x = self._thumb_left() + (self._thumb_right() - self._thumb_left()) * self._anim_progress
-        thumb_y = (self.TRACK_HEIGHT - self.THUMB_DIAMETER) / 2
-        track_rect = QRectF(0, 0, self.TRACK_WIDTH, self.TRACK_HEIGHT)
-        thumb_rect = QRectF(thumb_x, thumb_y, self.THUMB_DIAMETER, self.THUMB_DIAMETER)
+            thumb_x = self._thumb_left() + (self._thumb_right() - self._thumb_left()) * self._anim_progress
+            thumb_y = (self.TRACK_HEIGHT - self.THUMB_DIAMETER) / 2
+            track_rect = QRectF(0, 0, self.TRACK_WIDTH, self.TRACK_HEIGHT)
+            thumb_rect = QRectF(thumb_x, thumb_y, self.THUMB_DIAMETER, self.THUMB_DIAMETER)
 
-        track_color = self.TRACK_ON if self._anim_progress > 0.5 else self.TRACK_OFF
-        border_color = self.TRACK_ON_BORDER if self._anim_progress > 0.5 else self.TRACK_BORDER
-        blended = QColor(track_color)
-        blended.setAlpha(int(255 * (0.5 + self._anim_progress * 0.5)))
+            track_color = self.TRACK_ON if self._anim_progress > 0.5 else self.TRACK_OFF
+            border_color = self.TRACK_ON_BORDER if self._anim_progress > 0.5 else self.TRACK_BORDER
+            blended = QColor(track_color)
+            blended.setAlpha(int(255 * (0.5 + self._anim_progress * 0.5)))
 
-        p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(blended))
-        p.drawRoundedRect(track_rect, self.TRACK_HEIGHT / 2, self.TRACK_HEIGHT / 2)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(blended))
+            p.drawRoundedRect(track_rect, self.TRACK_HEIGHT / 2, self.TRACK_HEIGHT / 2)
 
-        p.setPen(QPen(border_color, 1))
-        p.setBrush(QBrush(self.THUMB_COLOR))
-        p.drawEllipse(thumb_rect)
+            p.setPen(QPen(border_color, 1))
+            p.setBrush(QBrush(self.THUMB_COLOR))
+            p.drawEllipse(thumb_rect)
 
-        if self._anim_progress > 0.9:
-            p.setPen(QPen(QColor("#D3C6AA"), 1.5))
-            cx = thumb_rect.center().x()
-            cy = thumb_rect.center().y()
-            p.drawLine(int(cx - 4), int(cy), int(cx - 1), int(cy + 3))
-            p.drawLine(int(cx - 1), int(cy + 3), int(cx + 4), int(cy - 2))
+            if self._anim_progress > 0.9:
+                p.setPen(QPen(QColor("#D3C6AA"), 1.5))
+                cx = thumb_rect.center().x()
+                cy = thumb_rect.center().y()
+                p.drawLine(int(cx - 4), int(cy), int(cx - 1), int(cy + 3))
+                p.drawLine(int(cx - 1), int(cy + 3), int(cx + 4), int(cy - 2))
 
-        p.end()
+            p.end()
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
+##XHANDLEDBRAND##

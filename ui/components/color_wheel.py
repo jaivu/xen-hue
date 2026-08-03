@@ -122,24 +122,32 @@ class ColorWheelWidget(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        p = QPainter(self)
         try:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            w, h = self.width(), self.height()
-            size = min(w, h)
-            cx, cy = w / 2.0, h / 2.0
-            max_r = size / 2.0 - 1
-            if not self._skip_overlay:
-                self._ensure_wheel(size)
-            if self._wheel_img is not None:
-                dst = QRect(int(cx - size / 2), int(cy - size / 2), size, size)
-                p.drawImage(dst, self._wheel_img)
-            if not self._skip_overlay:
-                self._draw_harmony(p, cx, cy, max_r)
-            self._draw_cursor(p, cx, cy, max_r)
-        finally:
-            p.end()
+            try:
+                p = QPainter(self)
+                try:
+                    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    w, h = self.width(), self.height()
+                    size = min(w, h)
+                    cx, cy = w / 2.0, h / 2.0
+                    max_r = size / 2.0 - 1
+                    if not self._skip_overlay:
+                        self._ensure_wheel(size)
+                    if self._wheel_img is not None:
+                        dst = QRect(int(cx - size / 2), int(cy - size / 2), size, size)
+                        p.drawImage(dst, self._wheel_img)
+                    if not self._skip_overlay:
+                        self._draw_harmony(p, cx, cy, max_r)
+                    self._draw_cursor(p, cx, cy, max_r)
+                finally:
+                    p.end()
+            except Exception:
+                import traceback as _tb
+                _tb.print_exc()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def sizeHint(self):
         return QSize(220, 200)
 
@@ -163,7 +171,7 @@ class ColorWheelWidget(QWidget):
     def _ensure_wheel_numpy(self, rs, L, cmax):
         gkey = (rs, cmax)
         if self._geom_cache is not None and self._geom_key == gkey:
-            a, b, mask = self._geom_cache
+            a, b, mask, alpha_f = self._geom_cache
         else:
             ctr = rs / 2.0
             mr = ctr - 1
@@ -179,7 +187,8 @@ class ColorWheelWidget(QWidget):
             ch = np.where(mask, (rad / mr) * cmax, 0.0)
             a = ch * np.cos(hue)
             b = ch * np.sin(hue)
-            self._geom_cache = (a, b, mask)
+            alpha_f = np.clip((mr - rad + 1.0) / 1.5, 0.0, 1.0)
+            self._geom_cache = (a, b, mask, alpha_f)
             self._geom_key = gkey
         l_ = L + 0.3963377774 * a + 0.2158037573 * b
         m_ = L - 0.1055613458 * a - 0.0638541728 * b
@@ -205,7 +214,6 @@ class ColorWheelWidget(QWidget):
         ri = np.clip(r_srgb * 255, 0, 255).astype(np.uint8)
         gi = np.clip(g_srgb * 255, 0, 255).astype(np.uint8)
         bi = np.clip(b_srgb * 255, 0, 255).astype(np.uint8)
-        alpha_f = np.clip((mr - rad + 1.0) / 1.5, 0.0, 1.0)
         alpha = (alpha_f * 255).astype(np.uint8)
         buf = np.zeros((rs, rs, 4), dtype=np.uint8)
         buf[:, :, 0] = bi
@@ -346,22 +354,34 @@ class ColorWheelWidget(QWidget):
             p.setPen(line_pen)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self.grabMouse()
-            self.pickStarted.emit()
-            self._pick(event.position() if hasattr(event, 'position') else event.pos())
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._dragging = True
+                self.grabMouse()
+                self.pickStarted.emit()
+                self._pick(event.position() if hasattr(event, 'position') else event.pos())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseMoveEvent(self, event):
-        if self._dragging:
-            self._pick(event.position() if hasattr(event, 'position') else event.pos())
+        try:
+            if self._dragging:
+                self._pick(event.position() if hasattr(event, 'position') else event.pos())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
-            self._dragging = False
-            self.releaseMouse()
-            self.pickEnded.emit()
+        try:
+            if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+                self._dragging = False
+                self.releaseMouse()
+                self.pickEnded.emit()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _pick(self, pos):
         w, h = self.width(), self.height()
         cx, cy = w / 2.0, h / 2.0
@@ -385,3 +405,6 @@ class ColorWheelWidget(QWidget):
         self._cursor_rgb_key = None
         self.update()
         self.colorChanged.emit(self._state.L, self._state.C, self._state.H, self._state.A)
+
+
+##XHANDLEDBRAND##

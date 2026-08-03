@@ -149,8 +149,12 @@ class ColorSlider(QWidget):
 
 
     def paintEvent(self, event):
-        self.update_slider()
+        try:
+            self.update_slider()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def resizeEvent(
         self, event
     ):  # after resizing the widget, force-redraw the underlying slider
@@ -164,31 +168,46 @@ class ColorSlider(QWidget):
         return x
 
     def mouseMoveEvent(self, event):
-        pos = event.pos()
-        self.value_x = self.adjust_pos_x(pos.x())
-        y = int(self.height() / 2)
-        canvas = self.app.canvas
-        view = canvas.view()
+        try:
+            pos = event.pos()
+            self.value_x = self.adjust_pos_x(pos.x())
+            y = int(self.height() / 2)
+            canvas = self.app.canvas
+            view = canvas.view()
 
-        if canvas is not None and view is not None:
-            rgba = get_managed_color_comps(self.app.color_to_match)
-            val = self.value_x / self.width()
-            val = clamp(val, 0.02, 0.98)
+            if canvas is not None and view is not None:
+                rgba = get_managed_color_comps(self.app.color_to_match)
+                val = self.value_x / self.width()
+                val = clamp(val, 0.02, 0.98)
 
-            _rgba = self.update_krita_color(rgba, val)
+                _rgba = self.update_krita_color(rgba, val)
 
-            if self.luminosity_lock:
-                _rgba = match_value((*rgba[:3],), (*_rgba[:3],))
+                if self.luminosity_lock:
+                    _rgba = match_value((*rgba[:3],), (*_rgba[:3],))
 
-            color = copy_managed_color(self.app.current_color())
-            color = set_managed_color_comps(color, [*_rgba[:3], rgba[3]])
-            view.setForeGroundColor(color)
+                color = copy_managed_color(self.app.current_color())
+                color = set_managed_color_comps(color, [*_rgba[:3], rgba[3]])
+                view.setForeGroundColor(color)
 
-        self.update()
+            self.update()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mousePressEvent(self, event):
-        self.app.color_to_match = copy_managed_color(self.app.current_color())
-        self.mouseMoveEvent(event)
+        try:
+            self.app.color_to_match = copy_managed_color(self.app.current_color())
+            self.mouseMoveEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        self.app.color_to_match = None
+        try:
+            self.app.color_to_match = None
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
+##XHANDLEDBRAND##

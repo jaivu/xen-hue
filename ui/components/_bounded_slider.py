@@ -78,7 +78,7 @@ class _BoundedSliderBase(QWidget):
 
         self.setFixedHeight(26)
         self.setMinimumWidth(100)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     # ── Qt properties for QPropertyAnimation ────────────────────────────
 
@@ -164,9 +164,9 @@ class _BoundedSliderBase(QWidget):
         for t, color in stops:
             grad.setColorAt(t, color)
         px = QPixmap(w, th)
-        px.fill(Qt.transparent)
+        px.fill(Qt.GlobalColor.transparent)
         dp = QPainter(px)
-        dp.setPen(Qt.NoPen)
+        dp.setPen(Qt.PenStyle.NoPen)
         dp.setBrush(QBrush(grad))
         dp.drawRoundedRect(0, 0, w, th, 3, 3)
         dp.end()
@@ -197,13 +197,13 @@ class _BoundedSliderBase(QWidget):
         lo_anim.setDuration(_ANIM_DURATION_MS)
         lo_anim.setStartValue(self._anim_lo_raw)
         lo_anim.setEndValue(target_lo)
-        lo_anim.setEasingCurve(QEasingCurve.OutCubic)
+        lo_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
         hi_anim = QPropertyAnimation(self, b"_anim_hi_prop")
         hi_anim.setDuration(_ANIM_DURATION_MS)
         hi_anim.setStartValue(self._anim_hi_raw)
         hi_anim.setEndValue(target_hi)
-        hi_anim.setEasingCurve(QEasingCurve.OutCubic)
+        hi_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
         self._anim_group = QParallelAnimationGroup()
         self._anim_group.addAnimation(lo_anim)
@@ -228,96 +228,112 @@ class _BoundedSliderBase(QWidget):
     # ── Painting ────────────────────────────────────────────────────────
 
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setRenderHint(QPainter.TextAntialiasing)
-        w, h = self.width(), self.height()
-        cy = h / 2.0
-        th = self.TRACK_H
-        ty = cy - th / 2.0
+        try:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+            w, h = self.width(), self.height()
+            cy = h / 2.0
+            th = self.TRACK_H
+            ty = cy - th / 2.0
 
-        # Label
-        p.setFont(_LABEL_FONT)
-        p.setPen(_LABEL_COLOR)
-        p.drawText(QRectF(0, 0, self.LABEL_W, h), Qt.AlignCenter, self._label())
+                    # Label
+            p.setFont(_LABEL_FONT)
+            p.setPen(_LABEL_COLOR)
+            p.drawText(QRectF(0, 0, self.LABEL_W, h), Qt.AlignmentFlag.AlignCenter, self._label())
 
-        tx, tw = self._track_rect()
-        if tw > 0:
-            self._ensure_gradient(tw, th)
+            tx, tw = self._track_rect()
+            if tw > 0:
+                self._ensure_gradient(tw, th)
 
-            lo_px = self._value_to_pos(self._current_lo(), tx, tw)
-            hi_px = self._value_to_pos(self._current_hi(), tx, tw)
-            lo_px = max(tx, min(tx + tw, lo_px))
-            hi_px = max(tx, min(tx + tw, hi_px))
+                lo_px = self._value_to_pos(self._current_lo(), tx, tw)
+                hi_px = self._value_to_pos(self._current_hi(), tx, tw)
+                lo_px = max(tx, min(tx + tw, lo_px))
+                hi_px = max(tx, min(tx + tw, hi_px))
 
-            p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
 
-            # Gray inactive regions
-            if lo_px > tx + 1:
-                p.setBrush(QBrush(_GRAY_BG))
-                p.drawRoundedRect(tx, int(ty), int(lo_px - tx), th, 3, 3)
-            if hi_px < tx + tw - 1:
-                p.setBrush(QBrush(_GRAY_BG))
-                p.drawRoundedRect(int(hi_px), int(ty), int(tx + tw - hi_px), th, 3, 3)
+                        # Gray inactive regions
+                if lo_px > tx + 1:
+                    p.setBrush(QBrush(_GRAY_BG))
+                    p.drawRoundedRect(tx, int(ty), int(lo_px - tx), th, 3, 3)
+                if hi_px < tx + tw - 1:
+                    p.setBrush(QBrush(_GRAY_BG))
+                    p.drawRoundedRect(int(hi_px), int(ty), int(tx + tw - hi_px), th, 3, 3)
 
-            # Gradient active region (clipped)
-            if hi_px - lo_px > 1:
-                p.save()
-                clip_path = QPainterPath()
-                clip_path.addRoundedRect(QRectF(lo_px, ty, hi_px - lo_px, th), 3, 3)
-                p.setClipPath(clip_path)
-                p.setBrush(QBrush(self._gradient_img))
-                p.drawRect(QRectF(tx, ty, tw, th))
-                p.restore()
+                        # Gradient active region (clipped)
+                if hi_px - lo_px > 1:
+                    p.save()
+                    clip_path = QPainterPath()
+                    clip_path.addRoundedRect(QRectF(lo_px, ty, hi_px - lo_px, th), 3, 3)
+                    p.setClipPath(clip_path)
+                    p.setBrush(QBrush(self._gradient_img))
+                    p.drawRect(QRectF(tx, ty, tw, th))
+                    p.restore()
 
-            # Boundary markers
-            for bx in (lo_px, hi_px):
-                if tx + 2 < bx < tx + tw - 2:
-                    p.setPen(QPen(_BOUNDARY_COLOR, 1.0))
-                    p.drawLine(QPointF(bx, ty + 1), QPointF(bx, ty + th - 1))
+                        # Boundary markers
+                for bx in (lo_px, hi_px):
+                    if tx + 2 < bx < tx + tw - 2:
+                        p.setPen(QPen(_BOUNDARY_COLOR, 1.0))
+                        p.drawLine(QPointF(bx, ty + 1), QPointF(bx, ty + th - 1))
 
-            # Handle
-            val = self._get_value()
-            hx = self._value_to_pos(val, tx, tw)
-            hx = max(lo_px + 4, min(hi_px - 4, hx))
-            p.setPen(QPen(QColor(255, 255, 255), 2.0))
-            p.drawLine(QPointF(hx, ty), QPointF(hx, ty + th))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(_HANDLE_OUTER))
-            p.drawEllipse(QPointF(hx, cy), 4, 4)
-            p.setBrush(QBrush(_HANDLE_INNER))
-            p.drawEllipse(QPointF(hx, cy), 2, 2)
+                        # Handle
+                val = self._get_value()
+                hx = self._value_to_pos(val, tx, tw)
+                hx = max(lo_px + 4, min(hi_px - 4, hx))
+                p.setPen(QPen(QColor(255, 255, 255), 2.0))
+                p.drawLine(QPointF(hx, ty), QPointF(hx, ty + th))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(_HANDLE_OUTER))
+                p.drawEllipse(QPointF(hx, cy), 4, 4)
+                p.setBrush(QBrush(_HANDLE_INNER))
+                p.drawEllipse(QPointF(hx, cy), 2, 2)
 
-        # Value text
-        p.setFont(_VAL_FONT)
-        p.setPen(_VAL_COLOR)
-        p.drawText(QRectF(w - self.VALUE_W, 0, self.VALUE_W, h),
-                   Qt.AlignCenter, self._value_str())
-        p.end()
+                    # Value text
+            p.setFont(_VAL_FONT)
+            p.setPen(_VAL_COLOR)
+            p.drawText(QRectF(w - self.VALUE_W, 0, self.VALUE_W, h),
+                       Qt.AlignmentFlag.AlignCenter, self._value_str())
+            p.end()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     # ── Mouse interaction ───────────────────────────────────────────────
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._dragging = True
-            self.grabMouse()
-            self._snap(event.pos().x())
-            self.dragStarted.emit()
-            if self._fg_drag_cb:
-                self._fg_drag_cb()
-            self._fg_timer.start()
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._dragging = True
+                self.grabMouse()
+                self._snap(event.pos().x())
+                self.dragStarted.emit()
+                if self._fg_drag_cb:
+                    self._fg_drag_cb()
+                self._fg_timer.start()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseMoveEvent(self, event):
-        if self._dragging:
-            self._snap(event.pos().x())
+        try:
+            if self._dragging:
+                self._snap(event.pos().x())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton and self._dragging:
-            self._fg_timer.stop()
-            self.releaseMouse()
-            self._dragging = False
-            self.dragEnded.emit()
+        try:
+            if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+                self._fg_timer.stop()
+                self.releaseMouse()
+                self._dragging = False
+                self.dragEnded.emit()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _snap(self, x):
         tx, tw = self._track_rect()
         if tw <= 0:
@@ -343,3 +359,6 @@ class _BoundedSliderBase(QWidget):
 
     def minimumSizeHint(self):
         return QSize(100, 26)
+
+
+##XHANDLEDBRAND##

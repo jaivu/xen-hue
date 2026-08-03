@@ -1,14 +1,13 @@
 from .frame_prof import fprof as _fprof
 
 try:
-    from PyQt6.QtGui import QKeySequence
+    from PyQt6.QtGui import QKeySequence, QShortcut
     from PyQt6.QtWidgets import (
         QWidget,
         QVBoxLayout,
         QHBoxLayout,
         QPushButton,
-        QScrollArea,
-        QShortcut
+        QScrollArea
     )
     from PyQt6.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve
 except:
@@ -55,33 +54,37 @@ class SmoothScrollArea(QScrollArea):
         self._anim = None
 
     def wheelEvent(self, event):
-        if self._anim is not None:
-            self._anim.stop()
-            self._anim = None
-
-        sb = self.verticalScrollBar()
-        if sb is None:
-            super().wheelEvent(event)
-            return
-
-        delta = event.angleDelta().y()
-        steps = -delta / 120.0
-        target = int(sb.value() + steps * sb.singleStep() * 3)
-
         try:
-            out_cubic = QEasingCurve.Type.OutCubic
-            out_elastic = QEasingCurve.Type.OutElastic
-        except AttributeError:
-            out_cubic = QEasingCurve.OutCubic
-            out_elastic = QEasingCurve.OutElastic
+            if self._anim is not None:
+                self._anim.stop()
+                self._anim = None
 
-        if target < 0:
-            self._animate(sb, sb.value(), 0, out_elastic, self.BOUNCE_DURATION)
-        elif target > sb.maximum():
-            self._animate(sb, sb.value(), sb.maximum(), out_elastic, self.BOUNCE_DURATION)
-        else:
-            self._animate(sb, sb.value(), target, out_cubic, self.SCROLL_DURATION)
+            sb = self.verticalScrollBar()
+            if sb is None:
+                super().wheelEvent(event)
+                return
 
+            delta = event.angleDelta().y()
+            steps = -delta / 120.0
+            target = int(sb.value() + steps * sb.singleStep() * 3)
+
+            try:
+                out_cubic = QEasingCurve.Type.OutCubic
+                out_elastic = QEasingCurve.Type.OutElastic
+            except AttributeError:
+                out_cubic = QEasingCurve.Type.OutCubic
+                out_elastic = QEasingCurve.Type.OutElastic
+
+            if target < 0:
+                self._animate(sb, sb.value(), 0, out_elastic, self.BOUNCE_DURATION)
+            elif target > sb.maximum():
+                self._animate(sb, sb.value(), sb.maximum(), out_elastic, self.BOUNCE_DURATION)
+            else:
+                self._animate(sb, sb.value(), target, out_cubic, self.SCROLL_DURATION)
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _animate(self, sb, start, end, easing, duration):
         self._anim = QPropertyAnimation(sb, b"value")
         self._anim.setDuration(duration)
@@ -118,25 +121,29 @@ class ZenDocker(DockWidget):
         self._setup_shortcuts()
 
     def closeEvent(self, event):
-        """Save settings when dock closes."""
         try:
-            _P.dump()
-        except Exception:
-            pass
-        try:
-            if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
-                eng = self.color_manager.auto_mix_engine
-                eng.restore_fg()
-                eng._disconnect_painting_signals()
-                eng.stop()
-        except Exception:
-            pass
-        try:
-            self.app.save_settings()
-        except Exception:
-            pass
-        super().closeEvent(event) if hasattr(super(), 'closeEvent') else None
+            """Save settings when dock closes."""
+            try:
+                _P.dump()
+            except Exception:
+                pass
+            try:
+                if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
+                    eng = self.color_manager.auto_mix_engine
+                    eng.restore_fg()
+                    eng._disconnect_painting_signals()
+                    eng.stop()
+            except Exception:
+                pass
+            try:
+                self.app.save_settings()
+            except Exception:
+                pass
+            super().closeEvent(event) if hasattr(super(), 'closeEvent') else None
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     # ══════════════════════════════════════════════════════════════════════════
     # KEYBOARD SHORTCUTS
     # ══════════════════════════════════════════════════════════════════════════
@@ -152,6 +159,7 @@ class ZenDocker(DockWidget):
         add_local_key = k.readSetting(SETTINGS_KEY, "shortcut_add_local", "Ctrl+P")
         automix_key = k.readSetting(SETTINGS_KEY, "shortcut_automix", "Ctrl+M")
         am_smudge_key = k.readSetting(SETTINGS_KEY, "shortcut_automix_smudge", "Ctrl+Shift+M")
+        vc_key = k.readSetting(SETTINGS_KEY, "shortcut_value_colorize", "Ctrl+Shift+V")
 
         # Lock swatches
         self.shortcut_lock = QShortcut(QKeySequence(lock_key), self)
@@ -176,6 +184,10 @@ class ZenDocker(DockWidget):
         # Auto-mix smudge toggle
         self.shortcut_automix_smudge = QShortcut(QKeySequence(am_smudge_key), self)
         self.shortcut_automix_smudge.activated.connect(self._toggle_automix_smudge)
+
+        # Value Colorize toggle
+        self.shortcut_value_colorize = QShortcut(QKeySequence(vc_key), self)
+        self.shortcut_value_colorize.activated.connect(self._toggle_value_colorize)
 
     def _toggle_lock(self):
         """Toggle color lock via shortcut."""
@@ -221,29 +233,58 @@ class ZenDocker(DockWidget):
             return
         eng = self.color_manager.auto_mix_engine
         eng.smudge_mode = not eng.smudge_mode
+        if eng.smudge_mode:
+            if eng.mode == "off":
+                eng._timer.start(eng.POLL_MS)
+        else:
+            eng._hide_preview()
+            if eng.mode == "off":
+                eng._timer.stop()
         cb = getattr(self.color_manager, '_am_smudge_cb', None)
         if cb is not None:
             cb.setChecked(eng.smudge_mode)
+
+    def _toggle_value_colorize(self):
+        """Toggle Value Colorize on/off."""
+        if not self.color_manager:
+            return
+        new_state = not self.app.value_colorize_enabled
+        self.app.value_colorize_enabled = new_state
+        if hasattr(self.color_manager, 'auto_mix_engine'):
+            self.color_manager.auto_mix_engine.value_colorize = new_state
+        cb = getattr(self.color_manager, '_am_value_colorize_cb', None)
+        if cb is not None:
+            cb.setChecked(new_state)
+        self.color_manager._show_status(
+            "Value Colorize ON — canvas tonal value preserved" if new_state
+            else "Value Colorize OFF",
+            level="success" if new_state else "info",
+        )
+        self.color_manager._debounce_save_settings()
 
     # ══════════════════════════════════════════════════════════════════════════
     # UI SETUP
     # ══════════════════════════════════════════════════════════════════════════
 
     def canvasChanged(self, canvas):
-        if canvas is not None:
-            self.app._state.reify_local_colors()
-            if self.color_manager:
-                self.color_manager._rebuild_locals_row()
-                if self.app._state.check_profile_mismatch():
-                    self.color_manager._show_status("Color profile changed — colors may shift", level="warning")
-                if hasattr(self.color_manager, 'auto_mix_engine'):
+        try:
+            if canvas is not None:
+                self.app._state.reify_local_colors()
+                if self.color_manager:
+                    self.color_manager._rebuild_locals_row()
+                    if self.app._state.check_profile_mismatch():
+                        self.color_manager._show_status("Color profile changed — colors may shift", level="warning")
+                    if hasattr(self.color_manager, 'auto_mix_engine'):
+                        eng = self.color_manager.auto_mix_engine
+                        eng._base_color_rgb = None
+                        eng._connect_painting_signals()
+            else:
+                if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
                     eng = self.color_manager.auto_mix_engine
-                    eng._base_color_rgb = None
-                    eng._connect_painting_signals()
-        else:
-            if self.color_manager and hasattr(self.color_manager, 'auto_mix_engine'):
-                eng = self.color_manager.auto_mix_engine
-                eng.mode = "off"
+                    eng.mode = "off"
+        except Exception:
+            import traceback
+            traceback.print_exc()
 
     def setup_ui(self):
         top_layout = QVBoxLayout()
@@ -301,7 +342,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
         # compose elements
         top_layout.addWidget(self.scroll_area)
-        top_layout.setAlignment(Qt.AlignTop)
+        top_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # Reparent floating notification to dock widget (centers over entire dock)
         self.color_manager._notif.setParent(self)
@@ -391,7 +432,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         try:
             self._resize_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         except AttributeError:
-            self._resize_anim.setEasingCurve(QEasingCurve.OutCubic)
+            self._resize_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._resize_anim.setStartValue(start)
         self._resize_anim.setEndValue(target)
         self._resize_anim.valueChanged.connect(self._on_resize_value_changed)
@@ -435,7 +476,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             self._animate_dock_width(self._expanded_width)
 
     def eventFilter(self, obj, event):
-        resize = QEvent.Type.Resize if hasattr(QEvent.Type, 'Resize') else QEvent.Resize
+        resize = QEvent.Type.Resize if hasattr(QEvent.Type, 'Resize') else QEvent.Type.Resize
         if event.type() == resize:
             _et0 = time.perf_counter()
             self._check_collapse()
@@ -471,3 +512,6 @@ Application.addDockWidgetFactory(
         ZenDocker,
     )
 )
+
+
+##XHANDLEDBRAND##

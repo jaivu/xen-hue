@@ -25,10 +25,10 @@ except ImportError:
         QStackedWidget, QSizePolicy, QFrame,
     )
     from PyQt5.QtGui import QColor, QFont, QIcon, QPixmap, QPainter
-    _Qt_ScrollAlwaysOff = Qt.ScrollBarAlwaysOff
-    _Qt_AlignLeft = Qt.AlignLeft
-    _Qt_AlignCenter = Qt.AlignCenter
-    _QFont_Bold = QFont.Bold
+    _Qt_ScrollAlwaysOff = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    _Qt_AlignLeft = Qt.AlignmentFlag.AlignLeft
+    _Qt_AlignCenter = Qt.AlignmentFlag.AlignCenter
+    _QFont_Bold = QFont.Weight.Bold
 
 from ..compute.wada_sanzo import ATLAS, HUE_GROUPS, search, get_hue_range, get_by_hex, get_palettes
 
@@ -148,7 +148,7 @@ class AtlasGridPage(QWidget):
             b = QPushButton(hn)
             b.setCheckable(True)
             b.setStyleSheet(_PILL_STYLE)
-            b.setCursor(Qt.PointingHandCursor)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(self._on_hue_filter)
             self._hue_btns.append(b)
             fl.addWidget(b)
@@ -197,7 +197,7 @@ class AtlasGridPage(QWidget):
         for idx, c in enumerate(ATLAS):
             chip = _make_chip(c.hex)
             chip.setToolTip(f"{c.name}  •  #{c.hex}")
-            chip.setCursor(Qt.PointingHandCursor)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _, h=c.hex: self.colorSelected.emit("#" + h))
             self._grid.addWidget(chip, idx // _COLS, idx % _COLS)
             self._all_chips.append(chip)
@@ -256,7 +256,7 @@ class DetailPage(QWidget):
         header = QHBoxLayout()
         self._back_btn = QPushButton("← Back")
         self._back_btn.setStyleSheet(_BACK_STYLE)
-        self._back_btn.setCursor(Qt.PointingHandCursor)
+        self._back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         header.addWidget(self._back_btn)
         header.addStretch()
         self._layout.addLayout(header)
@@ -267,7 +267,7 @@ class DetailPage(QWidget):
 
         self._swatch = QPushButton()
         self._swatch.setFixedSize(25, 25)
-        self._swatch.setCursor(Qt.PointingHandCursor)
+        self._swatch.setCursor(Qt.CursorShape.PointingHandCursor)
         self._swatch.setStyleSheet(f"border-radius: 6px; border: 1px solid {_CHIP_BORDER};")
         swatch_row.addWidget(self._swatch)
 
@@ -281,7 +281,7 @@ class DetailPage(QWidget):
         self._hex_label = QLabel()
         self._hex_label.setFont(QFont("monospace", 9))
         self._hex_label.setStyleSheet(f"color: {_TEXT_DIM};")
-        self._hex_label.setCursor(Qt.PointingHandCursor)
+        self._hex_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self._hex_label.mousePressEvent = self._on_hex_clicked
         name_col.addWidget(self._hex_label)
         swatch_row.addLayout(name_col)
@@ -364,7 +364,7 @@ class DetailPage(QWidget):
         for si, ((_, ph, pname), prop) in enumerate(zip(items, props)):
             seg = QPushButton()
             seg.setToolTip(f"{pname}  •  #{ph.upper()} ({int(prop*100)}%)")
-            seg.setCursor(Qt.PointingHandCursor)
+            seg.setCursor(Qt.CursorShape.PointingHandCursor)
             seg.setFlat(True)
             qc = QColor("#" + ph)
             rr, gg, bb = qc.red(), qc.green(), qc.blue()
@@ -423,7 +423,7 @@ class DetailPage(QWidget):
             add_btn = QPushButton("+")
             add_btn.setFixedSize(18, 18)
             add_btn.setStyleSheet(_ADD_STYLE)
-            add_btn.setCursor(Qt.PointingHandCursor)
+            add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             add_btn.setToolTip("Add to local palette")
             add_btn.clicked.connect(lambda checked, p=pal: self.paletteAddRequested.emit(p))
             inner.addWidget(add_btn)

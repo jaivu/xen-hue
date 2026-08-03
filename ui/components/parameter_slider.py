@@ -56,7 +56,7 @@ class _SliderArea(QWidget):
 
         self.setFixedHeight(24)
         self.setMinimumWidth(40)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._font = QFont()
         self._font.setPointSize(8)
 
@@ -127,63 +127,87 @@ class _SliderArea(QWidget):
             self.update()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._drag = True
-            self._start_anim(self.LABEL_ALPHA_DRAG, 1.0, self.FADE_OUT_MS)
-            self._snap(event.pos().x())
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._drag = True
+                self._start_anim(self.LABEL_ALPHA_DRAG, 1.0, self.FADE_OUT_MS)
+                self._snap(event.pos().x())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseMoveEvent(self, event):
-        if self._drag:
-            self._snap(event.pos().x())
+        try:
+            if self._drag:
+                self._snap(event.pos().x())
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._drag = False
-            self._label_alpha = self.LABEL_ALPHA_IDLE
-            self._thumb_t = 1.0 if self._hovered else 0.0
-            self._timer.stop()
-            self.update()
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._drag = False
+                self._label_alpha = self.LABEL_ALPHA_IDLE
+                self._thumb_t = 1.0 if self._hovered else 0.0
+                self._timer.stop()
+                self.update()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def enterEvent(self, event):
-        self._hovered = True
-        if not self._drag:
-            self._start_anim(self._label_alpha, 1.0, 120)
-        super().enterEvent(event)
+        try:
+            self._hovered = True
+            if not self._drag:
+                self._start_anim(self._label_alpha, 1.0, 120)
+            super().enterEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def leaveEvent(self, event):
-        self._hovered = False
-        if not self._drag:
-            self._start_anim(self._label_alpha, 0.0, 180)
-        super().leaveEvent(event)
+        try:
+            self._hovered = False
+            if not self._drag:
+                self._start_anim(self._label_alpha, 0.0, 180)
+            super().leaveEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setRenderHint(QPainter.TextAntialiasing)
-        w = self.width()
-        h = self.height()
-        cx = self._cx()
-        cy = h / 2
-        r2 = self.TRACK_H / 2
+        try:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+            w = self.width()
+            h = self.height()
+            cx = self._cx()
+            cy = h / 2
+            r2 = self.TRACK_H / 2
 
-        p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(self.TRACK_C))
-        p.drawRect(QRectF(0, cy - r2, w, self.TRACK_H))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(self.TRACK_C))
+            p.drawRect(QRectF(0, cy - r2, w, self.TRACK_H))
 
-        if self._label:
-            p.setFont(self._font)
-            c = self.LABEL_C
-            p.setPen(QColor(c.red(), c.green(), c.blue(), int(self._label_alpha)))
-            p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, self._label)
+            if self._label:
+                p.setFont(self._font)
+                c = self.LABEL_C
+                p.setPen(QColor(c.red(), c.green(), c.blue(), int(self._label_alpha)))
+                p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter, self._label)
 
-        tc = _lerp_color(self.THUMB_C, self.THUMB_GREEN, self._thumb_t)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(tc))
-        tw = self.THUMB_D + self._thumb_t * 3.5
-        p.drawRect(QRectF(cx - tw / 2, cy - r2, tw, self.TRACK_H))
-        p.end()
+            tc = _lerp_color(self.THUMB_C, self.THUMB_GREEN, self._thumb_t)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(tc))
+            tw = self.THUMB_D + self._thumb_t * 3.5
+            p.drawRect(QRectF(cx - tw / 2, cy - r2, tw, self.TRACK_H))
+            p.end()
 
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
 class ParameterSlider(QWidget):
     valueChanged = pyqtSignal(float)
 
@@ -202,7 +226,7 @@ class ParameterSlider(QWidget):
         self._slider._set_value(value)
 
         self._value_label = QLabel()
-        self._value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._value_label.setFixedWidth(42)
         self._value_label.setStyleSheet("font-size:10px; color:#D3C6AA; background:transparent;")
 
@@ -268,3 +292,6 @@ class ParameterSlider(QWidget):
     def setToolTip(self, tip):
         super().setToolTip(tip)
         self._slider.setToolTip(tip)
+
+
+##XHANDLEDBRAND##

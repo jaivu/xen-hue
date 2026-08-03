@@ -77,7 +77,7 @@ class RippleMixin:
     def paint_ripples(self, painter):
         if not self._ripples:
             return
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setClipRect(self.rect())
         for r in self._ripples:
             if r.finished:
@@ -87,7 +87,7 @@ class RippleMixin:
             size = ease * self.RIPPLE_MAX_SIZE
             alpha = int(self.RIPPLE_OPACITY * 255 * (1 - ease))
             c = QColor(255, 255, 255, alpha)
-            painter.setPen(Qt.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(c))
             painter.drawEllipse(QRectF(r.x - size / 2, r.y - size / 2, size, size))
 
@@ -119,7 +119,7 @@ class MiniChip(QPushButton):
         self._on_click = on_click
 
         self.setFixedSize(size, size)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
         self.setToolTip(tooltip)
 
@@ -132,24 +132,36 @@ class MiniChip(QPushButton):
         self.update()
 
     def enterEvent(self, event):
-        self._hovered = True
-        if not self._anim_running:
-            self._anim_running = True
-            self._anim_timer.start()
-        super().enterEvent(event)
+        try:
+            self._hovered = True
+            if not self._anim_running:
+                self._anim_running = True
+                self._anim_timer.start()
+            super().enterEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def leaveEvent(self, event):
-        self._hovered = False
-        if not self._anim_running:
-            self._anim_running = True
-            self._anim_timer.start()
-        super().leaveEvent(event)
+        try:
+            self._hovered = False
+            if not self._anim_running:
+                self._anim_running = True
+                self._anim_timer.start()
+            super().leaveEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton and self._on_click:
-            self._on_click()
-        super().mouseReleaseEvent(event)
+        try:
+            if event.button() == Qt.MouseButton.LeftButton and self._on_click:
+                self._on_click()
+            super().mouseReleaseEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _tick_anim(self):
         from ..anim import spring_step
         dt = 16
@@ -167,7 +179,7 @@ class MiniChip(QPushButton):
 
     def _draw_corner_bracket(self, p, w, h, corner_len, thick, color, inset, pos):
         p.setBrush(color)
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         ins = int(round(inset))
         if pos == "tl":
             p.drawRect(ins, 1, corner_len, thick)
@@ -183,73 +195,77 @@ class MiniChip(QPushButton):
             p.drawRect(w - 1 - thick, h - 1 - ins - corner_len, thick, corner_len)
 
     def paintEvent(self, event):
-        _pt0 = _time.perf_counter()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
+        try:
+            _pt0 = _time.perf_counter()
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w, h = self.width(), self.height()
 
-        # Dark inset background
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, 40))
-        p.drawRect(1, 1, w - 1, h - 1)
+                    # Dark inset background
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 40))
+            p.drawRect(1, 1, w - 1, h - 1)
 
-        # Color fill
-        p.setPen(Qt.NoPen)
-        p.setBrush(self._qc)
-        p.drawRect(1, 1, w - 2, h - 2)
+                    # Color fill
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(self._qc)
+            p.drawRect(1, 1, w - 2, h - 2)
 
-        L = self._qc.lightnessF()
-        fg = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
+            L = self._qc.lightnessF()
+            fg = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
 
-        # Active indicator — hatch + corner brackets (same as ColorBtn's set_border)
-        if self._active:
-            p.save()
-            p.translate(w / 2, h / 2)
-            p.rotate(29)
-            half = self._HATCH_HALF
-            stripe = QColor(fg)
-            stripe.setAlpha(int(0.2 * 255))
-            p.setPen(QPen(stripe, 1))
-            for x in range(-half, half, 5):
-                p.drawLine(x, -half, x, half)
-            p.restore()
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "tl")
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "tr")
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "bl")
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "br")
+                    # Active indicator — hatch + corner brackets (same as ColorBtn's set_border)
+            if self._active:
+                p.save()
+                p.translate(w / 2, h / 2)
+                p.rotate(29)
+                half = self._HATCH_HALF
+                stripe = QColor(fg)
+                stripe.setAlpha(int(0.2 * 255))
+                p.setPen(QPen(stripe, 1))
+                for x in range(-half, half, 5):
+                    p.drawLine(x, -half, x, half)
+                p.restore()
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "tl")
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "tr")
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "bl")
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, 2, "br")
 
-        # Diagonal wipe
-        wt = self._wipe_t
-        if wt > 0.01:
-            fg_w = QColor(fg)
-            fg_w.setAlpha(int(wt * 0.18 * 255))
-            path = QPainterPath()
-            p1x = -0.01 * w + (0 + 0.01 * w) * wt
-            p2x = -0.01 * w + (2.0 * w + 0.01 * w) * wt
-            p3x = -1.0 * w + (w + 1.0 * w) * wt
-            p4x = -0.01 * w + (0 + 0.01 * w) * wt
-            path.moveTo(p1x, 0)
-            path.lineTo(p2x, 0)
-            path.lineTo(p3x, h)
-            path.lineTo(p4x, h)
-            path.closeSubpath()
-            p.setPen(Qt.NoPen)
-            p.setBrush(fg_w)
-            p.drawPath(path)
+                    # Diagonal wipe
+            wt = self._wipe_t
+            if wt > 0.01:
+                fg_w = QColor(fg)
+                fg_w.setAlpha(int(wt * 0.18 * 255))
+                path = QPainterPath()
+                p1x = -0.01 * w + (0 + 0.01 * w) * wt
+                p2x = -0.01 * w + (2.0 * w + 0.01 * w) * wt
+                p3x = -1.0 * w + (w + 1.0 * w) * wt
+                p4x = -0.01 * w + (0 + 0.01 * w) * wt
+                path.moveTo(p1x, 0)
+                path.lineTo(p2x, 0)
+                path.lineTo(p3x, h)
+                path.lineTo(p4x, h)
+                path.closeSubpath()
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(fg_w)
+                p.drawPath(path)
 
-        # Corner brackets — animate on hover
-        if self._hovered or self._corner_inset < 4.0:
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "tl")
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "tr")
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "bl")
-            self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "br")
+                    # Corner brackets — animate on hover
+            if self._hovered or self._corner_inset < 4.0:
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "tl")
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "tr")
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "bl")
+                self._draw_corner_bracket(p, w, h, 8, 1, fg, self._corner_inset, "br")
 
-        p.end()
-        _dt_ms = (_time.perf_counter() - _pt0) * 1000
-        _anim.end_paint("MiniChip", _dt_ms)
-        _fprof.record_paint(_widget_id(self), _dt_ms, self)
+            p.end()
+            _dt_ms = (_time.perf_counter() - _pt0) * 1000
+            _anim.end_paint("MiniChip", _dt_ms)
+            _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
 class BalanceHint(QWidget):
     """Cluster legend for local colors."""
 
@@ -381,6 +397,14 @@ class IconManager:
             <path d="M16 20h2a2 2 0 0 0 2 -2v-2"/>
             <path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/>
         </svg>''',
+        "capture-off": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 16v2a2 2 0 0 0 2 2h2"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v2"/>
+            <path d="M16 20h2c.554 0 1.055 -.225 1.417 -.589"/>
+            <path d="M9.87 9.887a3 3 0 0 0 4.255 4.23m.58 -3.416a3.012 3.012 0 0 0 -1.4 -1.403"/>
+            <path d="M4 8v-2c0 -.548 .22 -1.044 .577 -1.405"/>
+            <path d="M3 3l18 18"/>
+        </svg>''',
         "snowflake": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M10 4l2 1l2 -1"/>
             <path d="M12 2v6.5l3 1.72"/>
@@ -471,6 +495,18 @@ class IconManager:
             <path d="M9 15l-4.5 4.5"/>
             <path d="M14.5 4l5.5 5.5"/>
         </svg>''',
+        "brush": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21v-4a4 4 0 1 1 4 4h-4"/>
+            <path d="M21 3a16 16 0 0 0 -12.8 10.2"/>
+            <path d="M21 3a16 16 0 0 1 -10.2 12.8"/>
+            <path d="M10.6 9a9 9 0 0 1 4.4 4.4"/>
+        </svg>''',
+        "brush-off": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 17a4 4 0 1 1 4 4h-4v-4z"/>
+            <path d="M21 3a16 16 0 0 0 -9.309 4.704m-1.795 2.212a15.993 15.993 0 0 0 -1.696 3.284"/>
+            <path d="M21 3a16 16 0 0 1 -4.697 9.302m-2.195 1.786a15.993 15.993 0 0 1 -3.308 1.712"/>
+            <path d="M3 3l18 18"/>
+        </svg>''',
         "info": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/>
             <path d="M12 9h.01"/>
@@ -507,7 +543,7 @@ class IconManager:
     def _svg_to_pixmap(self, svg_string: str, size: int) -> QPixmap:
         renderer = QSvgRenderer(QByteArray(svg_string.encode('utf-8')))
         pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.transparent)
+        pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         renderer.render(painter)
         painter.end()
@@ -515,14 +551,14 @@ class IconManager:
 
     def _text_to_icon(self, text: str, size: int) -> QIcon:
         pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.transparent)
+        pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setPen(QColor(180, 180, 180))
         font = QFont()
         font.setPixelSize(int(size * 0.7))
         font.setBold(True)
         painter.setFont(font)
-        painter.drawText(pixmap.rect(), Qt.AlignCenter, text)
+        painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, text)
         painter.end()
         return QIcon(pixmap)
 
@@ -551,36 +587,48 @@ class HoverIconBtn(QPushButton):
         self._update_icon()
 
     def enterEvent(self, event):
-        self._update_icon()
-        super().enterEvent(event)
+        try:
+            self._update_icon()
+            super().enterEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def leaveEvent(self, event):
-        self._update_icon()
-        super().leaveEvent(event)
+        try:
+            self._update_icon()
+            super().leaveEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def paintEvent(self, event):
-        super().paintEvent(event)
-        if self.isChecked():
-            p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            w, h = self.width(), self.height()
-            bc = QColor(0xA7, 0xC0, 0x80)
-            ins = 2
-            cl = 8
-            bw = 1
-            p.setPen(Qt.NoPen)
-            p.setBrush(bc)
-            p.drawRect(ins, 1, cl, bw)
-            p.drawRect(1, ins, bw, cl)
-            p.drawRect(w - 1 - ins - cl, 1, cl, bw)
-            p.drawRect(w - 1 - bw, ins, bw, cl)
-            p.drawRect(ins, h - 1 - bw, cl, bw)
-            p.drawRect(1, h - 1 - ins - cl, bw, cl)
-            p.drawRect(w - 1 - ins - cl, h - 1 - bw, cl, bw)
-            p.drawRect(w - 1 - bw, h - 1 - ins - cl, bw, cl)
-            p.end()
+        try:
+            super().paintEvent(event)
+            if self.isChecked():
+                p = QPainter(self)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                w, h = self.width(), self.height()
+                bc = QColor(0xA7, 0xC0, 0x80)
+                ins = 2
+                cl = 8
+                bw = 1
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(bc)
+                p.drawRect(ins, 1, cl, bw)
+                p.drawRect(1, ins, bw, cl)
+                p.drawRect(w - 1 - ins - cl, 1, cl, bw)
+                p.drawRect(w - 1 - bw, ins, bw, cl)
+                p.drawRect(ins, h - 1 - bw, cl, bw)
+                p.drawRect(1, h - 1 - ins - cl, bw, cl)
+                p.drawRect(w - 1 - ins - cl, h - 1 - bw, cl, bw)
+                p.drawRect(w - 1 - bw, h - 1 - ins - cl, bw, cl)
+                p.end()
 
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
 class CategoryButton(QPushButton):
     """Small button showing current material category with dropdown menu."""
 
@@ -630,7 +678,7 @@ class CategoryButton(QPushButton):
             from PyQt6.QtCore import QPoint
         except:
             from PyQt5.QtCore import QPoint
-        action = menu.exec_(self.mapToGlobal(QPoint(0, self.height())))
+        action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
             new_cat = action.data()
             if new_cat and new_cat != self._category:
@@ -705,91 +753,111 @@ class MaterialCycler(QWidget):
 
     def paintEvent(self, event):
         try:
-            from PyQt6.QtCore import QRect, Qt
-        except:
-            from PyQt5.QtCore import QRect, Qt
-        align = Qt.AlignmentFlag.AlignCenter if hasattr(Qt, 'AlignmentFlag') else Qt.AlignCenter
+            try:
+                from PyQt6.QtCore import QRect, Qt
+            except:
+                from PyQt5.QtCore import QRect, Qt
+            align = Qt.AlignmentFlag.AlignCenter if hasattr(Qt, 'AlignmentFlag') else Qt.AlignmentFlag.AlignCenter
 
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        bg = QColor("#343F44") if not self._hover else QColor("#3D484D")
-        painter.fillRect(self.rect(), bg)
+            bg = QColor("#343F44") if not self._hover else QColor("#3D484D")
+            painter.fillRect(self.rect(), bg)
 
-        painter.setPen(QPen(QColor("#475258"), 1))
-        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 3, 3)
+            painter.setPen(QPen(QColor("#475258"), 1))
+            painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 3, 3)
 
-        if self._index > 0:
-            painter.setPen(QPen(QColor("#859289")))
-            painter.setFont(self._font_normal)
-            painter.drawText(QRect(4, 0, 14, self.height()), align, "\u25c0")
+            if self._index > 0:
+                painter.setPen(QPen(QColor("#859289")))
+                painter.setFont(self._font_normal)
+                painter.drawText(QRect(4, 0, 14, self.height()), align, "\u25c0")
 
-        painter.setPen(QPen(QColor("#D3C6AA") if self._hover else QColor("#9DA9A0")))
-        painter.setFont(self._font_bold)
-        name_rect = QRect(20, 0, self.width() - 40, self.height())
-        painter.drawText(name_rect, align, self.current_name())
+            painter.setPen(QPen(QColor("#D3C6AA") if self._hover else QColor("#9DA9A0")))
+            painter.setFont(self._font_bold)
+            name_rect = QRect(20, 0, self.width() - 40, self.height())
+            painter.drawText(name_rect, align, self.current_name())
 
-        if self._index < len(self._materials) - 1:
-            painter.setPen(QPen(QColor("#859289")))
-            painter.setFont(self._font_normal)
-            painter.drawText(QRect(self.width() - 18, 0, 14, self.height()),
-                             align, "\u25b6")
+            if self._index < len(self._materials) - 1:
+                painter.setPen(QPen(QColor("#859289")))
+                painter.setFont(self._font_normal)
+                painter.drawText(QRect(self.width() - 18, 0, 14, self.height()),
+                                 align, "\u25b6")
 
-        # Dirty indicator: small amber dot top-right
-        if self._dirty:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#DBBC7F"))
-            painter.drawEllipse(self.width() - 10, 2, 6, 6)
+                    # Dirty indicator: small amber dot top-right
+            if self._dirty:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor("#DBBC7F"))
+                painter.drawEllipse(self.width() - 10, 2, 6, 6)
 
-        # Favorite star: small gold star top-left (overlaps prev arrow area)
-        key = self.current_key()
-        if key in self._favorites:
-            painter.setPen(QPen(QColor("#DBBC7F")))
-            painter.setFont(self._font_star)
-            painter.drawText(QRect(self.width() - 22, 0, 14, self.height()),
-                             align, "\u2605")
+                    # Favorite star: small gold star top-left (overlaps prev arrow area)
+            key = self.current_key()
+            if key in self._favorites:
+                painter.setPen(QPen(QColor("#DBBC7F")))
+                painter.setFont(self._font_star)
+                painter.drawText(QRect(self.width() - 22, 0, 14, self.height()),
+                                 align, "\u2605")
 
-        painter.end()
+            painter.end()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def enterEvent(self, event):
-        self._hover = True
-        self.update()
+        try:
+            self._hover = True
+            self.update()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def leaveEvent(self, event):
-        self._hover = False
-        self.update()
+        try:
+            self._hover = False
+            self.update()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mousePressEvent(self, event):
         try:
-            from PyQt6.QtCore import Qt
-        except:
-            from PyQt5.QtCore import Qt
-        left = Qt.MouseButton.LeftButton if hasattr(Qt.MouseButton, 'LeftButton') else Qt.LeftButton
-        right = Qt.MouseButton.RightButton if hasattr(Qt.MouseButton, 'RightButton') else Qt.RightButton
-        shift = Qt.KeyboardModifier.ShiftModifier if hasattr(Qt.KeyboardModifier, 'ShiftModifier') else Qt.ShiftModifier
-        if event.button() == left:
-            if event.modifiers() & shift:
-                self._cycle(-1)
-            else:
-                self._cycle(1)
-        elif event.button() == right:
-            self._show_menu()
+            try:
+                from PyQt6.QtCore import Qt
+            except:
+                from PyQt5.QtCore import Qt
+            left = Qt.MouseButton.LeftButton if hasattr(Qt.MouseButton, 'LeftButton') else Qt.MouseButton.LeftButton
+            right = Qt.MouseButton.RightButton if hasattr(Qt.MouseButton, 'RightButton') else Qt.MouseButton.RightButton
+            shift = Qt.KeyboardModifier.ShiftModifier if hasattr(Qt.KeyboardModifier, 'ShiftModifier') else Qt.KeyboardModifier.ShiftModifier
+            if event.button() == left:
+                if event.modifiers() & shift:
+                    self._cycle(-1)
+                else:
+                    self._cycle(1)
+            elif event.button() == right:
+                self._show_menu()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def wheelEvent(self, event):
         try:
-            from PyQt6.QtCore import Qt
-        except:
-            from PyQt5.QtCore import Qt
-        ctrl = Qt.KeyboardModifier.ControlModifier if hasattr(Qt.KeyboardModifier, 'ControlModifier') else Qt.ControlModifier
-        if event.modifiers() & ctrl:
-            # Ctrl+wheel: blend 10% toward next/prev material
-            delta = event.angleDelta().y()
-            direction = 1 if delta > 0 else -1
-            self._blend_toward(direction, 0.1)
-        else:
-            delta = event.angleDelta().y()
-            self._cycle(1 if delta > 0 else -1)
+            try:
+                from PyQt6.QtCore import Qt
+            except:
+                from PyQt5.QtCore import Qt
+            ctrl = Qt.KeyboardModifier.ControlModifier if hasattr(Qt.KeyboardModifier, 'ControlModifier') else Qt.KeyboardModifier.ControlModifier
+            if event.modifiers() & ctrl:
+                    # Ctrl+wheel: blend 10% toward next/prev material
+                delta = event.angleDelta().y()
+                direction = 1 if delta > 0 else -1
+                self._blend_toward(direction, 0.1)
+            else:
+                delta = event.angleDelta().y()
+                self._cycle(1 if delta > 0 else -1)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _cycle(self, direction: int):
         if not self._materials:
             return
@@ -871,7 +939,7 @@ class MaterialCycler(QWidget):
             from PyQt6.QtCore import QPoint
         except:
             from PyQt5.QtCore import QPoint
-        action = menu.exec_(self.mapToGlobal(QPoint(0, self.height())))
+        action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
             data = action.data()
             if data and isinstance(data, tuple) and data[0] == "material":
@@ -924,7 +992,7 @@ class CollapsibleSection(QWidget):
 
         self.header = QWidget()
         self.header.setFixedHeight(16)
-        self.header.setCursor(Qt.PointingHandCursor)
+        self.header.setCursor(Qt.CursorShape.PointingHandCursor)
         self.header.mousePressEvent = lambda e: self._toggle()
         self.header.enterEvent = lambda e: (setattr(self, '_hovered', True) or self.header.update())
         self.header.leaveEvent = lambda e: (setattr(self, '_hovered', False) or self.header.update())
@@ -967,7 +1035,7 @@ class CollapsibleSection(QWidget):
         _pt0 = _time.perf_counter()
         p = QPainter(self.header)
         w, h = self.header.width(), self.header.height()
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0x1E, 0x23, 0x26))
         p.drawRect(0, 0, w, h)
 
@@ -979,7 +1047,7 @@ class CollapsibleSection(QWidget):
         p.rotate(29)
         half = self._cached_hatch_half
         p.setPen(self._hatch_pen)
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         for x in range(-half, half, 5):
             p.drawLine(x, -half, x, half)
         p.restore()
@@ -988,12 +1056,12 @@ class CollapsibleSection(QWidget):
         p.setFont(self._header_font)
         p.setPen(QColor(0xD3, 0xC6, 0xAA))
         title_text = f"{arrow} {self._title}"
-        p.drawText(8, 0, w - 8, h, Qt.AlignLeft | Qt.AlignVCenter, title_text)
+        p.drawText(8, 0, w - 8, h, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title_text)
         if self._indicator_visible:
             fm = p.fontMetrics()
             text_width = fm.horizontalAdvance(title_text)
             dot_x = 8 + text_width + 6
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             if self._pulse_start_ms > 0:
                 from ..anim import pulse_sine
                 elapsed = QDateTime.currentMSecsSinceEpoch() - self._pulse_start_ms
@@ -1023,8 +1091,8 @@ class CollapsibleSection(QWidget):
 
 def create_divider():
     line = QFrame()
-    line.setFrameShape(QFrame.HLine)
-    line.setFrameShadow(QFrame.Sunken)
+    line.setFrameShape(QFrame.Shape.HLine)
+    line.setFrameShadow(QFrame.Shadow.Sunken)
     line.setStyleSheet("background: #2D353B; margin: 3px 0;")
     line.setMaximumHeight(2)
     return line
@@ -1046,7 +1114,7 @@ class ColorBtn(QWidget, RippleMixin):
         self._cluster_dot_color = None
         self.setFixedHeight(28)
         self.setMouseTracking(True)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._hovered = False
         self._pressed = False
         self._corner_inset = 4.0
@@ -1101,19 +1169,27 @@ class ColorBtn(QWidget, RippleMixin):
         self.setToolTip(f"<b>{self.__label}</b><br><span style='color: {hex_val}'>{hex_val}</span><br>RGB: {r}, {g}, {b}{warn_line}<br><small>Click: set foreground<br>Ctrl+Click: add to palette<br>Right-click: more options</small>")
 
     def enterEvent(self, event):
-        self._hovered = True
-        if not self._anim_running:
-            self._anim_running = True
-            self._anim_timer.start()
-        super().enterEvent(event)
+        try:
+            self._hovered = True
+            if not self._anim_running:
+                self._anim_running = True
+                self._anim_timer.start()
+            super().enterEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def leaveEvent(self, event):
-        self._hovered = False
-        if not self._anim_running:
-            self._anim_running = True
-            self._anim_timer.start()
-        super().leaveEvent(event)
+        try:
+            self._hovered = False
+            if not self._anim_running:
+                self._anim_running = True
+                self._anim_timer.start()
+            super().leaveEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def _tick_anim(self):
         from ..anim import spring_step, linear_decay
         dt = 16
@@ -1142,7 +1218,7 @@ class ColorBtn(QWidget, RippleMixin):
 
     def _draw_corner_bracket(self, painter, w, h, corner_len, thick, color, inset, pos):
         painter.setBrush(color)
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         ins = int(round(inset))
         if pos == "tl":
             painter.drawRect(ins, 1, corner_len, thick)
@@ -1158,132 +1234,147 @@ class ColorBtn(QWidget, RippleMixin):
             painter.drawRect(w - 1 - thick, h - 1 - ins - corner_len, thick, corner_len)
 
     def paintEvent(self, event):
-        _pt0 = _time.perf_counter()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
+        try:
+            _pt0 = _time.perf_counter()
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w, h = self.width(), self.height()
 
-        if w != self._cached_hatch_w:
-            self._cached_hatch_w = w
-            self._cached_hatch_half = (int(math.sqrt(w * w + h * h)) + 10) // 2
+            if w != self._cached_hatch_w:
+                self._cached_hatch_w = w
+                self._cached_hatch_half = (int(math.sqrt(w * w + h * h)) + 10) // 2
 
-        # Hover/press scale transform
-        if abs(self._hover_scale - 1.0) > 0.001 or self._pressed:
-            scale = self._hover_scale
-            if self._pressed:
-                scale *= 0.96
-            painter.translate(w / 2, h / 2)
-            painter.scale(scale, scale)
-            painter.translate(-w / 2, -h / 2)
+                    # Hover/press scale transform
+            if abs(self._hover_scale - 1.0) > 0.001 or self._pressed:
+                scale = self._hover_scale
+                if self._pressed:
+                    scale *= 0.96
+                painter.translate(w / 2, h / 2)
+                painter.scale(scale, scale)
+                painter.translate(-w / 2, -h / 2)
 
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 40))
-        painter.drawRect(1, 1, w-1, h-1)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 40))
+            painter.drawRect(1, 1, w-1, h-1)
 
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(self.__color)
-        painter.drawRect(1, 1, w-2, h-2)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(self.__color)
+            painter.drawRect(1, 1, w-2, h-2)
 
-        inset = 0
-        if self.__border_color and self.__border_width > 0:
+            inset = 0
+            if self.__border_color and self.__border_width > 0:
+                L = self.__color.lightnessF()
+                fg_c = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
+                bop = max(0.0, min(1.0, self._border_opacity))
+                painter.save()
+                painter.translate(w / 2, h / 2)
+                painter.rotate(29)
+                half = self._cached_hatch_half
+                stripe = QColor(fg_c)
+                stripe.setAlpha(int(0.2 * 255 * bop))
+                painter.setPen(QPen(stripe, 1))
+                for x in range(-half, half, 5):
+                    painter.drawLine(x, -half, x, half)
+                painter.restore()
+                bracket_c = QColor(fg_c)
+                bracket_c.setAlpha(int(255 * bop))
+                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "tl")
+                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "tr")
+                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "bl")
+                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "br")
+                    # ── Cluster dot indicator ──
+            if self._cluster_dot_color:
+                painter.setBrush(QColor(self._cluster_dot_color))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.drawEllipse(3, 3, 5, 5)
+            if self.__warning:
+                pen = QPen(QColor(255, 80, 0, 220), 3)
+                painter.setPen(pen)
+                for offset in [0, 6, 12]:
+                    x1 = max(inset+2, w-6-offset)
+                    y1 = inset+2
+                    x2 = w-inset-2
+                    y2 = min(h-inset-2, 6+offset)
+                    painter.drawLine(x1, y1, x2, y2)
+            self.paint_ripples(painter)
+
+                    # ── Foreground color (white/black based on chip lightness) ──
             L = self.__color.lightnessF()
-            fg_c = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
-            bop = max(0.0, min(1.0, self._border_opacity))
-            painter.save()
-            painter.translate(w / 2, h / 2)
-            painter.rotate(29)
-            half = self._cached_hatch_half
-            stripe = QColor(fg_c)
-            stripe.setAlpha(int(0.2 * 255 * bop))
-            painter.setPen(QPen(stripe, 1))
-            for x in range(-half, half, 5):
-                painter.drawLine(x, -half, x, half)
-            painter.restore()
-            bracket_c = QColor(fg_c)
-            bracket_c.setAlpha(int(255 * bop))
-            self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "tl")
-            self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "tr")
-            self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "bl")
-            self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "br")
-        # ── Cluster dot indicator ──
-        if self._cluster_dot_color:
-            painter.setBrush(QColor(self._cluster_dot_color))
-            painter.setPen(Qt.NoPen)
-            painter.drawEllipse(3, 3, 5, 5)
-        if self.__warning:
-            pen = QPen(QColor(255, 80, 0, 220), 3)
-            painter.setPen(pen)
-            for offset in [0, 6, 12]:
-                x1 = max(inset+2, w-6-offset)
-                y1 = inset+2
-                x2 = w-inset-2
-                y2 = min(h-inset-2, 6+offset)
-                painter.drawLine(x1, y1, x2, y2)
-        self.paint_ripples(painter)
+            fg = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
 
-        # ── Foreground color (white/black based on chip lightness) ──
-        L = self.__color.lightnessF()
-        fg = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
+                    # ── ::after — Diagonal wipe fill ──
+            wt = self._wipe_t
+            if wt > 0.01:
+                fg_w = QColor(fg)
+                fg_w.setAlpha(int(wt * 0.18 * 255))
+                path = QPainterPath()
+                        # CSS clip-path: polygon(-1% 0%, -1% 0%, -100% 100%, -1% 100%)
+                        #           → polygon(0% 0%, 200% 0%, 100% 100%, 0% 100%)
+                p1x = -0.01 * w + (0 + 0.01 * w) * wt
+                p2x = -0.01 * w + (2.0 * w + 0.01 * w) * wt
+                p3x = -1.0 * w + (w + 1.0 * w) * wt
+                p4x = -0.01 * w + (0 + 0.01 * w) * wt
+                path.moveTo(p1x, 0)
+                path.lineTo(p2x, 0)
+                path.lineTo(p3x, h)
+                path.lineTo(p4x, h)
+                path.closeSubpath()
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(fg_w)
+                painter.drawPath(path)
 
-        # ── ::after — Diagonal wipe fill ──
-        wt = self._wipe_t
-        if wt > 0.01:
-            fg_w = QColor(fg)
-            fg_w.setAlpha(int(wt * 0.18 * 255))
-            path = QPainterPath()
-            # CSS clip-path: polygon(-1% 0%, -1% 0%, -100% 100%, -1% 100%)
-            #           → polygon(0% 0%, 200% 0%, 100% 100%, 0% 100%)
-            p1x = -0.01 * w + (0 + 0.01 * w) * wt
-            p2x = -0.01 * w + (2.0 * w + 0.01 * w) * wt
-            p3x = -1.0 * w + (w + 1.0 * w) * wt
-            p4x = -0.01 * w + (0 + 0.01 * w) * wt
-            path.moveTo(p1x, 0)
-            path.lineTo(p2x, 0)
-            path.lineTo(p3x, h)
-            path.lineTo(p4x, h)
-            path.closeSubpath()
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(fg_w)
-            painter.drawPath(path)
+                    # ── ::before — Corner caps ──
+            if self._hovered or self._corner_inset < 4.0:
+                fg.setAlpha(255)
+                cl = 8
+                ct = 1
+                ins = int(round(self._corner_inset))
+                self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "tl")
+                self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "tr")
+                self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "bl")
+                self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "br")
 
-        # ── ::before — Corner caps ──
-        if self._hovered or self._corner_inset < 4.0:
-            fg.setAlpha(255)
-            cl = 8
-            ct = 1
-            ins = int(round(self._corner_inset))
-            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "tl")
-            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "tr")
-            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "bl")
-            self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "br")
+            painter.end()
+            _dt_ms = (_time.perf_counter() - _pt0) * 1000
+            _anim.end_paint("ColorBtn", _dt_ms)
+            _fprof.record_paint(_widget_id(self), _dt_ms, self)
 
-        painter.end()
-        _dt_ms = (_time.perf_counter() - _pt0) * 1000
-        _anim.end_paint("ColorBtn", _dt_ms)
-        _fprof.record_paint(_widget_id(self), _dt_ms, self)
-
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._pressed = True
-            self.update()
-        super().mousePressEvent(event)
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._pressed = True
+                self.update()
+            super().mousePressEvent(event)
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
         try:
-            is_left = event.button() == Qt.MouseButton.LeftButton
-            is_right = event.button() == Qt.MouseButton.RightButton
-            is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
-        except AttributeError:
-            is_left = event.button() == Qt.LeftButton
-            is_right = event.button() == Qt.RightButton
-            is_ctrl = QApplication.keyboardModifiers() & Qt.ControlModifier
-        if is_left:
-            self._pressed = False
-            self.update()
-            self.start_ripple(event.pos().x(), event.pos().y())
-            if is_ctrl:
-                self.ctrl_clicked.emit()
-            else:
-                self.clicked.emit()
-        elif is_right:
-            self.right_clicked.emit(self.mapToGlobal(event.pos()))
+            try:
+                is_left = event.button() == Qt.MouseButton.LeftButton
+                is_right = event.button() == Qt.MouseButton.RightButton
+                is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
+            except AttributeError:
+                is_left = event.button() == Qt.MouseButton.LeftButton
+                is_right = event.button() == Qt.MouseButton.RightButton
+                is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
+            if is_left:
+                self._pressed = False
+                self.update()
+                self.start_ripple(event.pos().x(), event.pos().y())
+                if is_ctrl:
+                    self.ctrl_clicked.emit()
+                else:
+                    self.clicked.emit()
+            elif is_right:
+                self.right_clicked.emit(self.mapToGlobal(event.pos()))
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
+##XHANDLEDBRAND##

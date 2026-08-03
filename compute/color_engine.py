@@ -21,6 +21,11 @@ from ..core.utils import (
     get_mixed_colors,
 )
 
+# Below this HSLuv chroma a local color is treated as neutral gray: it must
+# stay achromatic through shadow/illumination, so gray locals don't pick up
+# phantom chroma (sat boost / SSS warm tint) and render as brown.
+NEUTRAL_CHROMA = 0.12
+
 
 class ColorEngine:
     """Pure color computation engine.
@@ -112,7 +117,7 @@ class ColorEngine:
         sh_value = max(0.02, local_v * amb_i * metal_shadow_mult * self.state.ao_factor)
         sh_r, sh_g, sh_b = value_shift((sh_r, sh_g, sh_b), sh_value)
 
-        if self.state.subsurface_scattering > 0.01:
+        if self.state.subsurface_scattering > 0.01 and local_s > NEUTRAL_CHROMA:
             sss_curve = self.state.subsurface_scattering ** 1.2
             sss_brighten = 1.0 + (sss_curve * 0.3)
             sh_value_sss = min(1.0, sh_value * sss_brighten)
@@ -124,7 +129,10 @@ class ColorEngine:
             sh_b = max(0.0, sh_b * sss_tint_b)
             sh_r, sh_g, sh_b = value_shift((sh_r, sh_g, sh_b), sh_value_sss)
 
-        sat_boost_raw = local_s + (1.0 - amb_i) * 0.15
+        if local_s > NEUTRAL_CHROMA:
+            sat_boost_raw = local_s + (1.0 - amb_i) * 0.15
+        else:
+            sat_boost_raw = 0.0
         sat_boost = min(1.0, sat_boost_raw * (1.0 - metallic_curve * 0.8))
         sh_r, sh_g, sh_b = saturation_shift((sh_r, sh_g, sh_b), sat_boost)
 
@@ -133,7 +141,7 @@ class ColorEngine:
             blend_factor = bounce_bleed_strength * 0.25
             sh_r, sh_g, sh_b = mix_pigment((sh_r, sh_g, sh_b), (r, g, b), t=blend_factor)
 
-        if self.state.hue_shift_amount > 0.01 and local_s > 0.05:
+        if self.state.hue_shift_amount > 0.01 and local_s > NEUTRAL_CHROMA:
             strength = self.state.hue_shift_amount ** 1.6
             shift_degrees = self.state.hue_shift_warmth * 90.0 * strength
             sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), shift_degrees)

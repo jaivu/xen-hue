@@ -107,6 +107,11 @@ class ApplicationState:
         self.__auto_mix_strength = 100  # 0-100, default 100
         self.__auto_mix_auto_radius = False
 
+        # Value-preserving colorize: keep grayscale tonal value when coloring
+        self.__value_colorize_enabled = False
+        self.__value_colorize_sensitivity = 0  # 0-100 tonal contrast amplification
+        self.__value_colorize_layer_below = False  # read source value from layer below active node
+
         # Shortcut settings
         self.__shortcut_lock = "Ctrl+L"
         self.__shortcut_bind = "Ctrl+B"
@@ -114,6 +119,7 @@ class ApplicationState:
         self.__shortcut_add_local = "Ctrl+P"
         self.__shortcut_automix = "Ctrl+M"
         self.__shortcut_automix_smudge = "Ctrl+Shift+M"
+        self.__shortcut_value_colorize = "Ctrl+Shift+V"
 
         self.load_settings()
 
@@ -318,6 +324,30 @@ class ApplicationState:
         self.__value_range_mode = "auto" if v == "auto" else "off"
 
     @property
+    def value_colorize_enabled(self) -> bool:
+        return self.__value_colorize_enabled
+
+    @value_colorize_enabled.setter
+    def value_colorize_enabled(self, v: bool):
+        self.__value_colorize_enabled = bool(v)
+
+    @property
+    def value_colorize_sensitivity(self) -> int:
+        return self.__value_colorize_sensitivity
+
+    @value_colorize_sensitivity.setter
+    def value_colorize_sensitivity(self, v: int):
+        self.__value_colorize_sensitivity = max(0, min(100, int(v)))
+
+    @property
+    def value_colorize_layer_below(self) -> bool:
+        return self.__value_colorize_layer_below
+
+    @value_colorize_layer_below.setter
+    def value_colorize_layer_below(self, v: bool):
+        self.__value_colorize_layer_below = bool(v)
+
+    @property
     def saved_colors(self):
         return self.__saved_colors
 
@@ -438,6 +468,14 @@ class ApplicationState:
     @shortcut_automix_smudge.setter
     def shortcut_automix_smudge(self, value: str):
         self.__shortcut_automix_smudge = value
+
+    @property
+    def shortcut_value_colorize(self) -> str:
+        return self.__shortcut_value_colorize
+
+    @shortcut_value_colorize.setter
+    def shortcut_value_colorize(self, value: str):
+        self.__shortcut_value_colorize = value
 
     # ── Auto-mix properties ────────────────────────────────────────────────────
 
@@ -667,6 +705,9 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "shadow_chroma_comp", str(self.__shadow_chroma_compression))
             k.writeSetting(SETTINGS_KEY, "highlight_exp", str(self.__highlight_expansion))
             k.writeSetting(SETTINGS_KEY, "value_range_mode", self.__value_range_mode)
+            k.writeSetting(SETTINGS_KEY, "value_colorize_enabled", "1" if self.__value_colorize_enabled else "0")
+            k.writeSetting(SETTINGS_KEY, "value_colorize_sensitivity_v2", str(self.__value_colorize_sensitivity))
+            k.writeSetting(SETTINGS_KEY, "value_colorize_layer_below", "1" if self.__value_colorize_layer_below else "0")
             k.writeSetting(SETTINGS_KEY, "active_category", self.__active_category)
             k.writeSetting(SETTINGS_KEY, "active_material_index", str(self.__active_material_index))
 
@@ -682,6 +723,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "shortcut_add_local", self.__shortcut_add_local)
             k.writeSetting(SETTINGS_KEY, "shortcut_automix", self.__shortcut_automix)
             k.writeSetting(SETTINGS_KEY, "shortcut_automix_smudge", self.__shortcut_automix_smudge)
+            k.writeSetting(SETTINGS_KEY, "shortcut_value_colorize", self.__shortcut_value_colorize)
 
             # Save UI state
             k.writeSetting(SETTINGS_KEY, "contrast", str(self.__contrast))
@@ -754,6 +796,9 @@ class ApplicationState:
             self.__value_range_mode = k.readSetting(SETTINGS_KEY, "value_range_mode", "off")
             if self.__value_range_mode not in ("off", "auto"):
                 self.__value_range_mode = "off"
+            self.__value_colorize_enabled = k.readSetting(SETTINGS_KEY, "value_colorize_enabled", "0") == "1"
+            self.__value_colorize_sensitivity = max(0, min(100, int(k.readSetting(SETTINGS_KEY, "value_colorize_sensitivity_v2", "0"))))
+            self.__value_colorize_layer_below = k.readSetting(SETTINGS_KEY, "value_colorize_layer_below", "0") == "1"
 
             # Load material library state
             loaded_cat = k.readSetting(SETTINGS_KEY, "active_category", "")
@@ -812,6 +857,9 @@ class ApplicationState:
             loaded_am_smudge = k.readSetting(SETTINGS_KEY, "shortcut_automix_smudge", "Ctrl+Shift+M")
             if loaded_am_smudge and loaded_am_smudge.strip():
                 self.__shortcut_automix_smudge = loaded_am_smudge
+            loaded_vc = k.readSetting(SETTINGS_KEY, "shortcut_value_colorize", "Ctrl+Shift+V")
+            if loaded_vc and loaded_vc.strip():
+                self.__shortcut_value_colorize = loaded_vc
 
             # Load UI state
             self.__contrast = float(k.readSetting(SETTINGS_KEY, "contrast", "1.0"))
@@ -1005,10 +1053,21 @@ class ApplicationState:
 
     def get_color_mix_cache_key(self):
         """Generate cache key for current_color_mix property."""
+        mc = self.active_local_color
+        try:
+            if isinstance(mc, ManagedColor):
+                r, g, b, a = get_managed_color_comps(mc)
+                color_key = (round(r, 5), round(g, 5), round(b, 5))
+            else:
+                color_key = id(mc)
+        except Exception:
+            color_key = id(mc)
         return (
-            id(self.active_local_color),
+            color_key,
             self.__main_light.intensity,
             self.__ambient_light.intensity,
+            tuple(round(c, 5) for c in get_managed_color_comps(self.__main_light.color)[:3]),
+            tuple(round(c, 5) for c in get_managed_color_comps(self.__ambient_light.color)[:3]),
             self.__surface_roughness,
             self.__metallic,
             self.__subsurface_scattering,
@@ -1029,3 +1088,8 @@ class ApplicationState:
         """Cache color_mix result."""
         self.__color_mix_cache = cache_result
         self.__color_mix_cache_key = cache_key
+
+    def clear_color_mix_cache(self):
+        """Force-clear color mix cache. Next read recomputes fresh."""
+        self.__color_mix_cache = None
+        self.__color_mix_cache_key = None

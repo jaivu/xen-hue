@@ -8,7 +8,7 @@ except:
 
 
 class AnimLabel(QLabel):
-    def __init__(self, text, width=42, align=Qt.AlignRight, parent=None):
+    def __init__(self, text, width=42, align=Qt.AlignmentFlag.AlignRight, parent=None):
         super().__init__(text, parent)
         self.setFixedWidth(width)
         self.setAlignment(align)

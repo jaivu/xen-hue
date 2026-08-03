@@ -124,8 +124,12 @@ class RangeSlider(QWidget):
             widget_painter.drawPolygon(QPolygon(points))
 
     def paintEvent(self, event):
-        self.update_slider()
+        try:
+            self.update_slider()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def resizeEvent(
         self, event
     ):  # after resizing the widget, force-redraw the underlying slider
@@ -152,29 +156,40 @@ class RangeSlider(QWidget):
         return x
 
     def mouseMoveEvent(self, event):
-        pos = event.pos().x()
-        width = self.width()
+        try:
+            pos = event.pos().x()
+            width = self.width()
 
-        if self.editing is None:
-            distance_lower = abs(self.lower_limit - pos)
-            distance_upper = abs(self.upper_limit - pos)
+            if self.editing is None:
+                distance_lower = abs(self.lower_limit - pos)
+                distance_upper = abs(self.upper_limit - pos)
 
-            if distance_lower < distance_upper:
-                self.editing = "lower"
+                if distance_lower < distance_upper:
+                    self.editing = "lower"
+                else:
+                    self.editing = "upper"
             else:
-                self.editing = "upper"
-        else:
-            if self.editing == "lower":
-                self.lower_limit = self.adjust_pos_x_for(pos, "lower")
-            else:
-                self.upper_limit = self.adjust_pos_x_for(pos, "upper")
+                if self.editing == "lower":
+                    self.lower_limit = self.adjust_pos_x_for(pos, "lower")
+                else:
+                    self.upper_limit = self.adjust_pos_x_for(pos, "upper")
 
-        (lower, upper) = self.app.value_range
-        self.app.value_range = (self.lower_limit / width, self.upper_limit / width)
+            (lower, upper) = self.app.value_range
+            self.app.value_range = (self.lower_limit / width, self.upper_limit / width)
 
-        self.update()
+            self.update()
 
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
-        self.editing = None
-        self.update()
+        try:
+            self.editing = None
+            self.update()
 
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
+##XHANDLEDBRAND##
