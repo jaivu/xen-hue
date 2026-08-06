@@ -100,12 +100,19 @@ from .ui.components.color_widgets import (
 from .ui.components.color_health_visual import ColorHealthVisual
 
 # Light presets — scientifically accurate color temperatures
-# Key colors from CIE standard illuminants, ambient from sky/blackbody
+# Key colors from CIE standard illuminants, ambient from sky/blackbody.
+# Tag: "natural" = sky/sun sources, "studio" = fixture-based lighting.
 LIGHT_PRESETS = [
-    ("sun",   (1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.000), 0.20, "Daylight"),
-    ("cloud", (0.912, 0.946, 1.000), 0.50, (0.826, 0.904, 1.000), 0.35, "Overcast"),
-    ("moon",  (1.000, 0.979, 1.000), 0.18, (0.662, 0.841, 1.000), 0.08, "Moonlight"),
-    ("bulb",  (1.000, 0.680, 0.390), 0.60, (1.000, 0.780, 0.550), 0.25, "Tungsten"),
+    ("sun",   (1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.000), 0.20, "Daylight",    "natural"),
+    ("cloud", (0.912, 0.946, 1.000), 0.50, (0.826, 0.904, 1.000), 0.35, "Overcast",    "natural"),
+    ("moon",  (1.000, 0.979, 1.000), 0.18, (0.662, 0.841, 1.000), 0.08, "Moonlight",   "natural"),
+    ("bulb",  (1.000, 0.680, 0.390), 0.60, (1.000, 0.780, 0.550), 0.25, "Tungsten",    "natural"),
+    ("softbox", (1.000, 0.980, 0.940), 0.80, (0.820, 0.870, 0.950), 0.30, "Softbox",    "studio"),
+    ("ring",    (1.000, 0.960, 0.920), 0.70, (0.880, 0.910, 0.950), 0.35, "Ring Light", "studio"),
+    ("fluor",   (0.900, 0.940, 1.000), 0.60, (0.820, 0.880, 1.000), 0.25, "Fluorescent", "studio"),
+    ("led",     (1.000, 0.970, 0.930), 0.85, (0.860, 0.890, 0.940), 0.30, "LED Panel",  "studio"),
+    ("spot",    (1.000, 0.800, 0.550), 0.90, (0.650, 0.680, 0.760), 0.15, "Spotlight",  "studio"),
+    ("hmi",     (1.000, 0.985, 0.950), 0.90, (0.780, 0.860, 1.000), 0.25, "HMI",        "studio"),
 ]
 
 SWATCH_LABELS = ["Local", "Key", "Shadow", "Bounce"]
@@ -411,7 +418,9 @@ class ColorManager(QWidget):
         preset_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
         preset_row.addWidget(preset_lbl)
         self._light_preset_btns = []
-        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name in LIGHT_PRESETS:
+        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag in LIGHT_PRESETS:
+            if tag == "studio":
+                continue
             btn = HoverIconBtn(self.icons, icon_name, 18)
             btn.setFixedSize(29, 23)
             btn.setCheckable(True)
@@ -429,6 +438,26 @@ class ColorManager(QWidget):
         self._chip_effect.apply(reset_btn)
         preset_row.addWidget(reset_btn)
         lighting_section.add_layout(preset_row)
+
+        # Studio lighting fixtures — tagged row
+        studio_row = QHBoxLayout()
+        studio_lbl = QLabel("Studio:")
+        studio_lbl.setStyleSheet("font-size: 9px; color: #7FBBB3;")
+        studio_row.addWidget(studio_lbl)
+        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag in LIGHT_PRESETS:
+            if tag != "studio":
+                continue
+            btn = HoverIconBtn(self.icons, icon_name, 18)
+            btn.setFixedSize(29, 23)
+            btn.setCheckable(True)
+            btn.setToolTip(f"<b>{name}</b><br>Key: {int(key_i*100)}%<br>Ambient: {int(amb_i*100)}%")
+            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i, n=name: self._apply_light_preset(b, k, ki, a, ai, n))
+            btn.toggled.connect(lambda checked, b=btn: self._on_light_preset_toggled(b, checked))
+            self._chip_effect.apply(btn)
+            studio_row.addWidget(btn)
+            self._light_preset_btns.append(btn)
+        studio_row.addStretch()
+        lighting_section.add_layout(studio_row)
         self._sync_light_preset_selection()
 
         key_row = self._make_slider_row_with_icon("bulb", "Key light intensity", int(self.app.main_light.intensity * 100), "key_intensity_slider", "key_intensity_label", self.slot_key_intensity_changed)
@@ -1461,7 +1490,8 @@ class ColorManager(QWidget):
     def _update_material_badge(self):
         icon_map = {
             "metals": "metal", "skin": "skin", "cloth": "cloth",
-            "wood": "tree", "hard": "hard", "organic": "leaf", "env": "mountain",
+            "wood": "tree", "hard": "hard", "glass": "glass",
+            "plastic": "plastic", "organic": "leaf", "env": "mountain",
         }
         cat = self.app.active_category
         icon_name = icon_map.get(cat, "help")
@@ -2106,7 +2136,7 @@ class ColorManager(QWidget):
             ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
             ki = self.app.main_light.intensity
             ai = self.app.ambient_light.intensity
-            for i, (_, krp, kip, arp, aip, _) in enumerate(LIGHT_PRESETS):
+            for i, (_, krp, kip, arp, aip, _, _) in enumerate(LIGHT_PRESETS):
                 cmatch = all(abs(a - b) < 0.02 for a, b in zip((kr, kg, kb), krp)) \
                      and all(abs(a - b) < 0.02 for a, b in zip((ar, ag, ab), arp))
                 imatch = abs(ki - kip) < 0.05 and abs(ai - aip) < 0.05

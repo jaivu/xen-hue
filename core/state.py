@@ -653,9 +653,9 @@ class ApplicationState:
         OLD_TO_NEW = {
             "cloth": ("cloth", 0),
             "skin":  ("skin", 1),
-            "plastic": ("hard", 0),
+            "plastic": ("plastic", 0),
             "metal": ("metals", 0),
-            "glass": ("hard", 1),
+            "glass": ("glass", 0),
             "wax":   ("organic", 1),
             "leaf":  ("organic", 0),
         }

@@ -425,7 +425,7 @@ class DetailPage(QWidget):
             add_btn.setStyleSheet(_ADD_STYLE)
             add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             add_btn.setToolTip("Add to local palette")
-            add_btn.clicked.connect(lambda checked, p=pal: self.paletteAddRequested.emit(p))
+            add_btn.clicked.connect(lambda checked, p=pal: self.addPaletteRequested.emit(p))
             inner.addWidget(add_btn)
             self._palettes_grid.addWidget(pal_frame, row_i, col_i)
 

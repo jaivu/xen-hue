@@ -579,7 +579,12 @@ class AutoMixEngine(QObject):
                     is_left = event.button() == _Qt6.MouseButton.LeftButton
                     is_ctrl = _QApplication.keyboardModifiers() & _Qt6.KeyboardModifier.ControlModifier
                 if is_left and is_ctrl:
-                    self._eyedrop_at_cursor(event.pos())
+                    # Only hijack CTRL+Click when we actually need the custom
+                    # eyedropper (to set base color). When auto-mix is off and
+                    # value-colorize is off, pass through so Krita's native
+                    # color picker keeps full control.
+                    if self._mode != "off" or self._value_colorize:
+                        self._eyedrop_at_cursor(event.pos())
                 elif is_left and self._mode == "dab" and self._base_color_rgb is not None and not self.smudge_mode:
                     self._stroke_start_mix()
         except Exception:
