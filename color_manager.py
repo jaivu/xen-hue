@@ -26,9 +26,8 @@ from .app import App
 
 
 try:
-    from .lib_xen import mix_pigment, to_hsluv, value_shift, saturation_shift, hue_shift_uv
+    from .lib_xen import to_hsluv, value_shift, saturation_shift, hue_shift_uv
 except ImportError:
-    mix_pigment = None
     def to_hsluv(rgb):
         return (0.5, 0.0, 0.0)
     def value_shift(rgb, v):
@@ -43,6 +42,7 @@ from .compute.color_kernel import (
     oklch_to_rgb_clipped as _oklch_to_rgb_clipped,
     oklab_to_linear_rgb as _oklab_to_linear_rgb,
     linear_to_srgb as _linear_to_srgb,
+    light_radiance,
 )
 
 # Below this HSLuv chroma a local color is treated as neutral gray:
@@ -72,7 +72,6 @@ from .core.utils import (
     q_to_managed_color,
     managed_to_q_color,
     delete_layout,
-    get_mixed_colors,
     get_color_idx,
     get_managed_color_comps,
     set_managed_color_comps
@@ -2875,8 +2874,6 @@ class ColorManager(QWidget):
             if lo_hsluv is None:
                 return
             lo_h, lo_s, lo_v = lo_hsluv
-            sh_v = sh_hsluv[2]
-            il_v = ill_hsluv[2]
             lo_r, lo_g, lo_b = lo_rgb
 
             if lo_s < NEUTRAL_CHROMA:
@@ -2886,23 +2883,12 @@ class ColorManager(QWidget):
 
             auto = self.app.value_range_mode == "auto"
 
-            if auto:
-                if lo_v < 0.35:
-                    sh_v *= 0.85
-                    il_v *= 0.72
-                elif lo_v > 0.70:
-                    sh_v = min(1.0, sh_v + 0.12)
-                    il_v = min(1.0, il_v + 0.08)
-                else:
-                    sh_v *= 0.97
-                sh_v = max(0.0, min(1.0, sh_v))
-                il_v = max(0.0, min(1.0, il_v))
-
             amount = self.app.hue_shift_amount if auto else 0.0
             warmth = self.app.hue_shift_warmth
             roughness = self.app.surface_roughness
             metallic = self.app.metallic
             sss = self.app.subsurface_scattering
+            ao = self.app.ao_factor
             shadow_chroma_comp = self.app.shadow_chroma_compression
             highlight_exp = self.app.highlight_expansion
 
@@ -2910,62 +2896,63 @@ class ColorManager(QWidget):
             ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
             ki = self.app.main_light.intensity
             ai = self.app.ambient_light.intensity
+            key_rgb = (kr, kg, kb)
+            amb_rgb = (ar, ag, ab)
 
-            # Per-step config: (family, mix_factor, v_lerp)
-            #   family: "amb" | "key" | "base"
-            #   mix_factor * light_intensity = t passed to mix_pigment
-            #   v_lerp: 0→1 lerp from sh_v→lo_v (amb) or lo_v→il_v (key)
-            steps_config = [
-                ("amb",  1.0,  0.0),   # 0: full ambient → sh_v
-                ("amb",  0.6,  0.3),   # 1: partial amb → between sh_v & lo_v
-                ("amb",  0.25, 0.65),  # 2: amb tint → near lo_v
-                ("base", 0.0,  1.0),   # 3: base → lo_v
-                ("key",  0.25, 0.35),  # 4: key tint → near lo_v
-                ("key",  0.6,  0.65),  # 5: partial key → between lo_v & il_v
-                ("key",  1.0,  1.0),   # 6: full key → il_v
-            ]
+            # ── Perceptual value ladder ─────────────────────────────────────
+            # V1 == shadow chip, V7 == illuminated chip (exact anchors). The
+            # middle steps sample the SAME light_radiance curve at uniform
+            # OKLCh-lightness intervals, so the ramp reads as an even value
+            # scale for composition planning. P-range stays the irradiance
+            # sweep; this is the perceptual one.
+            sh_rgb3 = sh_rgb if sh_rgb is not None else (lo_r, lo_g, lo_b)
+            ill_rgb3 = ill_rgb if ill_rgb is not None else (lo_r, lo_g, lo_b)
+            l_sh = _rgb_to_oklch(sh_rgb3[0], sh_rgb3[1], sh_rgb3[2])[0]
+            l_lit = _rgb_to_oklch(ill_rgb3[0], ill_rgb3[1], ill_rgb3[2])[0]
+            contrast = l_lit - l_sh
+
+            def _sample_kf(target_l):
+                lo_, hi_ = 0.0, 1.0
+                for _ in range(24):
+                    mid = 0.5 * (lo_ + hi_)
+                    r_, g_, b_ = light_radiance(
+                        (lo_r, lo_g, lo_b), key_rgb, ki, amb_rgb, ai,
+                        mid, 1.0, roughness, metallic, ao,
+                    )
+                    if _rgb_to_oklch(r_, g_, b_)[0] < target_l:
+                        lo_ = mid
+                    else:
+                        hi_ = mid
+                mid = 0.5 * (lo_ + hi_)
+                return light_radiance(
+                    (lo_r, lo_g, lo_b), key_rgb, ki, amb_rgb, ai,
+                    mid, 1.0, roughness, metallic, ao,
+                )
 
             steps = []
-            for i, (family, mix_factor, v_lerp) in enumerate(steps_config):
-                if family == "amb":
-                    t = mix_factor * ai
-                    lr, lg, lb = ar, ag, ab
-                    target_v = sh_v + (lo_v - sh_v) * v_lerp
-                elif family == "key":
-                    t = mix_factor * ki
-                    lr, lg, lb = kr, kg, kb
-                    target_v = lo_v + (il_v - lo_v) * v_lerp
+            for i in range(7):
+                grad_t = i / 6.0
+                if i == 0:
+                    r, g, b = sh_rgb3
+                elif i == 6:
+                    r, g, b = ill_rgb3
+                elif contrast > 1e-4:
+                    r, g, b = _sample_kf(l_sh + contrast * grad_t)
                 else:
-                    t = 0.0
-                    lr, lg, lb = 0.0, 0.0, 0.0
-                    target_v = lo_v
+                    r, g, b = (lo_r, lo_g, lo_b)
 
-                if t > 0.001:
-                    r, g, b = mix_pigment((lo_r, lo_g, lo_b), (lr, lg, lb), t)
-                else:
-                    r, g, b = lo_r, lo_g, lo_b
-
-                # Specular bump for full key step
-                if i == 6:
-                    roughness_curve = 1.0 - (roughness ** 1.8)
-                    specular_boost = roughness_curve * 0.18 * ki
-                    target_v = min(1.0, target_v + specular_boost)
-
-                r, g, b = value_shift((r, g, b), target_v)
-
-                if amount > 0.01 and lo_s > NEUTRAL_CHROMA and family != "base":
-                    family_t = v_lerp
-                    hue_deg = -amount * warmth * (12.0 * (1.0 - family_t) - 2.0 * family_t)
+                if i not in (0, 6) and amount > 0.01 and lo_s > NEUTRAL_CHROMA:
+                    hue_deg = -amount * warmth * (12.0 * (1.0 - grad_t) - 2.0 * grad_t)
                     hue_deg *= (1.0 - metallic * 0.5)
-                    hue_deg += sss * 3.0 * (1.0 - family_t)
+                    hue_deg += sss * 3.0 * (1.0 - grad_t)
                     r, g, b = hue_shift_uv((r, g, b), hue_deg)
-                    r, g, b = value_shift((r, g, b), target_v)
 
-                    chroma_mod = 1.0 + 0.08 * (1.0 - (2.0 * family_t - 1.0) ** 2) * highlight_exp
-                    shadow_compress = 1.0 - 0.05 * (1.0 - family_t) * (1.0 - roughness * 0.3) * shadow_chroma_comp
+                    chroma_mod = 1.0 + 0.08 * (1.0 - (2.0 * grad_t - 1.0) ** 2) * highlight_exp
+                    shadow_compress = 1.0 - 0.05 * (1.0 - grad_t) * (1.0 - roughness * 0.3) * shadow_chroma_comp
                     s_scale = lo_s * chroma_mod * shadow_compress
                     s_scale = max(0.0, min(1.0, s_scale))
-                    if 0.3 < target_v < 0.7:
+                    step_v = max(r, g, b)
+                    if 0.3 < step_v < 0.7:
                         s_scale = max(s_scale, lo_s + (1.0 - lo_s) * 0.06)
                     r, g, b = saturation_shift((r, g, b), s_scale)
 
@@ -3000,65 +2987,27 @@ class ColorManager(QWidget):
             metallic = self.app.metallic
             sss = self.app.subsurface_scattering
             ao = self.app.ao_factor
+            key_rgb = (kr, kg, kb)
+            amb_rgb = (ar, ag, ab)
 
-            step_factors = [
-                (0.0,  1.0),   # 0: shadow (ambient only)
-                (0.15, 1.0),   # 1: hint of key
-                (0.30, 1.0),   # 2: weak key
-                (0.50, 1.0),   # 3: balanced
-                (0.70, 1.0),   # 4: clear key
-                (1.0,  1.0),   # 5: full key + full ambient (matches illuminated)
-                (1.0,  1.0),   # 6: same, + specular highlight
-            ]
+            # Key irradiance ramp: step 0 == shadow chip, step 5 == illuminated
+            # chip, step 6 adds a specular highlight. Ambient is full at all steps.
+            step_kf = [0.0, 0.15, 0.30, 0.50, 0.70, 1.0, 1.0]
 
             steps = []
-            for i, (kf, af) in enumerate(step_factors):
-                k_i = ki * kf
-                a_i = ai * af
+            for i, kf in enumerate(step_kf):
+                spec_extra = 0.6 if i == 6 else 0.0
+                r, g, b = light_radiance(
+                    (lo_r, lo_g, lo_b), key_rgb, ki, amb_rgb, ai,
+                    kf, 1.0, roughness, metallic, ao, spec_extra=spec_extra,
+                )
 
-                r, g, b = lo_r, lo_g, lo_b
-
-                if k_i > 0.001:
-                    r, g, b = mix_pigment((r, g, b), (kr, kg, kb), k_i)
-                if a_i > 0.001:
-                    r, g, b = mix_pigment((r, g, b), (ar, ag, ab), a_i * 0.3)
-
-                # Value ramp: interpolate shadow → illuminated, consistent with
-                # color_engine so step 0 == shadow swatch and step 5/6 == illuminated.
-                # AO only darkens shadows (blocks ambient), not the key-lit side.
-                shadow_v = lo_v * a_i * ao
-                illum_v = lo_v + (1.0 - lo_v) * (k_i + a_i * 0.3)
-                target_v = shadow_v + (illum_v - shadow_v) * kf
-                target_v = max(0.02, min(1.0, target_v))
-
-                specular_boost = 0.0
-                if k_i > 0.01:
-                    roughness_curve = 1.0 - (roughness ** 1.8)
-                    specular_boost = roughness_curve * 0.18 * k_i
-                if i == 6:
-                    specular_boost += roughness_curve * 0.25 * ki
-                target_v = min(1.0, target_v + specular_boost)
-                r, g, b = value_shift((r, g, b), target_v)
-
-                if metallic > 0.01 and k_i > 0.01:
-                    metallic_curve = metallic ** 1.5
-                    fresnel_factor = 1.0 + ((1.0 - lo_v) ** 2) * 0.4
-                    metallic_curve_fresnel = min(0.5, metallic_curve * fresnel_factor)
-                    r = r * (1.0 - metallic_curve_fresnel) + lo_r * metallic_curve_fresnel
-                    g = g * (1.0 - metallic_curve_fresnel) + lo_g * metallic_curve_fresnel
-                    b = b * (1.0 - metallic_curve_fresnel) + lo_b * metallic_curve_fresnel
-
-                if sss > 0.01 and a_i > ai * 0.5 and lo_s > NEUTRAL_CHROMA:
+                if sss > 0.01 and lo_s > NEUTRAL_CHROMA:
                     sss_curve = sss ** 1.2
-                    sss_brighten = 1.0 + (sss_curve * 0.3)
-                    sh_v_sss = min(1.0, target_v * sss_brighten)
-                    sss_tint_r = 1.0 + (sss_curve * 0.15)
-                    sss_tint_g = 1.0 + (sss_curve * 0.05)
-                    sss_tint_b = 1.0 - (sss_curve * 0.10)
-                    r = min(1.0, r * sss_tint_r)
-                    g = min(1.0, g * sss_tint_g)
-                    b = max(0.0, b * sss_tint_b)
-                    r, g, b = value_shift((r, g, b), sh_v_sss)
+                    boost = 1.0 + sss_curve * 0.25
+                    r = min(1.0, r * boost * (1.0 + sss_curve * 0.15))
+                    g = min(1.0, g * boost * (1.0 + sss_curve * 0.05))
+                    b = max(0.0, b * boost * (1.0 - sss_curve * 0.10))
 
                 steps.append([r, g, b, 1.0])
 

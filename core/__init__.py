@@ -27,7 +27,6 @@ from .utils import (
     set_managed_color_comps,
     delete_layout,
     get_color_idx,
-    get_mixed_colors,
 )
 
 # Import application state
@@ -56,6 +55,5 @@ __all__ = [
     'set_managed_color_comps',
     'delete_layout',
     'get_color_idx',
-    'get_mixed_colors',
     'ApplicationState',
 ]

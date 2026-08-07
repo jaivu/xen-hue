@@ -16,7 +16,6 @@ from .utils import (
     get_managed_color_comps,
     set_managed_color_comps,
     copy_managed_color,
-    get_mixed_colors,
     get_color_idx
 )
 from .models import MaterialProfile, LocalColorSlot, MATERIAL_LIBRARY, get_material_profile

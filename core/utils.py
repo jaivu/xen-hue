@@ -5,14 +5,8 @@ except:
     from PyQt5.QtGui import QColor
     from PyQt5.QtWidgets import QLayout
 
-from typing import Union
 import time
 from krita import ManagedColor, Canvas
-
-try:
-    from ..lib_xen import mix, mix_pigment, relative_color_shift
-except ImportError:
-    mix = mix_pigment = relative_color_shift = None
 
 class UnimplementedError(Exception):
     pass
@@ -20,7 +14,7 @@ class UnimplementedError(Exception):
 class Light():
     def __init__(self, color: ManagedColor, intensity: float = 0.1):
         self.__color = color
-        self.__intensity = intensity
+        self.__intensity = max(0.0, min(1.0, intensity))
 
     @property
     def color(self) -> ManagedColor:
@@ -36,7 +30,7 @@ class Light():
 
     @intensity.setter
     def intensity(self, intensity: float):
-        self.__intensity = intensity
+        self.__intensity = max(0.0, min(1.0, intensity))
 
 # https://gist.github.com/kylebebak/ee67befc156831b3bbaa88fb197487b0
 # TODO: debounce severs link to class instance
@@ -115,23 +109,3 @@ def get_color_idx(color: ManagedColor, colors: list[ManagedColor]) -> int:
             return i
 
     return -1
-
-def get_mixed_colors(
-    color: ManagedColor, 
-    light: Light,
-    components: bool = False,
-    bgr: bool = True
-) -> Union[ManagedColor, list[float]]:
-    r, g, b, a = get_managed_color_comps(color)
-    l_r, l_g, l_b, l_a = get_managed_color_comps(light.color)
-
-    #TODO: only mix hue?
-    l_r, l_g, l_b = mix_pigment((r, g, b),(l_r, l_g, l_b), light.intensity)
-
-    if components:
-        return [l_r, l_g, l_b, a]
-
-    mixed_color = copy_managed_color(color)
-    set_managed_color_comps(mixed_color, [l_r, l_g, l_b, a] )
-
-    return mixed_color
