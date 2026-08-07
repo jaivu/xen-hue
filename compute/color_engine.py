@@ -20,7 +20,7 @@ from ..core.utils import (
     copy_managed_color,
 )
 
-from .color_kernel import light_radiance, bounce_radiance
+from .color_kernel import light_radiance, bounce_radiance, LIGHT_EXPOSURE
 
 # Below this HSLuv chroma a local color is treated as neutral gray: it must
 # stay achromatic through shadow/illumination, so gray locals don't pick up
@@ -112,11 +112,9 @@ class ColorEngine:
             sh_b = max(0.0, sh_b * boost * (1.0 - sss_curve * 0.10))
 
         if local_s > NEUTRAL_CHROMA:
-            sat_boost_raw = local_s + (1.0 - amb_i) * 0.15
-        else:
-            sat_boost_raw = 0.0
-        sat_boost = min(1.0, sat_boost_raw * (1.0 - metallic_curve * 0.8))
-        sh_r, sh_g, sh_b = saturation_shift((sh_r, sh_g, sh_b), sat_boost)
+            sat_boost = min(1.0, (local_s + (1.0 - amb_i) * 0.15)
+                            * (1.0 - metallic_curve * 0.8))
+            sh_r, sh_g, sh_b = saturation_shift((sh_r, sh_g, sh_b), sat_boost)
 
         if self.state.hue_shift_amount > 0.01 and local_s > NEUTRAL_CHROMA:
             strength = self.state.hue_shift_amount ** 1.6
@@ -132,8 +130,11 @@ class ColorEngine:
 
         # ── Bounce ────────────────────────────────────────────────────────────
         # Key-colored indirect bleed into shadow, clamped to the shadow value.
+        # Exposed at the same gain as the key light so the fill is at least as
+        # bright as the ambient shadow — the clamp then tints the shadow warm.
         bo_r, bo_g, bo_b = bounce_radiance(
             (r, g, b), key_rgb, key_i, self.state.bounce_intensity,
+            exposure=LIGHT_EXPOSURE,
         )
         _, _, sh_v = to_hsv((sh_r, sh_g, sh_b))
         _, _, bo_v = to_hsv((bo_r, bo_g, bo_b))
