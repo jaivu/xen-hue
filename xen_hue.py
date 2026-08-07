@@ -30,7 +30,7 @@ from krita import (
 )
 
 from .app import App, SETTINGS_KEY
-from .color_manager import ColorManager
+from .color_manager import ColorManager, VALUE_NUDGE_STEP
 from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
 from .prof import P as _P, t as _pt
@@ -188,6 +188,35 @@ class ZenDocker(DockWidget):
         # Value Colorize toggle
         self.shortcut_value_colorize = QShortcut(QKeySequence(vc_key), self)
         self.shortcut_value_colorize.activated.connect(self._toggle_value_colorize)
+
+        # Hook Krita's native K/L (make brush color darker/lighter) so they
+        # nudge the active local color through the plugin's value pipeline
+        # instead of only the raw brush color.
+        self._hook_brush_value_actions()
+
+    def _hook_brush_value_actions(self):
+        """Take over Krita's make_brush_color_darker/lighter actions."""
+        try:
+            ki = self.app.krita_instance
+            darker = ki.action("make_brush_color_darker")
+            lighter = ki.action("make_brush_color_lighter")
+            if darker is not None:
+                darker.triggered.connect(self._on_brush_color_darker)
+            if lighter is not None:
+                lighter.triggered.connect(self._on_brush_color_lighter)
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
+    def _on_brush_color_darker(self):
+        self._nudge_value(-VALUE_NUDGE_STEP)
+
+    def _on_brush_color_lighter(self):
+        self._nudge_value(VALUE_NUDGE_STEP)
+
+    def _nudge_value(self, delta):
+        if self.color_manager is not None:
+            self.color_manager.nudge_active_local_value(delta)
 
     def _toggle_lock(self):
         """Toggle color lock via shortcut."""

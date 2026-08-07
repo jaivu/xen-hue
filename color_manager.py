@@ -26,7 +26,7 @@ from .app import App
 
 
 try:
-    from .lib_xen import to_hsluv, value_shift, saturation_shift, hue_shift_uv
+    from .lib_xen import to_hsluv, value_shift, saturation_shift, hue_shift_uv, to_hsv
 except ImportError:
     def to_hsluv(rgb):
         return (0.5, 0.0, 0.0)
@@ -36,6 +36,8 @@ except ImportError:
         return rgb
     def hue_shift_uv(rgb, h):
         return rgb
+    def to_hsv(rgb):
+        return (0.0, 0.0, 0.5)
 
 from .compute.color_kernel import (
     rgb_to_oklch as _rgb_to_oklch,
@@ -50,6 +52,8 @@ from .compute.color_kernel import (
 # it must stay achromatic through value/shadow rendering, so warm grays
 # don't get hue-shifted or SSS-tinted into brown.
 NEUTRAL_CHROMA = 0.12
+# K/L brush-value nudge: fraction of HSV value applied per press.
+VALUE_NUDGE_STEP = 0.05
 from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
 from .frame_prof import fprof as _fprof
 import math
@@ -102,17 +106,19 @@ from .ui.components.color_health_visual import ColorHealthVisual
 # Light presets — scientifically accurate color temperatures
 # Key colors from CIE standard illuminants, ambient from sky/blackbody.
 # Tag: "natural" = sky/sun sources, "studio" = fixture-based lighting.
+# Final two fields = nominal blackbody temp (K) + tint (−1..1) so the Temp/Tint
+# sliders snap to the preset when it is applied.
 LIGHT_PRESETS = [
-    ("sun",   (1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.000), 0.20, "Daylight",    "natural"),
-    ("cloud", (0.912, 0.946, 1.000), 0.50, (0.826, 0.904, 1.000), 0.35, "Overcast",    "natural"),
-    ("moon",  (1.000, 0.979, 1.000), 0.18, (0.662, 0.841, 1.000), 0.08, "Moonlight",   "natural"),
-    ("bulb",  (1.000, 0.680, 0.390), 0.60, (1.000, 0.780, 0.550), 0.25, "Tungsten",    "natural"),
-    ("softbox", (1.000, 0.980, 0.940), 0.80, (0.820, 0.870, 0.950), 0.30, "Softbox",    "studio"),
-    ("ring",    (1.000, 0.960, 0.920), 0.70, (0.880, 0.910, 0.950), 0.35, "Ring Light", "studio"),
-    ("fluor",   (0.900, 0.940, 1.000), 0.60, (0.820, 0.880, 1.000), 0.25, "Fluorescent", "studio"),
-    ("led",     (1.000, 0.970, 0.930), 0.85, (0.860, 0.890, 0.940), 0.30, "LED Panel",  "studio"),
-    ("spot",    (1.000, 0.800, 0.550), 0.90, (0.650, 0.680, 0.760), 0.15, "Spotlight",  "studio"),
-    ("hmi",     (1.000, 0.985, 0.950), 0.90, (0.780, 0.860, 1.000), 0.25, "HMI",        "studio"),
+    ("sun",   (1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.000), 0.20, "Daylight",    "natural", 5500, 0.0),
+    ("cloud", (0.912, 0.946, 1.000), 0.50, (0.826, 0.904, 1.000), 0.35, "Overcast",    "natural", 6500, 0.0),
+    ("moon",  (1.000, 0.979, 1.000), 0.18, (0.662, 0.841, 1.000), 0.08, "Moonlight",   "natural", 7000, 0.0),
+    ("bulb",  (1.000, 0.680, 0.390), 0.60, (1.000, 0.780, 0.550), 0.25, "Tungsten",    "natural", 2700, 0.0),
+    ("softbox", (1.000, 0.980, 0.940), 0.80, (0.820, 0.870, 0.950), 0.30, "Softbox",    "studio", 5000, 0.0),
+    ("ring",    (1.000, 0.960, 0.920), 0.70, (0.880, 0.910, 0.950), 0.35, "Ring Light", "studio", 5200, 0.0),
+    ("fluor",   (0.900, 0.940, 1.000), 0.60, (0.820, 0.880, 1.000), 0.25, "Fluorescent", "studio", 4500, 0.0),
+    ("led",     (1.000, 0.970, 0.930), 0.85, (0.860, 0.890, 0.940), 0.30, "LED Panel",  "studio", 5000, 0.0),
+    ("spot",    (1.000, 0.800, 0.550), 0.90, (0.650, 0.680, 0.760), 0.15, "Spotlight",  "studio", 3200, 0.0),
+    ("hmi",     (1.000, 0.985, 0.950), 0.90, (0.780, 0.860, 1.000), 0.25, "HMI",        "studio", 5600, 0.0),
 ]
 
 SWATCH_LABELS = ["Local", "Key", "Shadow", "Bounce"]
@@ -424,14 +430,14 @@ class ColorManager(QWidget):
         preset_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
         preset_row.addWidget(preset_lbl)
         self._light_preset_btns = []
-        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag in LIGHT_PRESETS:
+        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag, temp_k, tint in LIGHT_PRESETS:
             if tag == "studio":
                 continue
             btn = HoverIconBtn(self.icons, icon_name, 18)
             btn.setFixedSize(29, 23)
             btn.setCheckable(True)
             btn.setToolTip(f"<b>{name}</b><br>Key: {int(key_i*100)}%<br>Ambient: {int(amb_i*100)}%")
-            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i, n=name: self._apply_light_preset(b, k, ki, a, ai, n))
+            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i, n=name, t=temp_k, tt=tint: self._apply_light_preset(b, k, ki, a, ai, n, t, tt))
             btn.toggled.connect(lambda checked, b=btn: self._on_light_preset_toggled(b, checked))
             self._chip_effect.apply(btn)
             preset_row.addWidget(btn)
@@ -450,14 +456,14 @@ class ColorManager(QWidget):
         studio_lbl = QLabel("Studio:")
         studio_lbl.setStyleSheet("font-size: 9px; color: #7FBBB3;")
         studio_row.addWidget(studio_lbl)
-        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag in LIGHT_PRESETS:
+        for icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag, temp_k, tint in LIGHT_PRESETS:
             if tag != "studio":
                 continue
             btn = HoverIconBtn(self.icons, icon_name, 18)
             btn.setFixedSize(29, 23)
             btn.setCheckable(True)
             btn.setToolTip(f"<b>{name}</b><br>Key: {int(key_i*100)}%<br>Ambient: {int(amb_i*100)}%")
-            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i, n=name: self._apply_light_preset(b, k, ki, a, ai, n))
+            btn.clicked.connect(lambda checked, b=btn, k=key_rgb, ki=key_i, a=amb_rgb, ai=amb_i, n=name, t=temp_k, tt=tint: self._apply_light_preset(b, k, ki, a, ai, n, t, tt))
             btn.toggled.connect(lambda checked, b=btn: self._on_light_preset_toggled(b, checked))
             self._chip_effect.apply(btn)
             studio_row.addWidget(btn)
@@ -481,6 +487,11 @@ class ColorManager(QWidget):
         self.light_temp_slider.setToolTip("Key light color temperature (blackbody radiator)")
         self.light_temp_slider.valueChanged.connect(self.slot_light_temp_changed)
         temp_row.addWidget(self.light_temp_slider, 1)
+        self._temp_qualifier_label = QLabel("")
+        self._temp_qualifier_label.setStyleSheet("font-size: 9px; color: #9DA9A0; background: transparent;")
+        self._temp_qualifier_label.setMinimumWidth(64)
+        temp_row.addWidget(self._temp_qualifier_label)
+        self._update_temp_qualifier()
         lighting_section.add_layout(temp_row)
 
         tint_row = QHBoxLayout()
@@ -1982,11 +1993,32 @@ class ColorManager(QWidget):
         except Exception:
             pass
 
+    def _update_temp_qualifier(self):
+        """Label on the Temp slider describing the current blackbody feel."""
+        try:
+            k = self.light_temp_slider.value()
+            if k < 3000:
+                txt, col = "Warm", "#DBBC7F"
+            elif k < 4500:
+                txt, col = "Neutral-Warm", "#9DA9A0"
+            elif k < 6000:
+                txt, col = "Neutral", "#A7C080"
+            elif k < 7500:
+                txt, col = "Neutral-Cool", "#9DA9A0"
+            else:
+                txt, col = "Cool", "#7FBBB3"
+            self._temp_qualifier_label.setText(txt)
+            self._temp_qualifier_label.setStyleSheet(
+                f"font-size: 9px; color: {col}; background: transparent;")
+        except Exception:
+            pass
+
     @pyqtSlot(float)
     def slot_light_temp_changed(self, value):
         self.app.light_temp_k = value
         r, g, b = kelvin_to_rgb(self.app.light_temp_k, self.app.light_tint)
         self._apply_key_rgb(r, g, b)
+        self._update_temp_qualifier()
 
     @pyqtSlot(float)
     def slot_light_tint_changed(self, value):
@@ -2015,6 +2047,54 @@ class ColorManager(QWidget):
         self._force_next_color_update = True
         self._debounce_update_colors()
         self._debounce_save_settings()
+
+    def nudge_active_local_value(self, delta):
+        """K/L hook — shift the active local color's HSV value by delta.
+
+        Also keeps the brush FG and the auto-mix base in sync so the nudged
+        base is what gets painted/mixed and sync() won't clear the active
+        local. Returns True if a nudge was actually applied.
+        """
+        try:
+            idx = self.app.active_local_idx
+            if idx < 0:
+                return False
+            mc = self.app.active_local_color
+            if mc is None:
+                return False
+            r, g, b, a = get_managed_color_comps(mc)
+            _, _, v = to_hsv((r, g, b))
+            new_v = max(0.0, min(1.0, v + delta))
+            nr, ng, nb = value_shift((r, g, b), new_v)
+            if (nr, ng, nb) == (r, g, b):
+                return False
+            set_managed_color_comps(mc, [nr, ng, nb, a])
+            slot = self.app.local_colors[idx]
+            if slot._raw_rgba is not None:
+                slot._raw_rgba = (nr, ng, nb, a)
+            try:
+                self.app.try_set_foreground_color(mc)
+            except Exception:
+                pass
+            eng = getattr(self, 'auto_mix_engine', None)
+            if eng is not None and getattr(eng, '_base_color_rgb', None) is not None:
+                eng._base_color_rgb = (
+                    max(0, min(255, int(nr * 255))),
+                    max(0, min(255, int(ng * 255))),
+                    max(0, min(255, int(nb * 255))),
+                )
+            self.update_color_row(force=True)
+            self._rebuild_locals_row()
+            self.app.save_local_colors()
+            self._debounce_save_settings()
+            self._show_status(
+                "Value " + ("lighter" if delta > 0 else "darker")
+                + f" · {int(round(new_v * 100))}%",
+                level="info",
+            )
+            return True
+        except Exception:
+            return False
 
     def _on_category_changed(self, category: str):
         self.app.active_category = category
@@ -2181,6 +2261,7 @@ class ColorManager(QWidget):
         self.app.light_tint = 0.0
         self.light_temp_slider.setValue(5500.0)
         self.light_tint_slider.setValue(0)
+        self._update_temp_qualifier()
         if self.app.canvas is not None:
             self.app.ground_color = q_to_managed_color(
                 self.app.canvas, QColor.fromRgb(255, 235, 210))
@@ -2244,8 +2325,19 @@ class ColorManager(QWidget):
         self.update_color_row(force=True)
         self.app.save_settings()
 
-    def _apply_light_preset(self, btn, key_rgb, key_i, amb_rgb, amb_i, name=""):
+    def _apply_light_preset(self, btn, key_rgb, key_i, amb_rgb, amb_i, name="", temp_k=None, tint=None):
         self.apply_preset(key_rgb, key_i, amb_rgb, amb_i)
+        if temp_k is not None:
+            self.app.light_temp_k = float(temp_k)
+            self.light_temp_slider.blockSignals(True)
+            self.light_temp_slider.setValue(float(temp_k))
+            self.light_temp_slider.blockSignals(False)
+            self._update_temp_qualifier()
+        if tint is not None:
+            self.app.light_tint = float(tint)
+            self.light_tint_slider.blockSignals(True)
+            self.light_tint_slider.setValue(int(tint * 100))
+            self.light_tint_slider.blockSignals(False)
         self._show_status(f"{name} preset applied", level="success")
 
     def _on_light_preset_toggled(self, btn, checked):
@@ -2260,7 +2352,7 @@ class ColorManager(QWidget):
             ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
             ki = self.app.main_light.intensity
             ai = self.app.ambient_light.intensity
-            for i, (_, krp, kip, arp, aip, _, _) in enumerate(LIGHT_PRESETS):
+            for i, (_, krp, kip, arp, aip, _, _, _, _) in enumerate(LIGHT_PRESETS):
                 cmatch = all(abs(a - b) < 0.02 for a, b in zip((kr, kg, kb), krp)) \
                      and all(abs(a - b) < 0.02 for a, b in zip((ar, ag, ab), arp))
                 imatch = abs(ki - kip) < 0.05 and abs(ai - aip) < 0.05
