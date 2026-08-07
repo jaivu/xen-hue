@@ -20,7 +20,7 @@ from ..core.utils import (
     copy_managed_color,
 )
 
-from .color_kernel import light_radiance, bounce_radiance, LIGHT_EXPOSURE
+from .color_kernel import light_radiance, bounce_radiance
 
 # Below this HSLuv chroma a local color is treated as neutral gray: it must
 # stay achromatic through shadow/illumination, so gray locals don't pick up
@@ -57,10 +57,13 @@ class ColorEngine:
             color_key = (0.5, 0.5, 0.5)
         ml_r, ml_g, ml_b, _ = get_managed_color_comps(self.state.main_light.color)
         al_r, al_g, al_b, _ = get_managed_color_comps(self.state.ambient_light.color)
+        gr_r, gr_g, gr_b, _ = get_managed_color_comps(self.state.ground_color)
         cache_key = (
             color_key,
             self.state.main_light.intensity, round(ml_r, 5), round(ml_g, 5), round(ml_b, 5),
             self.state.ambient_light.intensity, round(al_r, 5), round(al_g, 5), round(al_b, 5),
+            round(gr_r, 5), round(gr_g, 5), round(gr_b, 5),
+            self.state.exposure_ev, self.state.ior, self.state.tonemap_mode,
             self.state.surface_roughness,
             self.state.metallic,
             self.state.subsurface_scattering,
@@ -82,9 +85,13 @@ class ColorEngine:
         amb_i = self.state.ambient_light.intensity
         key_rgb = (ml_r, ml_g, ml_b)
         amb_rgb = (al_r, al_g, al_b)
+        ground_rgb = (gr_r, gr_g, gr_b)
         roughness = self.state.surface_roughness
         metallic = self.state.metallic
         ao = self.state.ao_factor
+        key_gain = 2.0 ** self.state.exposure_ev
+        ior = self.state.ior
+        tone_mode = self.state.tonemap_mode
 
         # ── Illuminated ───────────────────────────────────────────────────────
         # Full key + ambient irradiance in linear space (diffuse + specular).
@@ -92,6 +99,7 @@ class ColorEngine:
         ill_r, ill_g, ill_b = light_radiance(
             (r, g, b), key_rgb, key_i, amb_rgb, amb_i,
             1.0, 1.0, roughness, metallic, ao,
+            key_gain=key_gain, ior=ior, tone_mode=tone_mode,
         )
         set_managed_color_comps(illuminated_color, [ill_r, ill_g, ill_b, a])
 
@@ -101,6 +109,7 @@ class ColorEngine:
         sh_r, sh_g, sh_b = light_radiance(
             (r, g, b), key_rgb, key_i, amb_rgb, amb_i,
             0.0, 1.0, roughness, metallic, ao,
+            key_gain=key_gain, ior=ior, tone_mode=tone_mode,
         )
         metallic_curve = metallic ** 1.5
 
@@ -129,12 +138,12 @@ class ColorEngine:
         set_managed_color_comps(shadow_color, [sh_r, sh_g, sh_b, a])
 
         # ── Bounce ────────────────────────────────────────────────────────────
-        # Key-colored indirect bleed into shadow, clamped to the shadow value.
+        # Ground-colored indirect bleed into shadow, clamped to the shadow value.
         # Exposed at the same gain as the key light so the fill is at least as
-        # bright as the ambient shadow — the clamp then tints the shadow warm.
+        # bright as the ambient shadow — the clamp then tints the shadow.
         bo_r, bo_g, bo_b = bounce_radiance(
-            (r, g, b), key_rgb, key_i, self.state.bounce_intensity,
-            exposure=LIGHT_EXPOSURE,
+            (r, g, b), ground_rgb, self.state.bounce_intensity,
+            exposure=key_gain, tone_mode=tone_mode,
         )
         _, _, sh_v = to_hsv((sh_r, sh_g, sh_b))
         _, _, bo_v = to_hsv((bo_r, bo_g, bo_b))

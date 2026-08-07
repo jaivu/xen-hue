@@ -43,6 +43,7 @@ from .compute.color_kernel import (
     oklab_to_linear_rgb as _oklab_to_linear_rgb,
     linear_to_srgb as _linear_to_srgb,
     light_radiance,
+    kelvin_to_rgb,
 )
 
 # Below this HSLuv chroma a local color is treated as neutral gray:
@@ -406,9 +407,15 @@ class ColorManager(QWidget):
         self.ambient_light_color_btn.setMinimumWidth(60)
         self.ambient_light_color_btn.clicked.connect(lambda: self.app.try_set_foreground_color(self.app.ambient_light.color))
         self.ambient_light_color_btn.ctrl_clicked.connect(self.slot_set_ambient_light)
+        self.ground_color_btn = ColorBtn(_safe_color(self.app.ground_color, QColor.fromRgbF(1.0, 0.92, 0.82)), "Ground")
+        self.ground_color_btn.setMinimumWidth(60)
+        self.ground_color_btn.setToolTip("Ground/Bounce color — the surface the key light reflects off into the shadow (Ctrl+Click to capture foreground)")
+        self.ground_color_btn.clicked.connect(lambda: self.app.try_set_foreground_color(self.app.ground_color))
+        self.ground_color_btn.ctrl_clicked.connect(self.slot_set_ground_light)
         top_row.addWidget(self.color_lock_btn)
         top_row.addWidget(self.main_light_color_btn)
         top_row.addWidget(self.ambient_light_color_btn)
+        top_row.addWidget(self.ground_color_btn)
         top_row.addStretch()
         lighting_section.add_layout(top_row)
 
@@ -466,6 +473,47 @@ class ColorManager(QWidget):
         bounce_row = self._make_slider_row("↗️", "Bounce light intensity", int(self.app.bounce_intensity * 100), "bounce_intensity_slider", "bounce_intensity_label", self.slot_bounce_intensity_changed, label_text="Bounce")
         lighting_section.add_layout(bounce_row)
 
+        # Physical lighting: Kelvin temperature + green/magenta tint set the KEY
+        # light color from blackbody radiation (like a 3D light's temperature).
+        _phys_btn_style = "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #859289; } QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
+        temp_row = QHBoxLayout()
+        self.light_temp_slider = ParameterSlider(label="Temp", min=2000.0, max=10000.0, value=float(self.app.light_temp_k), decimals=0, suffix="K")
+        self.light_temp_slider.setToolTip("Key light color temperature (blackbody radiator)")
+        self.light_temp_slider.valueChanged.connect(self.slot_light_temp_changed)
+        temp_row.addWidget(self.light_temp_slider, 1)
+        lighting_section.add_layout(temp_row)
+
+        tint_row = QHBoxLayout()
+        self.light_tint_slider = ParameterSlider(label="Tint", min=-100, max=100, value=int(self.app.light_tint * 100), decimals=0, suffix="%", signed=True)
+        self.light_tint_slider.setToolTip("Green/Magenta tint on the key light")
+        self.light_tint_slider.valueChanged.connect(self.slot_light_tint_changed)
+        tint_row.addWidget(self.light_tint_slider, 1)
+        lighting_section.add_layout(tint_row)
+
+        exp_row = QHBoxLayout()
+        self.exposure_slider = ParameterSlider(label="Exposure", min=0.0, max=6.0, value=float(self.app.exposure_ev), decimals=2, suffix=" EV")
+        self.exposure_slider.setToolTip("Scene exposure in EV stops — each +1 EV doubles the key light (2.32 ≈ default)")
+        self.exposure_slider.valueChanged.connect(self.slot_exposure_changed)
+        exp_row.addWidget(self.exposure_slider, 1)
+        lighting_section.add_layout(exp_row)
+
+        tm_row = QHBoxLayout()
+        tm_lbl = QLabel("Tonemap")
+        tm_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        tm_row.addWidget(tm_lbl)
+        self._tonemap_btns = {}
+        for key, lbl in (("reinhard", "Reinhard"), ("reinhard_lum", "Luminance"), ("aces", "ACES")):
+            b = QPushButton(lbl)
+            b.setCheckable(True)
+            b.setFixedHeight(18)
+            b.setStyleSheet(_phys_btn_style)
+            b.setChecked(self.app.tonemap_mode == key)
+            b.clicked.connect(lambda checked, k=key: self.slot_tonemap_changed(k))
+            tm_row.addWidget(b)
+            self._tonemap_btns[key] = b
+        tm_row.addStretch()
+        lighting_section.add_layout(tm_row)
+
         # ── MATERIAL PROPERTIES ──────────────────────────────────────────────
         material_section = CollapsibleSection("MATERIAL PROPERTIES")
 
@@ -497,6 +545,13 @@ class ColorManager(QWidget):
         material_section.add_layout(self._make_slider_row_with_icon("metal", "Metallic", int(self.app.metallic * 100), "metallic_slider", "metallic_label", self.slot_metallic_changed))
         material_section.add_layout(self._make_slider_row_with_icon("sss", "Subsurface Scattering", int(self.app.subsurface_scattering * 100), "sss_slider", "sss_label", self.slot_sss_changed, label_text="SSS"))
         material_section.add_layout(self._make_slider_row_with_icon("ao", "Ambient Occlusion", int(self.app.ao_factor * 100), "ao_slider", "ao_label", self.slot_ao_changed, label_text="AO"))
+
+        ior_row = QHBoxLayout()
+        self.ior_slider = ParameterSlider(label="IOR", min=1.0, max=2.5, value=float(self.app.ior), decimals=2, suffix="")
+        self.ior_slider.setToolTip("Index of refraction → dielectric specular strength (1.0 none, 1.33 water, 1.5 standard glass, 2.42 diamond)")
+        self.ior_slider.valueChanged.connect(self.slot_ior_changed)
+        ior_row.addWidget(self.ior_slider, 1)
+        material_section.add_layout(ior_row)
 
         # ── HUE SHIFT (sliders) ──────────────────────────────────────────────
         hueshift_section = CollapsibleSection("HUE SHIFT")
@@ -1905,6 +1960,62 @@ class ColorManager(QWidget):
         self._debounce_update_colors()
         self._debounce_save_settings()
 
+    @pyqtSlot()
+    def slot_set_ground_light(self):
+        try:
+            new_color = self.app.try_update_ground_light()
+            self.ground_color_btn.color = get_managed_color_comps(new_color)
+            self.update_color_row(force=True)
+            self._show_status("✓ Ground/Bounce color updated", level="success")
+        except Exception:
+            pass
+
+    def _apply_key_rgb(self, r, g, b):
+        try:
+            if self.app.canvas is not None:
+                self.app.main_light.color = q_to_managed_color(
+                    self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.main_light_color_btn.color = [r, g, b, 1.0]
+            self._force_next_color_update = True
+            self._debounce_update_colors()
+            self._debounce_save_settings()
+        except Exception:
+            pass
+
+    @pyqtSlot(float)
+    def slot_light_temp_changed(self, value):
+        self.app.light_temp_k = value
+        r, g, b = kelvin_to_rgb(self.app.light_temp_k, self.app.light_tint)
+        self._apply_key_rgb(r, g, b)
+
+    @pyqtSlot(float)
+    def slot_light_tint_changed(self, value):
+        self.app.light_tint = value / 100.0
+        r, g, b = kelvin_to_rgb(self.app.light_temp_k, self.app.light_tint)
+        self._apply_key_rgb(r, g, b)
+
+    @pyqtSlot(float)
+    def slot_exposure_changed(self, value):
+        self.app.exposure_ev = value
+        self._force_next_color_update = True
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    @pyqtSlot(float)
+    def slot_ior_changed(self, value):
+        self.app.ior = value
+        self._force_next_color_update = True
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
+    def slot_tonemap_changed(self, mode):
+        self.app.tonemap_mode = mode
+        for key, b in self._tonemap_btns.items():
+            b.setChecked(key == mode)
+        self._force_next_color_update = True
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+
     def _on_category_changed(self, category: str):
         self.app.active_category = category
         materials = get_category_materials(category)
@@ -2060,6 +2171,20 @@ class ColorManager(QWidget):
     def slot_reset_defaults(self):
         self.apply_preset((1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.0), 0.20)
         self.bounce_intensity_slider.setValue(20)
+        self.app.exposure_ev = 2.32
+        self.exposure_slider.setValue(2.32)
+        self.app.ior = 1.5
+        self.ior_slider.setValue(1.5)
+        self.app.tonemap_mode = "reinhard"
+        self.slot_tonemap_changed("reinhard")
+        self.app.light_temp_k = 5500.0
+        self.app.light_tint = 0.0
+        self.light_temp_slider.setValue(5500.0)
+        self.light_tint_slider.setValue(0)
+        if self.app.canvas is not None:
+            self.app.ground_color = q_to_managed_color(
+                self.app.canvas, QColor.fromRgb(255, 235, 210))
+        self.ground_color_btn.color = [1.0, 0.92, 0.82, 1.0]
         self.app.active_category = "metals"
         self.app.active_material_index = 0
         self.category_btn.set_category("metals")
@@ -2896,6 +3021,9 @@ class ColorManager(QWidget):
             ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
             ki = self.app.main_light.intensity
             ai = self.app.ambient_light.intensity
+            key_gain = 2.0 ** self.app.exposure_ev
+            ior = self.app.ior
+            tone_mode = self.app.tonemap_mode
             key_rgb = (kr, kg, kb)
             amb_rgb = (ar, ag, ab)
 
@@ -2918,6 +3046,7 @@ class ColorManager(QWidget):
                     r_, g_, b_ = light_radiance(
                         (lo_r, lo_g, lo_b), key_rgb, ki, amb_rgb, ai,
                         mid, 1.0, roughness, metallic, ao,
+                        key_gain=key_gain, ior=ior, tone_mode=tone_mode,
                     )
                     if _rgb_to_oklch(r_, g_, b_)[0] < target_l:
                         lo_ = mid
@@ -2927,6 +3056,7 @@ class ColorManager(QWidget):
                 return light_radiance(
                     (lo_r, lo_g, lo_b), key_rgb, ki, amb_rgb, ai,
                     mid, 1.0, roughness, metallic, ao,
+                    key_gain=key_gain, ior=ior, tone_mode=tone_mode,
                 )
 
             steps = []
@@ -2987,6 +3117,9 @@ class ColorManager(QWidget):
             metallic = self.app.metallic
             sss = self.app.subsurface_scattering
             ao = self.app.ao_factor
+            key_gain = 2.0 ** self.app.exposure_ev
+            ior = self.app.ior
+            tone_mode = self.app.tonemap_mode
             key_rgb = (kr, kg, kb)
             amb_rgb = (ar, ag, ab)
 
@@ -3000,6 +3133,7 @@ class ColorManager(QWidget):
                 r, g, b = light_radiance(
                     (lo_r, lo_g, lo_b), key_rgb, ki, amb_rgb, ai,
                     kf, 1.0, roughness, metallic, ao, spec_extra=spec_extra,
+                    key_gain=key_gain, ior=ior, tone_mode=tone_mode,
                 )
 
                 if sss > 0.01 and lo_s > NEUTRAL_CHROMA:

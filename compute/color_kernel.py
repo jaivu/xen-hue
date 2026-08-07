@@ -8,7 +8,8 @@ Exports:
     oklch_to_rgb, oklch_to_srgb_array, oklch_to_p3_array, gamut_max_chroma
     rgb_to_hsv, hsv_to_oklch
     oklch_to_uv, uv_to_oklch
-    light_radiance, bounce_radiance, LIGHT_EXPOSURE
+    light_radiance, bounce_radiance, kelvin_to_rgb
+    LIGHT_EXPOSURE, TONEMAP_MODES
 """
 
 import math
@@ -106,6 +107,44 @@ SPECULAR_SCALE = 0.6
 SPECULAR_AMBIENT_FACTOR = 0.35
 BOUNCE_FACTOR = 1.0
 
+# Tonemapping selectable in the UI:
+#   reinhard      — per-channel Reinhard (classic, preserves channel zeroes)
+#   reinhard_lum  — luminance-preserving Reinhard (hue/ratio preserving)
+#   aces          — ACES filmic (Narkowicz 2016 approximation)
+TONEMAP_MODES = ("reinhard", "reinhard_lum", "aces")
+
+
+def kelvin_to_rgb(temp_k: float, tint: float = 0.0) -> Tuple[float, float, float]:
+    """Blackbody color temperature → sRGB [0,1], plus a green/magenta tint.
+
+    Temperature uses the Tanner Helland / Neil Bartlett approximation (RGB
+    of a blackbody radiator). Tint ∈ [-1,1]: positive pushes green, negative
+    pushes magenta — the standard camera tint axis.
+    """
+    t = max(1000.0, min(40000.0, temp_k)) / 100.0
+    if t <= 66.0:
+        r = 255.0
+        g = 99.4708025861 * math.log(t) - 161.1195681661
+        b = 0.0 if t <= 19.0 else 138.5177312231 * math.log(t - 10.0) - 305.0447927307
+    else:
+        r = 329.698727446 * (t - 60.0) ** -0.1332047592
+        g = 288.1221695283 * (t - 60.0) ** -0.0755148492
+        b = 255.0
+    r = max(0.0, min(1.0, r / 255.0))
+    g = max(0.0, min(1.0, g / 255.0))
+    b = max(0.0, min(1.0, b / 255.0))
+    tint = max(-1.0, min(1.0, tint))
+    if tint > 0.0:
+        g = min(1.0, g + tint * 0.10)
+        r = max(0.0, r - tint * 0.04)
+        b = max(0.0, b - tint * 0.04)
+    else:
+        t_ = -tint
+        g = max(0.0, g - t_ * 0.10)
+        r = min(1.0, r + t_ * 0.04)
+        b = min(1.0, b + t_ * 0.04)
+    return (r, g, b)
+
 
 def _srgb_to_linear(rgb):
     return (srgb_to_linear(rgb[0]), srgb_to_linear(rgb[1]), srgb_to_linear(rgb[2]))
@@ -115,20 +154,54 @@ def _linear_to_srgb(rgb):
     return (linear_to_srgb(rgb[0]), linear_to_srgb(rgb[1]), linear_to_srgb(rgb[2]))
 
 
-def _fresnel_f0(metallic: float, albedo_linear: Tuple[float, float, float]) -> Tuple[float, float, float]:
-    """Schlick F0: dielectrics reflect ~0.04 (white specular), metals reflect
-    their albedo (tinted specular — gold highlights look gold)."""
+def _fresnel_f0(metallic: float, albedo_linear: Tuple[float, float, float],
+                ior: float = 1.5) -> Tuple[float, float, float]:
+    """Schlick F0: dielectrics reflect F0 = ((IOR-1)/(IOR+1))² (1.5 → 0.04,
+    white specular), metals reflect their albedo (tinted specular — gold
+    highlights look gold)."""
     m = max(0.0, min(1.0, metallic))
-    return tuple(0.04 * (1.0 - m) + a * m for a in albedo_linear)
+    ior = max(1.0, min(2.5, ior))
+    f0_diel = ((ior - 1.0) / (ior + 1.0)) ** 2
+    return tuple(f0_diel * (1.0 - m) + a * m for a in albedo_linear)
 
 
 def _reinhard(rgb, exposure):
     return tuple((c * exposure) / (1.0 + c * exposure) for c in rgb)
 
 
+def _reinhard_lum(rgb, exposure):
+    """Luminance-preserving Reinhard: tone-map the luminance, scale RGB by the
+    ratio — keeps hue/saturation ratios intact (no per-channel hue shift)."""
+    y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    yt = (y * exposure) / (1.0 + y * exposure)
+    if y < 1e-6:
+        return _reinhard(rgb, exposure)
+    s = yt / y
+    return tuple(c * s for c in rgb)
+
+
+def _aces_filmic(rgb, exposure):
+    """ACES filmic approximation (Narkowicz 2016), per-channel."""
+    out = []
+    for c in rgb:
+        x = c * exposure
+        o = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)
+        out.append(max(0.0, min(1.0, o)))
+    return tuple(out)
+
+
+def _tone_map(rgb, exposure, mode="reinhard"):
+    if mode == "aces":
+        return _aces_filmic(rgb, exposure)
+    if mode == "reinhard_lum":
+        return _reinhard_lum(rgb, exposure)
+    return _reinhard(rgb, exposure)
+
+
 def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
                    kf, af, roughness, metallic, ao,
-                   spec_extra=0.0, key_gain=LIGHT_EXPOSURE):
+                   spec_extra=0.0, key_gain=LIGHT_EXPOSURE,
+                   ior=1.5, tone_mode="reinhard"):
     """Linear-space two-light radiance (diffuse + rough specular).
 
     base/key/amb in sRGB [0,1]. `kf`/`af` scale the key/ambient irradiance per
@@ -136,9 +209,9 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
     than scatter) and tints specular via F0. Returns tone-mapped sRGB.
 
     The key light is treated as HDR (×`key_gain`) — direct sunlight is bright —
-    while ambient fill stays at unit gain so shadows keep real depth. Reinhard
-    tone-mapping preserves highlights. With no light (kf=af=0) returns the base
-    albedo unchanged — the reference "unlit" tone.
+    while ambient fill stays at unit gain so shadows keep real depth. `ior`
+    drives dielectric specular strength. `tone_mode` selects the tonemapper.
+    With no light (kf=af=0) returns the base albedo unchanged.
     """
     bl = _srgb_to_linear(base_rgb)
     kl = tuple(srgb_to_linear(c) * key_i * kf * key_gain for c in key_rgb)
@@ -154,7 +227,7 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
     spec = (0.0, 0.0, 0.0)
     smoothness = 1.0 - max(0.0, min(1.0, roughness))
     if smoothness > 1e-4:
-        f0 = _fresnel_f0(metallic, bl)
+        f0 = _fresnel_f0(metallic, bl, ior)
         energy = smoothness * smoothness
         s = SPECULAR_SCALE * energy * (1.0 + spec_extra)
         spec = tuple(
@@ -163,21 +236,22 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
         )
 
     rad = tuple(diff[i] + spec[i] for i in range(3))
-    return _linear_to_srgb(_reinhard(rad, 1.0))
+    return _linear_to_srgb(_tone_map(rad, 1.0, tone_mode))
 
 
-def bounce_radiance(base_rgb, key_rgb, key_i, bounce_intensity,
-                    exposure=1.0):
-    """Key-colored indirect bleed into shadowed areas.
+def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,
+                    exposure=1.0, tone_mode="reinhard"):
+    """Ground-colored indirect bleed into shadowed areas.
 
-    Physically, bounce carries the key light's color (reflected off a nearby
-    surface) into the shadow side — a dim second key light, not a complement.
+    Physically, bounce carries the color of the SURFACE the light reflects off
+    (the ground plane) — not the key. `bounce_rgb` is that ground albedo,
+    `bounce_intensity` its strength. Clamped to shadow value by the caller.
     """
     bl = _srgb_to_linear(base_rgb)
-    kl = tuple(srgb_to_linear(c) * key_i for c in key_rgb)
-    bi = max(0.0, min(1.0, bounce_intensity)) * BOUNCE_FACTOR
-    rad = tuple(bl[i] * kl[i] * bi for i in range(3))
-    return _linear_to_srgb(_reinhard(rad, exposure))
+    gl = tuple(srgb_to_linear(c) * max(0.0, min(1.0, bounce_intensity)) * BOUNCE_FACTOR
+               for c in bounce_rgb)
+    rad = tuple(bl[i] * gl[i] for i in range(3))
+    return _linear_to_srgb(_tone_map(rad, exposure, tone_mode))
 
 
 def hsv_to_oklch(h_deg: float, s: float, v: float) -> Tuple[float, float, float]:

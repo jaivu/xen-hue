@@ -39,6 +39,7 @@ class ApplicationState:
     
     default_light_color   = QColor.fromRgb(255, 243, 225)
     default_ambient_color = QColor.fromRgb(184, 220, 255)
+    default_ground_color  = QColor.fromRgb(255, 235, 210)
     
     def __init__(self, dock_widget: DockWidget, current_color: ManagedColor = None, settings=None):
         krita_instance = Krita.instance()
@@ -62,6 +63,9 @@ class ApplicationState:
             q_to_managed_color(self.canvas, self.default_ambient_color),
             0.20
         )
+        self.__ground_color = q_to_managed_color(
+            self.canvas, self.default_ground_color
+        )
 
         self.__color_to_match: ManagedColor = None
         self.__saved_colors     = []
@@ -81,6 +85,14 @@ class ApplicationState:
         # Advanced material properties
         self.__subsurface_scattering = 0.0
         self.__ao_factor = 1.0
+
+        # Physical lighting: exposure in EV stops (2^EV gain), IOR → dielectric
+        # F0, tonemapper selection, and Kelvin temperature + tint for the key.
+        self.__exposure_ev = 2.32          # ≈ LIGHT_EXPOSURE 5.0
+        self.__ior = 1.5                   # F0 = 0.04
+        self.__tonemap_mode = "reinhard"   # "reinhard" | "reinhard_lum" | "aces"
+        self.__light_temp_k = 5500.0
+        self.__light_tint = 0.0
 
         # Material v3: behavioral multipliers
         self.__shadow_chroma_compression = 1.0
@@ -195,6 +207,54 @@ class ApplicationState:
     @ao_factor.setter
     def ao_factor(self, value: float):
         self.__ao_factor = max(0.0, min(1.0, value))
+
+    @property
+    def ground_color(self) -> ManagedColor:
+        return self.__ground_color
+
+    @ground_color.setter
+    def ground_color(self, value: ManagedColor):
+        self.__ground_color = value
+
+    @property
+    def exposure_ev(self) -> float:
+        return self.__exposure_ev
+
+    @exposure_ev.setter
+    def exposure_ev(self, value: float):
+        self.__exposure_ev = max(0.0, min(6.0, float(value)))
+
+    @property
+    def ior(self) -> float:
+        return self.__ior
+
+    @ior.setter
+    def ior(self, value: float):
+        self.__ior = max(1.0, min(2.5, float(value)))
+
+    @property
+    def tonemap_mode(self) -> str:
+        return self.__tonemap_mode
+
+    @tonemap_mode.setter
+    def tonemap_mode(self, value: str):
+        self.__tonemap_mode = value if value in ("reinhard", "reinhard_lum", "aces") else "reinhard"
+
+    @property
+    def light_temp_k(self) -> float:
+        return self.__light_temp_k
+
+    @light_temp_k.setter
+    def light_temp_k(self, value: float):
+        self.__light_temp_k = max(1000.0, min(20000.0, float(value)))
+
+    @property
+    def light_tint(self) -> float:
+        return self.__light_tint
+
+    @light_tint.setter
+    def light_tint(self, value: float):
+        self.__light_tint = max(-1.0, min(1.0, float(value)))
 
     @property
     def shadow_chroma_compression(self) -> float:
@@ -695,6 +755,15 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "amb_b", str(ab))
             k.writeSetting(SETTINGS_KEY, "amb_i", str(self.__ambient_light.intensity))
             k.writeSetting(SETTINGS_KEY, "bounce_i", str(self.__bounce_intensity))
+            gr, gg, gb, _ = get_managed_color_comps(self.__ground_color)
+            k.writeSetting(SETTINGS_KEY, "ground_r", str(gr))
+            k.writeSetting(SETTINGS_KEY, "ground_g", str(gg))
+            k.writeSetting(SETTINGS_KEY, "ground_b", str(gb))
+            k.writeSetting(SETTINGS_KEY, "exposure_ev", str(self.__exposure_ev))
+            k.writeSetting(SETTINGS_KEY, "ior", str(self.__ior))
+            k.writeSetting(SETTINGS_KEY, "tonemap_mode", self.__tonemap_mode)
+            k.writeSetting(SETTINGS_KEY, "light_temp_k", str(self.__light_temp_k))
+            k.writeSetting(SETTINGS_KEY, "light_tint", str(self.__light_tint))
             k.writeSetting(SETTINGS_KEY, "roughness", str(self.__surface_roughness))
             k.writeSetting(SETTINGS_KEY, "metallic", str(self.__metallic))
             k.writeSetting(SETTINGS_KEY, "hue_shift_amt", str(self.__hue_shift_amount))
@@ -784,6 +853,15 @@ class ApplicationState:
             ab    = float(k.readSetting(SETTINGS_KEY, "amb_b", str(da.blueF())))
             amb_i = float(k.readSetting(SETTINGS_KEY, "amb_i", "0.20"))
             self.__bounce_intensity = float(k.readSetting(SETTINGS_KEY, "bounce_i", "0.20"))
+            gr = float(k.readSetting(SETTINGS_KEY, "ground_r", str(self.default_ground_color.redF())))
+            gg = float(k.readSetting(SETTINGS_KEY, "ground_g", str(self.default_ground_color.greenF())))
+            gb = float(k.readSetting(SETTINGS_KEY, "ground_b", str(self.default_ground_color.blueF())))
+            self.__exposure_ev = max(0.0, min(6.0, float(k.readSetting(SETTINGS_KEY, "exposure_ev", "2.32"))))
+            self.__ior = max(1.0, min(2.5, float(k.readSetting(SETTINGS_KEY, "ior", "1.5"))))
+            _tm = k.readSetting(SETTINGS_KEY, "tonemap_mode", "reinhard")
+            self.__tonemap_mode = _tm if _tm in ("reinhard", "reinhard_lum", "aces") else "reinhard"
+            self.__light_temp_k = max(1000.0, min(20000.0, float(k.readSetting(SETTINGS_KEY, "light_temp_k", "5500.0"))))
+            self.__light_tint = max(-1.0, min(1.0, float(k.readSetting(SETTINGS_KEY, "light_tint", "0.0"))))
             self.__surface_roughness = float(k.readSetting(SETTINGS_KEY, "roughness", "0.5"))
             self.__metallic = float(k.readSetting(SETTINGS_KEY, "metallic", "0.0"))
             self.__hue_shift_amount = float(k.readSetting(SETTINGS_KEY, "hue_shift_amt", "0.35"))
@@ -833,6 +911,9 @@ class ApplicationState:
             )
             self.__ambient_light = Light(
                 q_to_managed_color(self.canvas, QColor.fromRgbF(ar, ag, ab)), amb_i
+            )
+            self.__ground_color = q_to_managed_color(
+                self.canvas, QColor.fromRgbF(gr, gg, gb)
             )
 
             # Load shortcuts

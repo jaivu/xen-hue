@@ -554,3 +554,9 @@ class App:
         self._state.ambient_light.color = managed_color
         self.save_settings()
         return managed_color
+
+    def try_update_ground_light(self) -> ManagedColor:
+        managed_color = self.intent_color()
+        self._state.ground_color = managed_color
+        self.save_settings()
+        return managed_color
