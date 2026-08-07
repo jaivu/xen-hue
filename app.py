@@ -136,6 +136,56 @@ class App:
     def highlight_expansion(self, value: float):
         self._state.highlight_expansion = value
 
+    # ── Physical Lighting (delegated) ─────────────────────────────────────
+
+    @property
+    def ground_color(self) -> ManagedColor:
+        return self._state.ground_color
+
+    @ground_color.setter
+    def ground_color(self, value: ManagedColor):
+        self._state.ground_color = value
+
+    @property
+    def exposure_ev(self) -> float:
+        return self._state.exposure_ev
+
+    @exposure_ev.setter
+    def exposure_ev(self, value: float):
+        self._state.exposure_ev = value
+
+    @property
+    def ior(self) -> float:
+        return self._state.ior
+
+    @ior.setter
+    def ior(self, value: float):
+        self._state.ior = value
+
+    @property
+    def tonemap_mode(self) -> str:
+        return self._state.tonemap_mode
+
+    @tonemap_mode.setter
+    def tonemap_mode(self, value: str):
+        self._state.tonemap_mode = value
+
+    @property
+    def light_temp_k(self) -> float:
+        return self._state.light_temp_k
+
+    @light_temp_k.setter
+    def light_temp_k(self, value: float):
+        self._state.light_temp_k = value
+
+    @property
+    def light_tint(self) -> float:
+        return self._state.light_tint
+
+    @light_tint.setter
+    def light_tint(self, value: float):
+        self._state.light_tint = value
+
     @property
     def active_category(self) -> str:
         return self._state.active_category
