@@ -4,11 +4,9 @@ Handles the color rendering pipeline and color mix computation.
 """
 
 try:
-    from ..lib_xen import saturation_shift, hue_shift_uv, to_hsv
+    from ..lib_xen import hue_shift_uv, to_hsv
 except ImportError:
     to_hsv = None
-    def saturation_shift(rgb, s):
-        return rgb
     def hue_shift_uv(rgb, h):
         return rgb
 
@@ -18,12 +16,28 @@ from ..core.utils import (
     copy_managed_color,
 )
 
-from .color_kernel import light_radiance, bounce_radiance
+from .color_kernel import (
+    light_radiance,
+    bounce_radiance,
+    rgb_to_oklch,
+    oklch_to_rgb,
+    gamut_max_chroma,
+)
 
 # Below this HSLuv chroma a local color is treated as neutral gray: it must
 # stay achromatic through shadow/illumination, so gray locals don't pick up
 # phantom chroma (sat boost / SSS warm tint) and render as brown.
 NEUTRAL_CHROMA = 0.12
+
+# Shadow lightening floor (fraction of the local's OKLCH lightness). The
+# ambient-only multiply pulls shadows near-black, and sRGB cannot hold chroma
+# at near-black lightness — that is the "muddy shadow". Lifting to this floor
+# keeps the shadow a readable, colorful dark instead.
+SHADOW_LIFT_FLOOR = 0.55
+
+# Fraction of the sRGB gamut-max chroma (at the lifted shadow lightness) the
+# shadow is pushed to, so it reads as a rich dark rather than a grey one.
+SHADOW_CHROMA_RICH = 0.8
 
 
 class ColorEngine:
@@ -119,9 +133,19 @@ class ColorEngine:
             sh_b = max(0.0, sh_b * boost * (1.0 - sss_curve * 0.10))
 
         if local_s > NEUTRAL_CHROMA:
-            sat_boost = min(1.0, (local_s + (1.0 - amb_i) * 0.15)
-                            * (1.0 - metallic_curve * 0.8))
-            sh_r, sh_g, sh_b = saturation_shift((sh_r, sh_g, sh_b), sat_boost)
+            # Chroma-preserving shadow. The ambient multiply darkens toward
+            # black, and sRGB's low-lightness gamut cannot hold chroma there —
+            # that is the muddy shadow. Lift toward a floor and push chroma to
+            # a fraction of the gamut max at that lightness, keeping the
+            # sky-tinted hue from the physical multiply. Metals stay dark and
+            # low-chroma (they absorb diffuse light).
+            Lb, _, _ = rgb_to_oklch(r, g, b)
+            Ls, Hs, Cs = rgb_to_oklch(sh_r, sh_g, sh_b)
+            metallic_atten = 1.0 - metallic_curve * 0.8
+            lift = max(Ls, Lb * SHADOW_LIFT_FLOOR * metallic_atten)
+            target_c = gamut_max_chroma(lift, Hs) * SHADOW_CHROMA_RICH * metallic_atten
+            if lift > Ls + 1e-6 or target_c > Cs + 1e-6:
+                sh_r, sh_g, sh_b = oklch_to_rgb(lift, target_c, Hs)
 
         if self.state.hue_shift_amount > 0.01 and local_s > NEUTRAL_CHROMA:
             strength = self.state.hue_shift_amount ** 1.6
