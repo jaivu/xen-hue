@@ -4,11 +4,9 @@ Handles the color rendering pipeline and color mix computation.
 """
 
 try:
-    from ..lib_xen import value_shift, saturation_shift, hue_shift_uv, to_hsv
+    from ..lib_xen import saturation_shift, hue_shift_uv, to_hsv
 except ImportError:
     to_hsv = None
-    def value_shift(rgb, v):
-        return rgb
     def saturation_shift(rgb, s):
         return rgb
     def hue_shift_uv(rgb, h):
@@ -138,17 +136,13 @@ class ColorEngine:
         set_managed_color_comps(shadow_color, [sh_r, sh_g, sh_b, a])
 
         # ── Bounce ────────────────────────────────────────────────────────────
-        # Ground-colored indirect bleed into shadow, clamped to the shadow value.
-        # Exposed at the same gain as the key light so the fill is at least as
-        # bright as the ambient shadow — the clamp then tints the shadow.
+        # Ground-colored indirect bleed into the shadow. Exposed at the same
+        # gain as the key light so it reads as light reflecting up (brighter
+        # than the ambient-only shadow), tinted by the ground color.
         bo_r, bo_g, bo_b = bounce_radiance(
             (r, g, b), ground_rgb, self.state.bounce_intensity,
             exposure=key_gain, tone_mode=tone_mode,
         )
-        _, _, sh_v = to_hsv((sh_r, sh_g, sh_b))
-        _, _, bo_v = to_hsv((bo_r, bo_g, bo_b))
-        if bo_v > sh_v:
-            bo_r, bo_g, bo_b = value_shift((bo_r, bo_g, bo_b), sh_v)
         bounce_color = copy_managed_color(managed_color)
         set_managed_color_comps(bounce_color, [bo_r, bo_g, bo_b, a])
 

@@ -245,7 +245,8 @@ def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,
 
     Physically, bounce carries the color of the SURFACE the light reflects off
     (the ground plane) — not the key. `bounce_rgb` is that ground albedo,
-    `bounce_intensity` its strength. Clamped to shadow value by the caller.
+    `bounce_intensity` its strength. Exposed at the same gain as the key light
+    so the fill reads as light reflecting up, brighter than the ambient shadow.
     """
     bl = _srgb_to_linear(base_rgb)
     gl = tuple(srgb_to_linear(c) * max(0.0, min(1.0, bounce_intensity)) * BOUNCE_FACTOR
