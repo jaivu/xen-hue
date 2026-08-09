@@ -8,12 +8,22 @@ Focus: equation coefficients and perceptual amplitude only.
 """
 
 import math
+import sys
+import types
 import importlib.util
 from typing import Dict, List, Tuple
 
 # ── Load engine ─────────────────────────────────────────────────────────
-spec = importlib.util.spec_from_file_location("hje", "compute/hue_journey_engine.py")
+_pkg = types.ModuleType("compute")
+_pkg.__path__ = ["compute"]
+sys.modules["compute"] = _pkg
+_spec_ck = importlib.util.spec_from_file_location("compute.color_kernel", "compute/color_kernel.py")
+_ck = importlib.util.module_from_spec(_spec_ck)
+sys.modules["compute.color_kernel"] = _ck
+_spec_ck.loader.exec_module(_ck)
+spec = importlib.util.spec_from_file_location("compute.hue_journey_engine", "compute/hue_journey_engine.py")
 hje = importlib.util.module_from_spec(spec)
+sys.modules["compute.hue_journey_engine"] = hje
 spec.loader.exec_module(hje)
 
 spec_m = importlib.util.spec_from_file_location("models", "core/models.py")
@@ -167,7 +177,7 @@ def get_zones(anchor, params, steps=16):
 
 def make_params(**overrides):
     defaults = dict(
-        roughness=0.5, metallic=0.0, subsurface=0.0,
+        roughness=0.5, metallic=0.0, subsurface_scattering=0.0,
         shadow_chroma_compression=1.0, highlight_expansion=1.0,
         hue_shift_amount=0.35, warm_cool_bias=0.0,
         light_dir=0.5, shadow_strength=0.5, bounce_strength=0.3,
@@ -202,7 +212,7 @@ def audit_journey_amplitude():
     zones = get_zones(anchor, params)
     
     print(f"\n  Anchor: red {anchor}")
-    print(f"  Material: default (roughness=0.5, metallic=0, subsurface=0)\n")
+    print(f"  Material: default (roughness=0.5, metallic=0, subsurface_scattering=0)\n")
     
     print(f"  {'Transition':<25s} {'ΔE2000':>8s} {'Perceptual':>15s}")
     print(f"  {'-'*25} {'-'*8} {'-'*15}")
@@ -233,7 +243,7 @@ def audit_journey_amplitude():
         params = make_params(
             roughness=profile.roughness,
             metallic=profile.metallic,
-            subsurface=profile.subsurface_scattering,
+            subsurface_scattering=profile.subsurface_scattering,
             shadow_chroma_compression=profile.shadow_chroma_compression,
             highlight_expansion=profile.highlight_expansion,
             hue_shift_amount=profile.hue_shift_amount,
@@ -273,7 +283,7 @@ def audit_parameter_amplitude():
     params_to_test = [
         ("roughness", "roughness"),
         ("metallic", "metallic"),
-        ("subsurface", "subsurface"),
+        ("subsurface_scattering", "subsurface_scattering"),
         ("shadow_chroma_compression", "shadow_chroma_compression"),
         ("highlight_expansion", "highlight_expansion"),
         ("warm_cool_bias", "warm_cool_bias"),
@@ -334,7 +344,7 @@ def audit_hue_travel():
             params = make_params(
                 roughness=profile.roughness,
                 metallic=profile.metallic,
-                subsurface=profile.subsurface_scattering,
+                subsurface_scattering=profile.subsurface_scattering,
                 shadow_chroma_compression=profile.shadow_chroma_compression,
                 highlight_expansion=profile.highlight_expansion,
                 hue_shift_amount=profile.hue_shift_amount,
@@ -391,7 +401,7 @@ def audit_chroma_travel():
             params = make_params(
                 roughness=profile.roughness,
                 metallic=profile.metallic,
-                subsurface=profile.subsurface_scattering,
+                subsurface_scattering=profile.subsurface_scattering,
                 shadow_chroma_compression=profile.shadow_chroma_compression,
                 highlight_expansion=profile.highlight_expansion,
                 hue_shift_amount=profile.hue_shift_amount,
@@ -441,7 +451,7 @@ def audit_lightness_travel():
             params = make_params(
                 roughness=profile.roughness,
                 metallic=profile.metallic,
-                subsurface=profile.subsurface_scattering,
+                subsurface_scattering=profile.subsurface_scattering,
                 shadow_chroma_compression=profile.shadow_chroma_compression,
                 highlight_expansion=profile.highlight_expansion,
                 hue_shift_amount=profile.hue_shift_amount,
@@ -491,7 +501,7 @@ def audit_perceptual_targets():
             for anchor_name, anchor in ANCHORS.items():
                 params1 = make_params(
                     roughness=p1.roughness, metallic=p1.metallic,
-                    subsurface=p1.subsurface_scattering,
+                    subsurface_scattering=p1.subsurface_scattering,
                     shadow_chroma_compression=p1.shadow_chroma_compression,
                     highlight_expansion=p1.highlight_expansion,
                     hue_shift_amount=p1.hue_shift_amount,
@@ -499,7 +509,7 @@ def audit_perceptual_targets():
                 )
                 params2 = make_params(
                     roughness=p2.roughness, metallic=p2.metallic,
-                    subsurface=p2.subsurface_scattering,
+                    subsurface_scattering=p2.subsurface_scattering,
                     shadow_chroma_compression=p2.shadow_chroma_compression,
                     highlight_expansion=p2.highlight_expansion,
                     hue_shift_amount=p2.hue_shift_amount,
@@ -567,7 +577,7 @@ def audit_coefficient_analysis():
     param_ranges = {
         "roughness": (0.0, 1.0),
         "metallic": (0.0, 1.0),
-        "subsurface": (0.0, 1.0),
+        "subsurface_scattering": (0.0, 1.0),
         "shadow_chroma_compression": (0.0, 2.0),
         "highlight_expansion": (0.0, 2.0),
         "warm_cool_bias": (-0.5, 0.5),

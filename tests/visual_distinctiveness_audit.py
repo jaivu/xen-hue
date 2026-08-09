@@ -8,6 +8,8 @@ Output: Pure data analysis of generated colors. No equation analysis.
 """
 
 import math
+import sys
+import types
 import importlib.util
 from collections import defaultdict
 from typing import Dict, List, Tuple
@@ -16,8 +18,17 @@ from typing import Dict, List, Tuple
 _ENGINE_PATH = "compute/hue_journey_engine.py"
 _MODELS_PATH = "core/models.py"
 
-spec = importlib.util.spec_from_file_location("hje", _ENGINE_PATH)
+_pkg = types.ModuleType("compute")
+_pkg.__path__ = ["compute"]
+sys.modules["compute"] = _pkg
+_spec_ck = importlib.util.spec_from_file_location("compute.color_kernel", "compute/color_kernel.py")
+_ck = importlib.util.module_from_spec(_spec_ck)
+sys.modules["compute.color_kernel"] = _ck
+_spec_ck.loader.exec_module(_ck)
+
+spec = importlib.util.spec_from_file_location("compute.hue_journey_engine", _ENGINE_PATH)
 hje = importlib.util.module_from_spec(spec)
+sys.modules["compute.hue_journey_engine"] = hje
 spec.loader.exec_module(hje)
 
 spec2 = importlib.util.spec_from_file_location("models", _MODELS_PATH)
@@ -138,7 +149,7 @@ def compute_all_journeys():
             params = hje.HueJourneyParams(
                 roughness=profile.roughness,
                 metallic=profile.metallic,
-                subsurface=profile.subsurface_scattering,
+                subsurface_scattering=profile.subsurface_scattering,
                 shadow_chroma_compression=profile.shadow_chroma_compression,
                 highlight_expansion=profile.highlight_expansion,
                 hue_shift_amount=profile.hue_shift_amount,

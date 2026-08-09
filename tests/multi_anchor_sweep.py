@@ -22,10 +22,21 @@ import importlib.util
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import types as _types
+_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_pkg = _types.ModuleType("compute")
+_pkg.__path__ = [os.path.join(_root, "compute")]
+sys.modules["compute"] = _pkg
+_spec_ck = importlib.util.spec_from_file_location(
+    "compute.color_kernel", os.path.join(_root, "compute", "color_kernel.py"))
+_ck = importlib.util.module_from_spec(_spec_ck)
+sys.modules["compute.color_kernel"] = _ck
+_spec_ck.loader.exec_module(_ck)
+
 spec_hje = importlib.util.spec_from_file_location(
-    'hje', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                         'compute', 'hue_journey_engine.py'))
+    "compute.hue_journey_engine", os.path.join(_root, "compute", "hue_journey_engine.py"))
 hje = importlib.util.module_from_spec(spec_hje)
+sys.modules["compute.hue_journey_engine"] = hje
 spec_hje.loader.exec_module(hje)
 
 spec_m = importlib.util.spec_from_file_location(
@@ -127,14 +138,14 @@ def get_pair_de(anchor, m1_key, m2_key):
     p2 = MATERIAL_FLAT[m2_key]
     jp1 = hje.HueJourneyParams(
         roughness=p1.roughness, metallic=p1.metallic,
-        subsurface=p1.subsurface_scattering,
+        subsurface_scattering=p1.subsurface_scattering,
         shadow_chroma_compression=p1.shadow_chroma_compression,
         highlight_expansion=p1.highlight_expansion,
         hue_shift_amount=p1.hue_shift_amount,
         warm_cool_bias=p1.hue_shift_warmth, steps=16)
     jp2 = hje.HueJourneyParams(
         roughness=p2.roughness, metallic=p2.metallic,
-        subsurface=p2.subsurface_scattering,
+        subsurface_scattering=p2.subsurface_scattering,
         shadow_chroma_compression=p2.shadow_chroma_compression,
         highlight_expansion=p2.highlight_expansion,
         hue_shift_amount=p2.hue_shift_amount,

@@ -5,12 +5,22 @@ Determines which of two contradictory audits reflects reality.
 """
 
 import math
+import sys
+import types
 import importlib.util
 from typing import Dict, List, Tuple
 
 # ── Load engine and models ──────────────────────────────────────────────
-spec = importlib.util.spec_from_file_location("hje", "compute/hue_journey_engine.py")
+_pkg = types.ModuleType("compute")
+_pkg.__path__ = ["compute"]
+sys.modules["compute"] = _pkg
+_spec_ck = importlib.util.spec_from_file_location("compute.color_kernel", "compute/color_kernel.py")
+_ck = importlib.util.module_from_spec(_spec_ck)
+sys.modules["compute.color_kernel"] = _ck
+_spec_ck.loader.exec_module(_ck)
+spec = importlib.util.spec_from_file_location("compute.hue_journey_engine", "compute/hue_journey_engine.py")
 hje = importlib.util.module_from_spec(spec)
+sys.modules["compute.hue_journey_engine"] = hje
 spec.loader.exec_module(hje)
 
 spec_m = importlib.util.spec_from_file_location("models", "core/models.py")
@@ -161,7 +171,7 @@ def get_zones(anchor, params, steps=16):
 def make_params(profile):
     return hje.HueJourneyParams(
         roughness=profile.roughness, metallic=profile.metallic,
-        subsurface=profile.subsurface_scattering,
+        subsurface_scattering=profile.subsurface_scattering,
         shadow_chroma_compression=profile.shadow_chroma_compression,
         highlight_expansion=profile.highlight_expansion,
         hue_shift_amount=profile.hue_shift_amount,
@@ -464,8 +474,8 @@ def section_5(data):
 
     test_pairs = [
         ("gold", "copper", "Metals — warm reflectors"),
-        ("oak", "pine", "Wood — same category"),
-        ("cotton", "sand", "Cross-category — rough absorbers"),
+        ("oak", "walnut", "Wood — same category"),
+        ("cotton", "wool", "Cloth — same category"),
         ("skin_light", "skin_dark", "Skin — same category, different tone"),
     ]
 

@@ -20,7 +20,7 @@ except ImportError:
         QPainter, QColor, QImage, QPen, QBrush
     )
 
-from ...compute.oklch import rgb_to_oklch, oklch_to_rgb_clipped
+from ...compute.color_kernel import rgb_to_oklch, oklch_to_rgb_clipped
 
 try:
     import numpy as np

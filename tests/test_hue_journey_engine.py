@@ -6,10 +6,25 @@ import unittest
 from pathlib import Path
 
 _ENGINE_PATH = Path(__file__).resolve().parents[1] / "compute" / "hue_journey_engine.py"
-import importlib.util
+import importlib.util, types
 
-_spec = importlib.util.spec_from_file_location("hue_journey_engine", str(_ENGINE_PATH))
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT))
+
+_pkg = types.ModuleType("compute")
+_pkg.__path__ = [str(_ROOT / "compute")]
+sys.modules["compute"] = _pkg
+
+_ck_spec = importlib.util.spec_from_file_location(
+    "compute.color_kernel", str(_ROOT / "compute" / "color_kernel.py"))
+_ck = importlib.util.module_from_spec(_ck_spec)
+sys.modules["compute.color_kernel"] = _ck
+_ck_spec.loader.exec_module(_ck)
+
+_spec = importlib.util.spec_from_file_location(
+    "compute.hue_journey_engine", str(_ENGINE_PATH))
 _hje = importlib.util.module_from_spec(_spec)
+sys.modules["compute.hue_journey_engine"] = _hje
 _spec.loader.exec_module(_hje)
 
 HueJourneyParams = _hje.HueJourneyParams
@@ -71,8 +86,8 @@ class TestGenerateHueJourney(unittest.TestCase):
     def test_different_materials_differ(self):
         """Different material property combos produce different journeys."""
         anchor = (0.5, 0.15, 2.5)
-        p1 = HueJourneyParams(roughness=0.1, metallic=0.0, subsurface=0.0, steps=8)
-        p2 = HueJourneyParams(roughness=0.5, metallic=0.8, subsurface=0.0, steps=8)
+        p1 = HueJourneyParams(roughness=0.1, metallic=0.0, subsurface_scattering=0.0, steps=8)
+        p2 = HueJourneyParams(roughness=0.5, metallic=0.8, subsurface_scattering=0.0, steps=8)
         r1 = generate_hue_journey(anchor, p1)
         r2 = generate_hue_journey(anchor, p2)
         self.assertNotEqual(r1, r2)
@@ -87,7 +102,7 @@ class TestGenerateHueJourney(unittest.TestCase):
                         params = HueJourneyParams(
                             light_dir=ld, shadow_strength=ss,
                             bounce_strength=bs, warm_cool_bias=wb,
-                            roughness=0.5, metallic=0.5, subsurface=0.5,
+                            roughness=0.5, metallic=0.5, subsurface_scattering=0.5,
                             steps=4,
                         )
                         result = generate_hue_journey(anchor, params)
@@ -132,8 +147,8 @@ class TestGenerateHueJourney(unittest.TestCase):
     def test_subsurface_warms_light(self):
         """Higher subsurface should produce warmer (higher hue angle) highlights."""
         anchor = (0.5, 0.15, 2.5)
-        p_low = HueJourneyParams(subsurface=0.0, steps=10)
-        p_high = HueJourneyParams(subsurface=0.9, steps=10)
+        p_low = HueJourneyParams(subsurface_scattering=0.0, steps=10)
+        p_high = HueJourneyParams(subsurface_scattering=0.9, steps=10)
         low = generate_hue_journey(anchor, p_low)
         high = generate_hue_journey(anchor, p_high)
         self.assertGreater(high[0][2], low[0][2],
