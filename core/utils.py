@@ -8,9 +8,6 @@ except:
 import time
 from krita import ManagedColor, Canvas
 
-class UnimplementedError(Exception):
-    pass
-
 class Light():
     def __init__(self, color: ManagedColor, intensity: float = 0.1):
         self.__color = color
@@ -58,6 +55,12 @@ def parse_color(array):
 def q_to_managed_color(canvas: Canvas, qcolor: QColor):
     return ManagedColor.fromQColor(qcolor, canvas)
 
+def rgba_to_managed_color(canvas: Canvas, r: float, g: float, b: float, a: float = 1.0):
+    """Create a ManagedColor from sRGB floats (0-1) via the verified
+    ManagedColor.fromQColor path. Note: Canvas.createColor is NOT part of the
+    PyKrita API, so it must never be used to reify a color."""
+    return ManagedColor.fromQColor(QColor.fromRgbF(r, g, b, a), canvas)
+
 def managed_to_q_color(canvas: Canvas, managedcolor: ManagedColor):
     return managedcolor.colorForCanvas(canvas)
 
@@ -76,16 +79,16 @@ def get_managed_color_comps(color):
     if isinstance(color, (list, tuple)):
         return tuple(color)
     color_comps = color.componentsOrdered()
-
-    if len(color_comps) > 2:
-        r, g, b, a = color_comps
-    else:
-        r = color_comps[0]
-        g = color_comps[0]
-        b = color_comps[0]
-        a = color_comps[1]
-
-    return (r, g, b, a)
+    n = len(color_comps)
+    if n >= 4:
+        return (color_comps[0], color_comps[1], color_comps[2], color_comps[3])
+    if n == 3:
+        return (color_comps[0], color_comps[1], color_comps[2], 1.0)
+    if n == 2:
+        return (color_comps[0], color_comps[0], color_comps[0], color_comps[1])
+    if n == 1:
+        return (color_comps[0], color_comps[0], color_comps[0], 1.0)
+    return (0.5, 0.5, 0.5, 1.0)
 
 def set_managed_color_comps(color: ManagedColor, comps: list[float]) -> ManagedColor:
     r, g, b, a = comps

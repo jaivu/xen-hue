@@ -1,9 +1,7 @@
 try:
-    from PyQt6.QtCore import Qt, QObject, QTimer, QSize
-    from PyQt6.QtWidgets import QPushButton
+    from PyQt6.QtCore import QObject, QTimer, QSize
 except:
-    from PyQt5.QtCore import Qt, QObject, QTimer, QSize
-    from PyQt5.QtWidgets import QPushButton
+    from PyQt5.QtCore import QObject, QTimer, QSize
 
 
 EXTRA_CSS = """

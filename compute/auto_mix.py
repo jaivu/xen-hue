@@ -152,6 +152,29 @@ def _is_empty_canvas_at(document, x, y):
         return True
 
 
+def _is_empty_canvas_below(document, x, y):
+    """Return True if the node directly below the active node has no paint
+    at (x,y). Smudge sources its color from the layer below the active node,
+    so it must check that layer rather than the composite projection."""
+    try:
+        x = max(0, min(x, document.width() - 1))
+        y = max(0, min(y, document.height() - 1))
+        node = document.activeNode()
+        if node is None:
+            return True
+        from .value_colorize import get_layer_below
+        below = get_layer_below(node)
+        if below is None:
+            return True
+        data = below.pixelData(x, y, 1, 1)
+        if data is None or len(data) < 4:
+            return True
+        _, _, _, a = struct.unpack("BBBB", data[:4])
+        return a < _EMPTY_THRESHOLD
+    except Exception:
+        return True
+
+
 def _get_q_view(view):
     try:
         window = view.window()
@@ -327,6 +350,11 @@ class AutoMixEngine(QObject):
         self._pen_local_pos = None
         self._pen_is_tablet = False  # True once a tablet event starts a session
 
+        # Stroke-active: True only while the user is actually painting
+        # (mouse button / pen tip down). Smudge must not auto-pick the canvas
+        # color into the FG while merely hovering.
+        self._stroke_active = False
+
         # Per-dab cache
         self._dab_cache_canvas_rgb = None
         self._dab_cache_result_rgb = None
@@ -383,8 +411,17 @@ class AutoMixEngine(QObject):
 
     def _on_canvas_leave(self):
         """Restore FG to shadow when mouse leaves canvas (KritaColorPlus pattern)."""
+        try:
+            from ..core.debug import debug_log
+            debug_log("[XEN-HUE _on_canvas_leave]",
+                      "mode=", self._mode,
+                      "value_colorize=", self._value_colorize,
+                      "base=", self._base_color_rgb)
+        except Exception:
+            pass
         self._pen_local_pos = None
         self._pen_is_tablet = False
+        self._stroke_active = False
         self._smudge_color = None
         self._smudge_preview_rgb = None
         self._hide_preview()
@@ -441,7 +478,7 @@ class AutoMixEngine(QObject):
         if not self.smudge_mode:
             self._hide_preview()
             return
-        if _is_empty_canvas_at(document, cx, cy):
+        if _is_empty_canvas_below(document, cx, cy):
             self._hide_preview()
             return
         saved_radius = self._mix_radius
@@ -452,7 +489,7 @@ class AutoMixEngine(QObject):
                 self._mix_radius = max(1, int(bs // 6))
         except Exception:
             self._mix_radius = 1
-        sample = self._sample_area(document, cx, cy)
+        sample = self._sample_area_below(document, cx, cy)
         self._mix_radius = saved_radius
         if sample is None:
             self._hide_preview()
@@ -462,7 +499,7 @@ class AutoMixEngine(QObject):
             self._hide_preview()
             return
 
-        from_color = self._smudge_color or self._base_color_rgb or (r, g, b)
+        from_color = self._smudge_color or (r, g, b)
         eff_strength = self._mix_strength / 100.0
         if self._current_velocity > 200:
             fade = max(0.3, 1.0 - (self._current_velocity - 200) / 2000)
@@ -537,6 +574,33 @@ class AutoMixEngine(QObject):
         except Exception:
             self._hide_preview()
 
+    def refresh_preview_now(self):
+        """Immediately show the smudge preview at the current cursor position.
+
+        Called when smudge is toggled on so the color under the brush appears
+        right away instead of waiting for the next timer tick.
+        """
+        if not self.smudge_mode:
+            self._hide_preview()
+            return
+        try:
+            document = _get_document()
+            if document is None:
+                self._hide_preview()
+                return
+            canvas = self._app.canvas
+            if canvas is None:
+                self._hide_preview()
+                return
+            pos = _get_cursor_canvas_pos(canvas, doc=document)
+            if pos is None:
+                self._hide_preview()
+                return
+            cx, cy = pos
+            self._update_smudge_preview(document, cx, cy)
+        except Exception:
+            self._hide_preview()
+
     def _capture_pen_pos(self, event):
         """Store the pen's widget-local position from a canvas event.
 
@@ -587,6 +651,12 @@ class AutoMixEngine(QObject):
                         self._eyedrop_at_cursor(event.pos())
                 elif is_left and self._mode == "dab" and self._base_color_rgb is not None and not self.smudge_mode:
                     self._stroke_start_mix()
+                if is_left:
+                    self._stroke_active = True
+            elif etype in (_QEvent.Type.MouseButtonRelease, _QEvent.Type.TabletRelease):
+                self._stroke_active = False
+            elif etype == _QEvent.Type.TabletPress:
+                self._stroke_active = True
         except Exception:
             import traceback
             traceback.print_exc()
@@ -668,6 +738,38 @@ class AutoMixEngine(QObject):
         except Exception:
             return None
 
+    def refresh_base_from_fg(self):
+        """Detect an external foreground change (e.g. Ctrl+Click canvas pick)
+        and update the base color so the plugin's intent follows immediately.
+
+        Standalone version of the FG-watch block in _tick so the plugin's sync
+        loop can run it before reading the artist's intent — otherwise the
+        stale base shields the pick for one or more poll cycles. No-op unless
+        a genuine pick happened. Returns True when the base was updated.
+        """
+        if self._mode == "off" and not self._value_colorize:
+            return False
+        if self._is_mixing or self.suppress_mixing:
+            return False
+        current_fg = self._read_fg_rgb()
+        if current_fg is None:
+            return False
+        if self._base_color_rgb is None:
+            self._base_color_rgb = current_fg
+            self._paint_color_rgb = current_fg
+            return True
+        if _color_diff_rgb(current_fg, self._paint_color_rgb) < 50:
+            return False
+        if _color_diff_rgb(current_fg, self._base_color_rgb) < 50:
+            return False
+        self._base_color_rgb = current_fg
+        self._paint_color_rgb = current_fg
+        self._last_fg_rgb = None
+        self._dab_cache_canvas_rgb = None
+        self._dab_cache_result_rgb = None
+        self._dab_cache_cursor_pos = None
+        return True
+
     def _capture_base_color(self):
         """Read FG and store as base_color. Call when user explicitly picks a color."""
         rgb = self._read_fg_rgb()
@@ -684,6 +786,15 @@ class AutoMixEngine(QObject):
     def restore_fg(self):
         """Restore FG to base_color. Safe to call externally."""
         self._smudge_color = None
+
+        try:
+            from ..core.debug import debug_log
+            debug_log("[XEN-HUE restore_fg]",
+                      "mode=", self._mode,
+                      "value_colorize=", self._value_colorize,
+                      "base=", self._base_color_rgb)
+        except Exception:
+            pass
 
         if self._base_color_rgb is None:
             return
@@ -904,35 +1015,23 @@ class AutoMixEngine(QObject):
             if canvas is None:
                 return
 
-            # Preview-only tick when mode is off but smudge is on
+            # Preview-only tick when mode is off and smudge is on but the user
+            # is not painting. While stroking, fall through so standalone smudge
+            # (auto-mix off) actually smears the canvas color into FG.
             if self._mode == "off" and not self._value_colorize:
-                if self.smudge_mode:
-                    self._tick_preview_only()
-                self._tick_active = False
-                return
+                if self.smudge_mode and self._stroke_active:
+                    pass
+                else:
+                    if self.smudge_mode:
+                        self._tick_preview_only()
+                    self._tick_active = False
+                    return
 
             if not self._is_mixing:
-                current_fg = self._read_fg_rgb()
-                if current_fg is not None:
-                    if self._base_color_rgb is None:
-                        self._base_color_rgb = current_fg
-                    elif _color_diff_rgb(current_fg, self._paint_color_rgb) < 50:
-                        # Same as what we wrote — roundtrip artifact, ignore
-                        pass
-                    elif _color_diff_rgb(current_fg, self._base_color_rgb) < 50:
-                        # Same as base (restored FG), ignore
-                        pass
-                    else:
-                        # User actually picked a new color
-                        self._base_color_rgb = current_fg
-                        self._paint_color_rgb = current_fg
-                        self._last_fg_rgb = None
-                        self._dab_cache_canvas_rgb = None
-                        self._dab_cache_result_rgb = None
-                        self._dab_cache_cursor_pos = None
-                
+                self.refresh_base_from_fg()
 
-            if self._base_color_rgb is None:
+
+            if self._base_color_rgb is None and not self.smudge_mode:
                 return
 
             document = _get_document()
@@ -972,9 +1071,13 @@ class AutoMixEngine(QObject):
             if self.smudge_mode:
                 self._update_smudge_preview(document, cx, cy)
 
-            if self._mode == "dab" or self._value_colorize:
+            if self._mode == "dab" or self._value_colorize or self.smudge_mode:
                 if self.smudge_mode:
-                    self._tick_smudge(document, view, canvas, cx, cy, old_pos)
+                    # Only smudge (write mixed canvas color into FG) while
+                    # actually painting — otherwise hovering auto-picks the
+                    # canvas color under the cursor.
+                    if self._stroke_active:
+                        self._tick_smudge(document, view, canvas, cx, cy, old_pos)
                 else:
                     self._tick_dab(document, view, canvas, cx, cy)
 
@@ -1062,8 +1165,8 @@ class AutoMixEngine(QObject):
         self._apply_fg_color(canvas, view, mixed)
 
     def _tick_smudge(self, document, view, canvas, cx, cy, old_pos):
-        # Skip if cursor is over unpainted canvas area
-        if _is_empty_canvas_at(document, cx, cy):
+        # Skip if the layer below the active node has no paint at the cursor
+        if _is_empty_canvas_below(document, cx, cy):
             return
         # Sample area proportional to brush size — adapts to any brush
         saved_radius = self._mix_radius
@@ -1072,7 +1175,7 @@ class AutoMixEngine(QObject):
             self._mix_radius = max(1, int(brush_size // 6))
         except Exception:
             self._mix_radius = 1
-        sample = self._sample_area(document, cx, cy)
+        sample = self._sample_area_below(document, cx, cy)
         self._mix_radius = saved_radius
         if sample is None:
             return
@@ -1177,7 +1280,8 @@ class AutoMixEngine(QObject):
         """Apply material bias to a mixed RGB color.
 
         Delegates to compute/material_bias.py:apply_material_bias().
-        4 validated effects in order: roughness, metallic, sss, ao.
+        6 validated effects in order: roughness, metallic, sss, ao,
+        shadow_chroma_compression, highlight_expansion.
 
         Returns (r, g, b) as 0-255 integer tuple, or mixed_rgb unchanged
         if material_bias module unavailable or material is at defaults.
@@ -1192,11 +1296,15 @@ class AutoMixEngine(QObject):
         metallic = app.metallic
         sss = app.subsurface_scattering
         ao = app.ao_factor
+        shadow_chroma = app.shadow_chroma_compression
+        highlight_exp = app.highlight_expansion
 
         if (roughness == 0.5
                 and metallic == 0.0
                 and sss == 0.0
-                and ao == 1.0):
+                and ao == 1.0
+                and shadow_chroma == 1.0
+                and highlight_exp == 1.0):
             return mixed_rgb
 
         return _apply_material_bias(
@@ -1206,11 +1314,21 @@ class AutoMixEngine(QObject):
             metallic,
             sss,
             ao,
+            shadow_chroma_compression=shadow_chroma,
+            highlight_expansion=highlight_exp,
         )
 
     def _apply_fg_color(self, canvas, view, rgb_tuple):
-        if self._mode != "dab" and not self._value_colorize:
+        if self._mode != "dab" and not self._value_colorize and not self.smudge_mode:
             return
+        try:
+            from ..core.debug import debug_log
+            debug_log("[XEN-HUE _apply_fg_color]",
+                      "mode=", self._mode,
+                      "value_colorize=", self._value_colorize,
+                      "rgb=", tuple(round(float(c), 4) for c in rgb_tuple))
+        except Exception:
+            pass
         try:
             mr, mg, mb = rgb_tuple
             qc = QColor.fromRgbF(mr / 255.0, mg / 255.0, mb / 255.0)
@@ -1256,6 +1374,62 @@ class AutoMixEngine(QObject):
                 pass
         if data is None or len(data) < w * h * 4:
             return None
+
+        r_sum, g_sum, b_sum, a_sum, n = 0, 0, 0, 0, 0
+        r2 = radius * radius
+        for dy in range(0, h, step):
+            for dx in range(0, w, step):
+                sx = x0 + dx - cx
+                sy = y0 + dy - cy
+                if sx * sx + sy * sy > r2:
+                    continue
+                offset = (dy * w + dx) * 4
+                if offset + 3 < len(data):
+                    b_val, g_val, r_val, a_val = struct.unpack("BBBB", data[offset:offset+4])
+                    r_sum += r_val
+                    g_sum += g_val
+                    b_sum += b_val
+                    a_sum += a_val
+                    n += 1
+
+        if n == 0:
+            return None
+        return (r_sum // n, g_sum // n, b_sum // n, a_sum // n)
+
+    def _sample_area_below(self, document, cx, cy):
+        """Average RGB(A) over the mix radius from the node directly below
+        the active node. Smudge picks its color from the layer below the
+        active layer — like a real smudge tool — so the sampled source is the
+        sibling below, not the composite projection. Falls back to the
+        composite when no readable layer exists below."""
+        if self._mix_radius <= 0:
+            return _read_canvas_pixel_below(document, cx, cy)
+
+        radius = self._mix_radius
+        step = max(1, radius // 2)
+
+        x0 = max(0, cx - radius)
+        y0 = max(0, cy - radius)
+        x1 = min(document.width() - 1, cx + radius)
+        y1 = min(document.height() - 1, cy + radius)
+        w = x1 - x0 + 1
+        h = y1 - y0 + 1
+        if w <= 0 or h <= 0:
+            return None
+
+        data = None
+        try:
+            from .value_colorize import get_layer_below
+            node = document.activeNode()
+            if node is not None:
+                below = get_layer_below(node)
+                if below is not None:
+                    data = below.pixelData(x0, y0, w, h)
+        except Exception:
+            pass
+        if data is None or len(data) < w * h * 4:
+            # Fallback: composite projection
+            return self._sample_area(document, cx, cy)
 
         r_sum, g_sum, b_sum, a_sum, n = 0, 0, 0, 0, 0
         r2 = radius * radius

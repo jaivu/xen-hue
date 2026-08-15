@@ -102,7 +102,7 @@ class LocalColorSlot:
     - Clearer code: slot.color, slot.material (vs tuple[0], tuple[1])
     """
 
-    __slots__ = ('color', 'material', 'role', 'name', '_raw_rgba')
+    __slots__ = ('color', 'material', 'role', 'name', '_raw_rgba', 'oklch')
 
     def __init__(
         self,
@@ -111,6 +111,7 @@ class LocalColorSlot:
         role: ColorRole = ColorRole.PRIMARY,
         name: str = "",
         raw_rgba: Optional[tuple] = None,
+        oklch: Optional[tuple] = None,
     ):
         """
         Args:
@@ -119,12 +120,16 @@ class LocalColorSlot:
             role: Semantic role for palette organization
             name: Optional display name
             raw_rgba: Fallback (r,g,b,a) floats in case color is invalid
+            oklch: Canonical (L, hue, C) from the Wada Sanzo atlas, when the
+                   color was sourced from the atlas (preserves the atlas
+                   identity through canvas-space drift)
         """
         self.color = color
         self.material = material
         self.role = role
         self.name = name
         self._raw_rgba = raw_rgba
+        self.oklch = oklch
 
     def has_binding(self) -> bool:
         """True if this local has a material binding attached."""

@@ -2,11 +2,11 @@ from typing import Literal
 try:
     from PyQt6.QtWidgets import QWidget
     from PyQt6.QtGui import QPixmap, QPainter, QColor, QBrush, QPolygon
-    from PyQt6.QtCore import QPoint, Qt 
+    from PyQt6.QtCore import QPoint
 except:
     from PyQt5.QtWidgets import QWidget
     from PyQt5.QtGui import QPixmap, QPainter, QColor, QBrush, QPolygon
-    from PyQt5.QtCore import QPoint, Qt
+    from PyQt5.QtCore import QPoint
 
 from krita import ManagedColor
 
@@ -21,7 +21,6 @@ except ImportError:
     generate_color_gradient = color_shift = value_shift = saturation_shift = None
 
 from ...app import App
-from ...core.utils import UnimplementedError
 
 class RangeSlider(QWidget):
     default_color = ManagedColor("", "", "")

@@ -10,7 +10,6 @@ All functions are stateless. No UI, no persistence, no timers.
 
 import math
 from enum import Enum
-from typing import Optional, Tuple, List
 
 try:
     from ..lib_xen import mix_pigment as _mix_pigment
@@ -18,8 +17,6 @@ except Exception:
     _mix_pigment = None
 
 from .color_kernel import (
-    srgb_to_linear as _srgb_to_linear,
-    linear_to_srgb as _linear_to_srgb,
     rgb_to_oklch as _rgb_to_oklch,
     oklch_to_rgb as _oklch_to_rgb,
     lerp as _lerp,

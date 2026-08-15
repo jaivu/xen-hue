@@ -4,8 +4,6 @@ Provides gray inactive regions, gradient active region, boundary markers,
 animated boundary transitions, and clamped handle behavior.
 """
 
-import math
-
 try:
     from PyQt6.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
                               QPropertyAnimation, QEasingCurve, pyqtProperty,

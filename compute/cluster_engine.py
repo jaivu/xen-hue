@@ -6,10 +6,10 @@ Each cluster becomes a mini Hue Journey with its own anchor.
 
 import math
 import time as _time
-from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from dataclasses import dataclass
+from typing import List, Tuple
 
-from ..prof import P as _P, t as _pt
+from ..prof import P as _P
 
 from .color_kernel import rgb_to_oklch as _rgb_to_oklch_raw
 

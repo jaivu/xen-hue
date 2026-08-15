@@ -54,7 +54,6 @@ from .compute.color_kernel import (
 NEUTRAL_CHROMA = 0.12
 # K/L brush-value nudge: fraction of HSV value applied per press.
 VALUE_NUDGE_STEP = 0.05
-from .compute.hue_journey_engine import generate_hue_journey, HueJourneyParams, oklch_to_srgb
 from .frame_prof import fprof as _fprof
 import math
 import time
@@ -73,6 +72,7 @@ except ImportError:
 
 
 
+from .core.debug import debug_log
 from .core.utils import (
     q_to_managed_color,
     managed_to_q_color,
@@ -93,10 +93,10 @@ from .ui.components.parameter_slider import ParameterSlider
 from .ui.components.color_wheel import ColorWheelWidget, OklchColorState
 from .ui.components.l_slider import LSliderWidget
 from .ui.components.c_slider import CSliderWidget
-from .compute.cluster_engine import cluster_colors, ColorCluster
+from .compute.cluster_engine import cluster_colors
 from .compute.auto_mix import AutoMixEngine
 from .ui.components.color_widgets import (
-    MiniChip, BalanceHint, IconManager, HoverIconBtn,
+    BalanceHint, IconManager, HoverIconBtn,
     CategoryButton, MaterialCycler, CollapsibleSection,
     create_divider, ColorBtn,
     _qcolor_to_hex,
@@ -314,10 +314,7 @@ class ColorManager(QWidget):
         self._save_settings_timer.setInterval(500)  # Save 500ms after last change
         self._save_settings_timer.timeout.connect(self._debounce_save_settings_callback)
 
-        self._hue_journey_timer = QTimer(self)
-        self._hue_journey_timer.setSingleShot(True)
-        self._hue_journey_timer.setInterval(120)  # Debounce rapid slider changes
-        self._hue_journey_timer.timeout.connect(self._regenerate_hue_journey)
+        self._hue_journey_timer = None
         self._prev_active_local_idx = -2  # Sentinel: never matches initial state
         # Main container for local color chips (vertical layout for wrapping)
         self.locals_chips_container = QWidget()
@@ -334,10 +331,7 @@ class ColorManager(QWidget):
         # Journey Strip
         self._clusters: list = []
         self._active_cluster_idx = 0
-        self._last_active_chip = None
-        self._selected_cluster_chip_idx = -1
         self.hierarchy_hint_label = None
-        self._journey_used_this_session = False
         self._bind_flash_timer = None
         self._bind_flash_count = 0
         
@@ -367,7 +361,7 @@ class ColorManager(QWidget):
     def _on_destroyed(self):
         """Stop all timers and disconnect signals on widget destruction."""
         for timer in (self._update_colors_timer, self._save_settings_timer,
-                      self._hue_journey_timer, self._picker_fg_timer):
+                      self._picker_fg_timer):
             timer.stop()
             timer.timeout.disconnect()
         for sec in getattr(self, '_right_sections', []):
@@ -573,6 +567,9 @@ class ColorManager(QWidget):
         hueshift_warm_row.addWidget(self.hueshift_warm_slider)
         self.hueshift_warm_label = self.hueshift_warm_slider.value_widget
         hueshift_section.add_layout(hueshift_warm_row)
+        # DISABLED: HUE SHIFT panel hidden from UI (code kept intact, ready
+        # for re-enable by removing the hide() call below).
+        hueshift_section.hide()
 
         # ── LOCAL PALETTE (toolbar collapsible) ───────────────────────────
         self.locals_row_layout = QHBoxLayout()
@@ -919,6 +916,9 @@ class ColorManager(QWidget):
 
         self._color_wheel_section.setFixedHeight(350)
         left_side.addWidget(self._color_wheel_section)
+        # DISABLED: color wheel panel hidden from UI (code kept intact, ready
+        # for re-enable by removing the hide() call below).
+        self._color_wheel_section.hide()
 
         # self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
         # self._build_hue_journey_ui()
@@ -932,173 +932,16 @@ class ColorManager(QWidget):
         self._color_atlas.addPaletteRequested.connect(self._on_atlas_palette_add)
         self._color_atlas_section.add_widget(self._color_atlas)
         left_side.addWidget(self._color_atlas_section)
+        # MATERIAL PROPERTIES lives below the color atlas on the left side.
+        left_side.addWidget(material_section)
+        left_side.addWidget(create_divider())
         left_widget = QWidget()
         left_widget.setLayout(left_side)
 
-        # ── RIGHT (40%): LIGHTING, MATERIAL, HUE SHIFT, HUE GRID, HEALTH ─────
+        # ── RIGHT (40%): LIGHTING, HUE SHIFT, HUE GRID, HEALTH ─────
         right_side = QVBoxLayout()
         right_side.setSpacing(0)
         right_side.addWidget(lighting_section)
-        right_side.addWidget(create_divider())
-
-        # ── AUTO-MIX ─────────────────────────────────────────────────────────
-        automix_section = CollapsibleSection("AUTO-MIX")
-
-        am_toggle_row = QHBoxLayout()
-        self.auto_mix_toggle = QCheckBox("Auto-Mix (PER DAB)")
-        self.auto_mix_toggle.setChecked(self.app.auto_mix_mode != "off")
-        self.auto_mix_toggle.setStyleSheet("font-size: 9px; color: #D3C6AA;")
-        self.auto_mix_toggle.setToolTip(
-            "Toggle Auto-Mix on/off.\n"
-            "When ON: Continuously mixes FG with canvas colors (PER DAB).\n"
-            "Uses caching and distance-based optimization.\n"
-            "Mix Strength controls contamination amount."
-        )
-        self.auto_mix_toggle.toggled.connect(self._on_auto_mix_toggled)
-        am_toggle_row.addWidget(self.auto_mix_toggle)
-        self._am_indicator = QLabel("●")
-        self._am_indicator.setStyleSheet(
-            f"color: #7FBBB3; font-size: 10px;" if self.app.auto_mix_mode != "off"
-            else "color: #475258; font-size: 10px;"
-        )
-        self._am_indicator.setToolTip("Auto-mix active indicator")
-        am_toggle_row.addWidget(self._am_indicator)
-        am_toggle_row.addStretch()
-        automix_section.add_layout(am_toggle_row)
-
-        # Quality preset (visible only in per-dab mode)
-        am_quality_row = QHBoxLayout()
-        am_quality_lbl = QLabel("Quality")
-        am_quality_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
-        self.auto_mix_quality_combo = QComboBox()
-        self.auto_mix_quality_combo.setStyleSheet("font-size: 9px;")
-        self.auto_mix_quality_combo.addItems(["LOW (10px move)", "MEDIUM (5px move)", "HIGH (2px move)", "ULTRA (every dab)"])
-        self.auto_mix_quality_combo.setToolTip(
-            "Re-mix distance threshold.\n"
-            "LOW: re-mix every 10px of cursor movement.\n"
-            "MEDIUM: every 5px. HIGH: every 2px. ULTRA: every dab."
-        )
-        quality_map = {"low": 0, "medium": 1, "high": 2, "ultra": 3}
-        rev_quality = {0: "low", 1: "medium", 2: "high", 3: "ultra"}
-        self.auto_mix_quality_combo.setCurrentIndex(quality_map.get(self.app.auto_mix_quality, 1))
-        self.auto_mix_quality_combo.currentIndexChanged.connect(
-            lambda idx: self._on_auto_mix_quality_changed(rev_quality.get(idx, "medium"))
-        )
-        am_quality_row.addWidget(am_quality_lbl)
-        am_quality_row.addWidget(self.auto_mix_quality_combo, 1)
-        am_quality_widget = QWidget()
-        am_quality_widget.setLayout(am_quality_row)
-        automix_section.add_widget(am_quality_widget)
-        self._am_quality_widget = am_quality_widget
-        self._am_quality_lbl = am_quality_lbl
-        self._am_quality_combo = self.auto_mix_quality_combo
-
-        # Preset buttons
-        am_preset_row = QHBoxLayout()
-        am_preset_row.setSpacing(4)
-        am_preset_lbl = QLabel("Preset")
-        am_preset_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
-        am_preset_row.addWidget(am_preset_lbl)
-
-        _preset_style = (
-            "QPushButton { font-size: 8px; padding: 2px 8px; border: 1px solid #475258; "
-            "border-radius: 3px; background: #343F44; color: #859289; } "
-            "QPushButton:hover { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
-        )
-        self._am_preset_btns = []
-        for name, strength, quality, radius in [
-            ("Subtle", 30, "low", 5),
-            ("Balanced", 60, "medium", 10),
-            ("Strong", 85, "high", 15),
-            ("Wet", 100, "ultra", 20),
-        ]:
-            btn = QPushButton(name)
-            btn.setStyleSheet(_preset_style)
-            btn.setToolTip(f"{name}: {strength}% blend | Quality: {quality} | Radius: {radius}px")
-            btn.clicked.connect(lambda checked, s=strength, q=quality, r=radius: self._apply_auto_mix_preset(s, q, r))
-            am_preset_row.addWidget(btn)
-            self._am_preset_btns.append(btn)
-        automix_section.add_layout(am_preset_row)
-
-        am_strength_row = self._make_slider_row_with_icon(
-            "mix", "How much your selected color blends with the canvas underneath. 0%: Selected color stays as-is. 100%: Fully blended with canvas (pigment mix).",
-            self.app.auto_mix_strength,
-            "auto_mix_strength_slider", "auto_mix_strength_label",
-            self._on_auto_mix_strength_changed, label_text="Strength"
-        )
-        automix_section.add_layout(am_strength_row)
-
-        am_radius_row = QHBoxLayout()
-        am_radius_slider = ParameterSlider(
-            label="Radius", min=0, max=50, value=self.app.auto_mix_radius,
-            decimals=0, suffix="px"
-        )
-        am_radius_slider.setToolTip("Sample radius in pixels for canvas color pickup. 0px = single pixel under cursor.")
-        am_radius_slider.valueChanged.connect(self._on_auto_mix_radius_changed)
-        self.auto_mix_radius_slider = am_radius_slider
-        self.auto_mix_radius_label = am_radius_slider.value_widget
-        am_radius_row.addWidget(am_radius_slider, 1)
-        self._am_auto_radius_cb = QCheckBox("Auto")
-        self._am_auto_radius_cb.setChecked(self.app.auto_mix_auto_radius)
-        self._am_auto_radius_cb.setStyleSheet("font-size: 8px; color: #9DA9A0;")
-        self._am_auto_radius_cb.setToolTip("Automatically match sample radius to brush size")
-        self._am_auto_radius_cb.toggled.connect(self._on_auto_radius_toggled)
-        am_radius_row.addWidget(self._am_auto_radius_cb)
-        automix_section.add_layout(am_radius_row)
-
-        am_smudge_row = QHBoxLayout()
-        self._am_smudge_cb = QCheckBox("Smudge")
-        self._am_smudge_cb.setChecked(False)
-        self._am_smudge_cb.setStyleSheet("font-size: 8px; color: #9DA9A0;")
-        self._am_smudge_cb.setToolTip("Smudge mode: mixes canvas with itself instead of FG color. Creates a finger-paint / smearing effect.")
-        self._am_smudge_cb.toggled.connect(self._on_am_smudge_toggled)
-        am_smudge_row.addWidget(self._am_smudge_cb)
-        am_smudge_row.addStretch()
-        automix_section.add_layout(am_smudge_row)
-
-        am_value_colorize_row = QHBoxLayout()
-        self._am_value_colorize_cb = QCheckBox("Value Colorize")
-        self._am_value_colorize_cb.setChecked(self.app.value_colorize_enabled)
-        self._am_value_colorize_cb.setStyleSheet("font-size: 8px; color: #9DA9A0;")
-        self._am_value_colorize_cb.setToolTip(
-            f"Grayscale-first workflow: keeps the tonal value of the canvas "
-            f"under the brush while applying the picked color's hue/saturation. "
-            f"[{self.app.shortcut_value_colorize}]"
-        )
-        self._am_value_colorize_cb.toggled.connect(self._on_value_colorize_toggled)
-        am_value_colorize_row.addWidget(self._am_value_colorize_cb)
-        self._am_vc_layer_below_cb = QCheckBox("Layer Below")
-        self._am_vc_layer_below_cb.setChecked(self.app.value_colorize_layer_below)
-        self._am_vc_layer_below_cb.setStyleSheet("font-size: 8px; color: #9DA9A0;")
-        self._am_vc_layer_below_cb.setToolTip(
-            "Non-destructive: paint on a new layer above the grayscale and read "
-            "the tonal value from the layer directly below the active node.\n"
-            "Keep your grayscale layer untouched — colorize goes on the top layer."
-        )
-        self._am_vc_layer_below_cb.toggled.connect(self._on_value_colorize_layer_below_toggled)
-        am_value_colorize_row.addWidget(self._am_vc_layer_below_cb)
-        am_value_colorize_row.addStretch()
-        automix_section.add_layout(am_value_colorize_row)
-
-        am_vc_sens_row = QHBoxLayout()
-        vc_sens_slider = ParameterSlider(
-            label="Sens", min=0, max=100, value=self.app.value_colorize_sensitivity,
-            decimals=0, suffix="%"
-        )
-        vc_sens_slider.setToolTip(
-            "Value Colorize sensitivity: amplifies tonal separation between "
-            "grayscale steps. 0% = exact canvas value, 100% = max contrast.\n"
-            "Uses single-pixel detection under the brush."
-        )
-        vc_sens_slider.valueChanged.connect(self._on_value_colorize_sensitivity_changed)
-        self._am_vc_sens_slider = vc_sens_slider
-        self._am_vc_sens_label = vc_sens_slider.value_widget
-        am_vc_sens_row.addWidget(vc_sens_slider, 1)
-        automix_section.add_layout(am_vc_sens_row)
-
-        right_side.addWidget(automix_section)
-        right_side.addWidget(create_divider())
-        right_side.addWidget(material_section)
         right_side.addWidget(create_divider())
         right_side.addWidget(hueshift_section)
         right_side.addWidget(self.grid_section)
@@ -1106,7 +949,7 @@ class ColorManager(QWidget):
         self.right_container = QWidget()
         self.right_container.setLayout(right_side)
         self._right_sections = [
-            lighting_section, automix_section, material_section,
+            lighting_section,
             hueshift_section,
         ]
 
@@ -1186,6 +1029,9 @@ class ColorManager(QWidget):
         main_layout.addWidget(self.split_widget)
         main_layout.addWidget(create_divider())
         self.update_color_row()
+        # Default the LIGHTING preset to Daylight with its active indicator
+        # at launch, unless a different preset is already active.
+        self._ensure_launch_light_default()
 
     def _make_slider_row_with_icon(self, icon_name, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
         row = QHBoxLayout()
@@ -1257,550 +1103,13 @@ class ColorManager(QWidget):
             sec.content_area.installEventFilter(w)
             sec._section_watcher = w
 
-    def _on_auto_mix_toggled(self, checked):
-        mode = "dab" if checked else "off"
-        self.app.auto_mix_mode = mode
-        self.auto_mix_engine.mode = mode
-        self._am_indicator.setStyleSheet(
-            f"color: #7FBBB3; font-size: 10px;" if checked
-            else "color: #475258; font-size: 10px;"
-        )
-        self._show_status(f"Auto-mix: {mode.upper()}", level="info")
-
-    def _on_auto_mix_quality_changed(self, quality):
-        self.app.auto_mix_quality = quality
-        self.auto_mix_engine.quality = quality
-
-    def _on_auto_mix_strength_changed(self, val):
-        strength = int(val)
-        self.app.auto_mix_strength = strength
-        self.auto_mix_engine.mix_strength = strength
-
-    def _on_auto_mix_radius_changed(self, val):
-        radius = int(val)
-        self.app.auto_mix_radius = radius
-        self.auto_mix_engine.mix_radius = radius
-        # Disable auto-radius when user manually adjusts
-        if self._am_auto_radius_cb.isChecked():
-            self._am_auto_radius_cb.setChecked(False)
-
-    def _on_auto_radius_toggled(self, checked):
-        self.app.auto_mix_auto_radius = checked
-        self.auto_mix_engine.auto_radius = checked
-
-    def _on_am_smudge_toggled(self, checked):
-        self.auto_mix_engine.smudge_mode = checked
-        if checked:
-            if self.auto_mix_engine.mode == "off" and not self.auto_mix_engine.value_colorize:
-                self.auto_mix_engine._timer.start(self.auto_mix_engine.POLL_MS)
-        else:
-            self.auto_mix_engine._hide_preview()
-            if self.auto_mix_engine.mode == "off" and not self.auto_mix_engine.value_colorize:
-                self.auto_mix_engine._timer.stop()
-
-    def _on_value_colorize_toggled(self, checked):
-        self.app.value_colorize_enabled = checked
-        if hasattr(self, 'auto_mix_engine'):
-            self.auto_mix_engine.value_colorize = checked
-        self._debounce_save_settings()
-        self._show_status(
-            "Value Colorize ON — canvas tonal value preserved" if checked
-            else "Value Colorize OFF",
-            level="success" if checked else "info",
-        )
-
-    def _on_value_colorize_sensitivity_changed(self, val):
-        sens = int(val)
-        self.app.value_colorize_sensitivity = sens
-        if hasattr(self, 'auto_mix_engine'):
-            self.auto_mix_engine.value_colorize_sensitivity = sens
-        self._debounce_save_settings()
-
-    def _on_value_colorize_layer_below_toggled(self, checked):
-        self.app.value_colorize_layer_below = checked
-        if hasattr(self, 'auto_mix_engine'):
-            self.auto_mix_engine.value_colorize_layer_below = checked
-        self._debounce_save_settings()
-        self._show_status(
-            "Value Colorize: reading from layer below" if checked
-            else "Value Colorize: reading canvas composite",
-            level="success" if checked else "info",
-        )
-
-    def _apply_auto_mix_preset(self, strength, quality, radius):
-        self.app.auto_mix_strength = strength
-        self.auto_mix_engine.mix_strength = strength
-        self.auto_mix_strength_slider.setValue(strength)
-
-        quality_idx = {"low": 0, "medium": 1, "high": 2, "ultra": 3}.get(quality, 1)
-        self.auto_mix_quality_combo.setCurrentIndex(quality_idx)
-
-        self.app.auto_mix_radius = radius
-        self.auto_mix_engine.mix_radius = radius
-        self.auto_mix_radius_slider.setValue(radius)
-        if self._am_auto_radius_cb.isChecked():
-            self._am_auto_radius_cb.setChecked(False)
-
-        self.auto_mix_engine.reset_cache()
-        self._show_status(f"Auto-mix preset: {strength}% | {quality} | {radius}px", level="info")
-
-    def _build_hue_journey_ui(self):
-        container = QWidget()
-        layout = QVBoxLayout()
-        layout.setSpacing(4)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        # ── Row 1: Anchor swatch (display-only) + material badge ──
-        row1 = QHBoxLayout()
-        anchor_label = QLabel("Anchor")
-        anchor_label.setStyleSheet("font-size:9px; color:#859289;")
-        row1.addWidget(anchor_label)
-
-        self.hue_anchor_swatch = MiniChip(
-            QColor.fromRgbF(0.5, 0.5, 0.5),
-            "Active local colour (auto-sync)",
-            size=22,
-            on_click=lambda: self._set_fg_from_qcolor(self.hue_anchor_swatch._qc),
-        )
-        row1.addWidget(self.hue_anchor_swatch)
-
-        sync_label = QLabel("auto-sync")
-        sync_label.setStyleSheet("font-size:7px; color:#859289;")
-        row1.addWidget(sync_label)
-
-        self.hue_material_badge = QLabel()
-        self.hue_material_badge.setFixedSize(20, 20)
-        self.hue_material_badge.setStyleSheet("background:transparent;")
-        row1.addWidget(self.hue_material_badge)
-        row1.addStretch()
-        layout.addLayout(row1)
-
-        # ── Cluster tabs ──
-        self._cluster_row_layout = QHBoxLayout()
-        self._cluster_row_layout.setSpacing(3)
-        self._cluster_btns = []
-        self._cluster_row_layout.addStretch()
-        layout.addLayout(self._cluster_row_layout)
-
-        # ── Horizontal split: left=grid, right=sliders ──
-        hsplit = QHBoxLayout()
-        hsplit.setSpacing(6)
-
-        # ── LEFT: Light Direction 3x3 grid ──
-        left = QVBoxLayout()
-        left.setSpacing(2)
-        dir_label = QLabel("Light Direction")
-        dir_label.setStyleSheet("font-size:9px; color:#D3C6AA; margin-top:2px;")
-        left.addWidget(dir_label)
-        self._hue_dir_value = 0.5
-        self._dir_buttons = []
-        dir_grid = QGridLayout()
-        dir_grid.setSpacing(2)
-        dir_grid.setContentsMargins(0, 0, 0, 0)
-        dir_values = [
-            [0.70, 0.90, 0.70],
-            [0.55, 0.50, 0.55],
-            [0.25, 0.10, 0.25],
-        ]
-        for ri in range(3):
-            for ci in range(3):
-                btn = QPushButton()
-                btn.setFixedSize(24, 24)
-                btn.setCheckable(True)
-                btn.setIconSize(QSize(14, 14))
-                btn.setIcon(self._lucide_dir_icon(ri, ci, "#859289"))
-                btn.setStyleSheet(
-                    "QPushButton { color:#859289; background:#343F44; "
-                    "border:1px solid #475258; border-radius:3px; }"
-                    "QPushButton:hover { background:#3D484D; }"
-                    "QPushButton:checked { background:#3D484D; border-color:#A7C080; }"
-                )
-                d_val = dir_values[ri][ci]
-                btn.clicked.connect(lambda checked, v=d_val, ri=ri, ci=ci: self._on_dir_pad(v, ri, ci))
-                if ri == 1 and ci == 1:
-                    btn.setChecked(True)
-                    btn.click()
-                self._dir_buttons.append(btn)
-                dir_grid.addWidget(btn, ri, ci)
-        left.addLayout(dir_grid)
-        hsplit.addLayout(left)
-
-        # ── RIGHT: Slider stack ──
-        right = QVBoxLayout()
-        right.setSpacing(2)
-        self.hue_warm_slider = self._add_hue_slider_row(right, "Warm/Cool", -100, 100)
-        self.hue_shadow_slider = self._add_hue_slider_row(right, "Shadow", 0, 100)
-        self.hue_bounce_slider = self._add_hue_slider_row(right, "Bounce", 0, 100)
-
-        self.hue_warm_slider.setValue(int(self.app.hue_shift_warmth * 100))
-        self.hue_shadow_slider.setValue(50)
-        self.hue_bounce_slider.setValue(30)
-
-        self.hue_warm_slider.valueChanged.connect(self._on_hue_warm_changed)
-        self.hue_shadow_slider.valueChanged.connect(self._schedule_hue_journey_regen)
-        self.hue_bounce_slider.valueChanged.connect(self._schedule_hue_journey_regen)
-        hsplit.addLayout(right, 1)
-
-        layout.addLayout(hsplit)
-
-        # Connect material property sliders
-        for attr in ('roughness_slider', 'metallic_slider', 'sss_slider'):
-            slider = getattr(self, attr, None)
-            if slider:
-                slider.valueChanged.connect(self._schedule_hue_journey_regen)
-
-        # ── Spacing for breathing room ──
-        layout.addSpacing(5)
-
-        # ── Separators (hidden by default, shown when clusters exist) ──
-        self._sep1 = QLabel()
-        self._sep1.setFixedHeight(1)
-        self._sep1.setStyleSheet("background: #2D353B;")
-
-        self._sep1.setVisible(False)
-        layout.addWidget(self._sep1)
-
-        # ── Cluster chips row: [✦ A] [●][●][●][●] ──
-        self._cluster_row = QHBoxLayout()
-        self._cluster_row.setSpacing(3)
-        self._cluster_row.setContentsMargins(0, 0, 0, 0)
-        self._cluster_row.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        layout.addLayout(self._cluster_row)
-
-        # ── 16 journey strips ──
-        self.hue_preview_layout = QHBoxLayout()
-        self.hue_preview_layout.setSpacing(2)
-        layout.addLayout(self.hue_preview_layout)
-
-        # ── Separator ──
-        self._sep2 = QLabel()
-        self._sep2.setFixedHeight(1)
-        self._sep2.setStyleSheet("background: #2D353B;")
-        self._sep2.setVisible(False)
-        layout.addWidget(self._sep2)
-
-        # ── Zone labels: HL  MT  SH  BO ──
-        self._zone_row = QHBoxLayout()
-        self._zone_row.setContentsMargins(0, 0, 0, 0)
-        for label, stretch in [("HL", 1), ("MT", 4), ("SH", 4), ("BO", 3)]:
-            lbl = QLabel(label)
-            lbl.setStyleSheet("font-size:7px; color:#859289;")
-            self._zone_row.addWidget(lbl)
-            self._zone_row.addSpacing(stretch)
-        layout.addLayout(self._zone_row)
-
-        container.setLayout(layout)
-        self.hue_journey_section.add_widget(container)
-        self._update_material_badge()
-
-    _LUCIDE_DIR_SVGS = {
-        (0, 0): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7h10"/><path d="M17 17 7 7"/></svg>',
-        (0, 1): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>',
-        (0, 2): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>',
-        (1, 0): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>',
-        (1, 1): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/></svg>',
-        (1, 2): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>',
-        (2, 0): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7 7 17"/><path d="M17 17H7V7"/></svg>',
-        (2, 1): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>',
-        (2, 2): '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></svg>',
-    }
-
-    def _lucide_dir_icon(self, ri, ci, color):
-        """Render a Lucide arrow icon at 14×14 using QSvgRenderer."""
-        svg = self._LUCIDE_DIR_SVGS[(ri, ci)].replace("{c}", color)
-        return QIcon(self.icons._svg_to_pixmap(svg, 14))
-
-    def _on_dir_pad(self, value, ri, ci):
-        for b in self._dir_buttons:
-            b.setChecked(False)
-            b.setIcon(self._lucide_dir_icon(
-                self._dir_buttons.index(b) // 3,
-                self._dir_buttons.index(b) % 3,
-                "#859289"
-            ))
-        self._hue_dir_value = value
-        idx = ri * 3 + ci
-        if idx < len(self._dir_buttons):
-            btn = self._dir_buttons[idx]
-            btn.setChecked(True)
-            btn.setIcon(self._lucide_dir_icon(ri, ci, "#D3C6AA"))
-        self._schedule_hue_journey_regen()
-
-    def _add_hue_slider_row(self, parent_layout, label, min_val, max_val,
-                            left_label=None, right_label=None):
-        row = QHBoxLayout()
-        row.setSpacing(4)
-
-        if left_label:
-            ll = QLabel(left_label)
-            ll.setStyleSheet("font-size:7px; color:#859289;")
-            row.addWidget(ll)
-
-        ivs = ParameterSlider(label=label, min=min_val, max=max_val,
-                                decimals=0, suffix="%", signed=(min_val < 0))
-
-        if right_label:
-            rl = QLabel(right_label)
-            rl.setStyleSheet("font-size:7px; color:#859289;")
-            row.addWidget(rl)
-
-        row.addWidget(ivs, 1)
-        parent_layout.addLayout(row)
-        return ivs
-
-    def _on_hue_warm_changed(self, value):
-        self.app.hue_shift_warmth = value / 100.0
-        self._schedule_hue_journey_regen()
-
-    def _update_material_badge(self):
-        icon_map = {
-            "metals": "metal", "skin": "skin", "cloth": "cloth",
-            "wood": "tree", "hard": "hard", "glass": "glass",
-            "plastic": "plastic", "organic": "leaf", "env": "mountain",
-        }
-        cat = self.app.active_category
-        icon_name = icon_map.get(cat, "help")
-        pm = self.icons.get_icon(icon_name, 16).pixmap(16, 16)
-        self.hue_material_badge.setPixmap(pm)
-
-    def _update_cluster_tabs(self):
-        _t0 = time.perf_counter()
-        _n_deleted = 0
-        _n_reused = 0
-        if not hasattr(self, '_cluster_row_layout') or self._cluster_row_layout is None:
-            _P.a("_update_cluster_tabs", _t0)
-            return
-
-        n_clusters = len(self._clusters) if self._clusters else 0
-        n_btns = len(self._cluster_btns)
-
-        if n_clusters == 0:
-            for btn in self._cluster_btns:
-                btn.deleteLater()
-                _n_deleted += 1
-                _P.w_destroy()
-                _P.w_deletelater()
-            self._cluster_btns.clear()
-            while self._cluster_row_layout.count():
-                item = self._cluster_row_layout.takeAt(0)
-                if item and item.widget():
-                    item.widget().deleteLater()
-                    _n_deleted += 1
-                    _P.w_destroy()
-                    _P.w_deletelater()
-            lbl = QLabel("No clusters")
-            lbl.setStyleSheet("font-size:8px; color:#859289; font-style:italic;")
-
-            self._cluster_row_layout.addWidget(lbl)
-            _P.w_create()
-            _P.w_add()
-            self._cluster_row_layout.addStretch()
-            _P.a("_update_cluster_tabs", _t0)
-            return
-
-        if n_clusters == n_btns:
-            for i, (btn, cluster) in enumerate(zip(self._cluster_btns, self._clusters)):
-                btn.setText(f"{cluster.name} ({len(cluster.colors)})")
-                is_active = i == self._active_cluster_idx
-                if is_active:
-                    btn.setStyleSheet(
-                        "QPushButton { font-size:8px; color:#D3C6AA; background:#3D484D; "
-                        "border:1px solid #A7C080; border-radius:3px; padding:0px 6px; }"
-                    )
-                else:
-                    btn.setStyleSheet(
-                        "QPushButton { font-size:8px; color:#859289; background:#343F44; "
-                        "border:1px solid #475258; border-radius:3px; padding:0px 6px; }"
-                        "QPushButton:hover { background:#3D484D; color:#D3C6AA; }"
-                    )
-                _n_reused += 1
-            _P.a("_update_cluster_tabs", _t0)
-            return
-
-        for btn in self._cluster_btns:
-            btn.deleteLater()
-            _n_deleted += 1
-            _P.w_destroy()
-            _P.w_deletelater()
-        self._cluster_btns.clear()
-        while self._cluster_row_layout.count():
-            item = self._cluster_row_layout.takeAt(0)
-            if item and item.widget():
-                item.widget().deleteLater()
-                _n_deleted += 1
-                _P.w_destroy()
-                _P.w_deletelater()
-        for i, cluster in enumerate(self._clusters):
-            btn = QPushButton(f"{cluster.name} ({len(cluster.colors)})")
-            btn.setFixedHeight(20)
-            _P.w_create()
-            is_active = i == self._active_cluster_idx
-            if is_active:
-                btn.setStyleSheet(
-                    "QPushButton { font-size:8px; color:#D3C6AA; background:#3D484D; "
-                    "border:1px solid #A7C080; border-radius:3px; padding:0px 6px; }"
-                )
-            else:
-                btn.setStyleSheet(
-                    "QPushButton { font-size:8px; color:#859289; background:#343F44; "
-                    "border:1px solid #475258; border-radius:3px; padding:0px 6px; }"
-                    "QPushButton:hover { background:#3D484D; color:#D3C6AA; }"
-                )
-            btn.clicked.connect(lambda checked, idx=i: self._on_cluster_selected(idx))
-            self._cluster_btns.append(btn)
-            self._cluster_row_layout.addWidget(btn)
-            _P.w_add()
-        self._cluster_row_layout.addStretch()
-        _P.a("_update_cluster_tabs", _t0)
-
-    def _on_cluster_selected(self, idx):
-        if idx < 0 or idx >= len(self._clusters):
-            return
-        self._active_cluster_idx = idx
-        self._update_cluster_tabs()
-        self._schedule_hue_journey_regen()
-
-    def _on_cluster_legend_clicked(self, idx):
-        """Handle cluster legend button click - switch active cluster."""
-        self._on_cluster_selected(idx)
-
-    def _sync_anchor_from_local(self):
-        """Read active cluster anchor and update anchor swatch + OKLCH store."""
+    def _recompute_clusters(self):
+        """Recompute color clusters without the (hidden) hue-journey UI.
+        Keeps the cluster indicator dots on LOCAL PALETTE chips live."""
         try:
-            if not self._clusters:
-                r, g, b, _ = self.app.active_local_srgb
-                L, hue, C = _rgb_to_oklch(r, g, b)
-                self._anchor_oklch = (L, C, hue)
-            else:
-                idx = min(self._active_cluster_idx, len(self._clusters) - 1)
-                cluster = self._clusters[idx]
-                anchor_managed = cluster.colors[cluster.anchor_idx]
-                r, g, b, _ = get_managed_color_comps(anchor_managed)
-                L, hue, C = _rgb_to_oklch(r, g, b)
-                self._anchor_oklch = (L, C, hue)
-            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
-            self.hue_anchor_swatch.set_color(QColor.fromRgbF(r, g, b))
-            self.hue_anchor_swatch.setToolTip(f"Cluster anchor: {hex_color}")
-            return True
+            self._clusters = cluster_colors(self.app.local_colors) if self.app.local_colors else []
         except Exception:
-            self._anchor_oklch = None
-            return False
-
-    def _clear_preview(self):
-        """Clear all widgets from cluster_row and hue_preview_layout."""
-        self._last_active_chip = None
-        for name in ('_cluster_row', 'hue_preview_layout'):
-            layout = getattr(self, name, None)
-            if layout is None:
-                continue
-            while layout.count():
-                item = layout.takeAt(0)
-                w = item.widget()
-                if w:
-                    w.deleteLater()
-
-    def _schedule_hue_journey_regen(self):
-        """Debounced wrapper — coalesces rapid slider changes."""
-        self._hue_journey_timer.start()
-
-    def _regenerate_hue_journey(self):
-        _t_rj = time.perf_counter()
-        if not self.app.local_colors:
             self._clusters = []
-            self._update_cluster_tabs()
-            if hasattr(self, '_sep1'):
-                self._sep1.setVisible(False)
-                self._sep2.setVisible(False)
-            if hasattr(self, '_cluster_row'):
-                self._clear_preview()
-            if hasattr(self, 'hue_journey_section'):
-                self.hue_journey_section.set_indicator(False)
-            return
-        # Preserve manual anchor selections across cluster recomputation
-        preserved = {}
-        if self._clusters is not None:
-            for ci, c in enumerate(self._clusters):
-                preserved[ci] = c.anchor_idx
-
-        self._clusters = cluster_colors(self.app.local_colors)
-
-        # Re-apply manual anchors if the same cluster index still exists
-        for ci, cluster in enumerate(self._clusters):
-            old_idx = preserved.get(ci)
-            if old_idx is not None and old_idx < len(cluster.colors):
-                cluster.anchor_idx = old_idx
-
-        self._update_cluster_tabs()
-        if not self._sync_anchor_from_local():
-            if hasattr(self, '_sep1'):
-                self._sep1.setVisible(False)
-                self._sep2.setVisible(False)
-            return
-        try:
-            self._update_material_badge()
-            cluster = None
-            if self._clusters and self._active_cluster_idx < len(self._clusters):
-                cluster = self._clusters[self._active_cluster_idx]
-
-            self._clear_preview()
-
-            cluster_name = cluster.name if cluster and len(cluster.colors) > 0 else None
-            has_cluster = cluster_name is not None
-            if hasattr(self, '_sep1'):
-                self._sep1.setVisible(has_cluster)
-                self._sep2.setVisible(has_cluster)
-            self._selected_cluster_chip_idx = -1
-            if has_cluster:
-                self._update_cluster_preview(cluster)
-
-            params = HueJourneyParams(
-                light_dir=self._hue_dir_value,
-                shadow_strength=self.hue_shadow_slider.value() / 100.0,
-                bounce_strength=self.hue_bounce_slider.value() / 100.0,
-                warm_cool_bias=self.hue_warm_slider.value() / 100.0,
-                roughness=self.app.surface_roughness,
-                metallic=self.app.metallic,
-                subsurface_scattering=self.app.subsurface_scattering,
-                shadow_chroma_compression=self.app.shadow_chroma_compression,
-                highlight_expansion=self.app.highlight_expansion,
-                hue_shift_amount=self.app.hue_shift_amount,
-            )
-            journey = generate_hue_journey(self._anchor_oklch, params)
-            self._update_hue_preview(journey)
-            has_journey = len(journey) > 0
-            if hasattr(self, 'hue_journey_section'):
-                self.hue_journey_section.set_indicator(has_journey and not self._journey_used_this_session)
-        except Exception:
-                self._show_status("Journey generation failed", 3000, "error")
-        _P.a("_regenerate_hue_journey", _t_rj)
-
-    def _make_clickable_chip(self, qc, tooltip, on_click=None):
-        def wrapped_click():
-            if on_click:
-                on_click()
-            if not self._journey_used_this_session:
-                self._journey_used_this_session = True
-                if hasattr(self, 'hue_journey_section'):
-                    self.hue_journey_section.set_indicator(False)
-        if on_click is None:
-            chip = MiniChip(qc, tooltip, lambda: self._activate_strip_chip(chip, qc))
-        else:
-            chip = MiniChip(qc, tooltip, wrapped_click)
-        return chip
-
-    def _activate_strip_chip(self, chip, qc):
-        self._clear_active_strip()
-        chip.set_active(True)
-        self._last_active_chip = chip
-        self._set_fg_from_qcolor(qc)
-
-    def _clear_active_strip(self):
-        if self._last_active_chip is not None:
-            try:
-                self._last_active_chip.set_active(False)
-            except Exception:
-                pass
-            self._last_active_chip = None
 
     def _set_fg_from_qcolor(self, qc):
         """Set Krita foreground color from a QColor."""
@@ -1815,99 +1124,7 @@ class ColorManager(QWidget):
         # Smart auto-mix: immediately update base color from picked chip
         self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
 
-    def _update_cluster_preview(self, cluster):
-        """Show [✦ A] | [●][●][●][●] row. Click cluster name toggles clusters, chips set anchor."""
-        # Clickable cluster toggle button
-        name_btn = QPushButton(f"✦ {cluster.name}")
-        name_btn.setFixedHeight(18)
-        name_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        is_first = self._active_cluster_idx == 0
-        if is_first:
-            name_btn.setStyleSheet(
-                "QPushButton { font-size:7px; color:#D3C6AA; background:#3D484D; "
-                "border:1px solid #A7C080; border-radius:3px; padding:0 5px; }"
-                "QPushButton:hover { background:#343F44; }"
-            )
-        else:
-            name_btn.setStyleSheet(
-                "QPushButton { font-size:7px; color:#D3C6AA; background:#343F44; "
-                "border:1px solid #475258; border-radius:3px; padding:0 5px; }"
-                "QPushButton:hover { background:#3D484D; }"
-            )
-        name_btn.setToolTip(f"Cluster {cluster.name} · {len(cluster.colors)} colors\nClick to switch cluster")
-        name_btn.clicked.connect(self._toggle_cluster)
-        self._cluster_row.addWidget(name_btn)
-        sep_lbl = QLabel("|")
-        sep_lbl.setStyleSheet("font-size:7px; color:#859289; padding:0 1px;")
-        self._cluster_row.addWidget(sep_lbl)
 
-        for i, managed in enumerate(cluster.colors):
-            try:
-                qc = managed_to_q_color(self.app.canvas, managed) if self.app.canvas else QColor.fromRgbF(0.5, 0.5, 0.5)
-            except Exception:
-                qc = QColor.fromRgbF(0.5, 0.5, 0.5)
-            is_anchor = i == cluster.anchor_idx
-            r, g, b, _ = get_managed_color_comps(managed)
-            hex_c = _qcolor_to_hex(qc)
-            tooltip = f"<b>Cluster {cluster.name}</b><br>{'★ anchor' if is_anchor else f'member {i+1}'}<br>{hex_c}<br>RGB: {int(r*255)}, {int(g*255)}, {int(b*255)}"
-
-            def make_on_click(idx):
-                return lambda: self._on_cluster_chip_clicked(cluster, idx)
-
-            chip = self._make_clickable_chip(qc, tooltip, on_click=make_on_click(i))
-            chip.set_active(is_anchor)
-            self._cluster_row.addWidget(chip)
-
-    def _toggle_cluster(self):
-        """Cycle to the next cluster."""
-        if not self._clusters or len(self._clusters) < 2:
-            return
-        next_idx = (self._active_cluster_idx + 1) % len(self._clusters)
-        self._on_cluster_selected(next_idx)
-
-    def _on_cluster_chip_clicked(self, cluster, idx):
-        """Handle cluster member chip click: set anchor and regenerate journey."""
-        if idx < 0 or idx >= len(cluster.colors):
-            return
-        cluster.anchor_idx = idx
-        self._selected_cluster_chip_idx = idx
-        self._schedule_hue_journey_regen()
-
-    def _update_zone_labels(self, labels):
-        """Set zone row labels."""
-        if not hasattr(self, '_zone_row') or self._zone_row is None:
-            return
-        while self._zone_row.count():
-            item = self._zone_row.takeAt(0)
-            if item and item.widget():
-                item.widget().deleteLater()
-        for text, stretch in labels:
-            lbl = QLabel(text)
-            lbl.setStyleSheet("font-size:7px; color:#859289;")
-            self._zone_row.addWidget(lbl)
-            if stretch:
-                self._zone_row.addSpacing(stretch)
-
-    def _update_hue_preview(self, journey):
-        # Zone labels at bottom: HL  MT  SH  BO
-        if hasattr(self, '_zone_row') and self._zone_row is not None:
-            while self._zone_row.count():
-                item = self._zone_row.takeAt(0)
-                if item and item.widget():
-                    item.widget().deleteLater()
-            for label, stretch in [("HL", 1), ("MT", 4), ("SH", 4), ("BO", 3)]:
-                lbl = QLabel(label)
-                lbl.setStyleSheet("font-size:7px; color:#859289;")
-                self._zone_row.addWidget(lbl)
-                self._zone_row.addSpacing(stretch)
-        for L, C, h in journey:
-            r, g, b = oklch_to_srgb(L, C, h)
-            qc = QColor.fromRgbF(r, g, b)
-            tooltip = f"L={L:.2f} C={C:.2f} H={h:.2f}<br>{_qcolor_to_hex(qc)}"
-            chip = self._make_clickable_chip(qc, tooltip)
-            self.hue_preview_layout.addWidget(chip)
-
-    @pyqtSlot()
     def slot_set_key_light(self):
         try:
             new_color = self.app.try_update_main_light()
@@ -2076,6 +1293,8 @@ class ColorManager(QWidget):
                 self.app.try_set_foreground_color(mc)
             except Exception:
                 pass
+            comps = get_managed_color_comps(mc)
+            self.app.last_sample_rgb = tuple(comps[:3])
             eng = getattr(self, 'auto_mix_engine', None)
             if eng is not None and getattr(eng, '_base_color_rgb', None) is not None:
                 eng._base_color_rgb = (
@@ -2158,7 +1377,7 @@ class ColorManager(QWidget):
         materials = MATERIAL_LIBRARY.get(cat, [])
         name = materials[idx][1] if 0 <= idx < len(materials) else key
         self._show_status(f"✓ {name} applied", level="success")
-        self._schedule_hue_journey_regen()
+        self._recompute_clusters()
 
     def _on_material_blended(self, key: str, blend_amount: float):
         """Blend current material profile toward adjacent material."""
@@ -2195,7 +1414,7 @@ class ColorManager(QWidget):
             slider.blockSignals(False)
         self.material_cycler.set_dirty(True)
         self.update_color_row()
-        self._schedule_hue_journey_regen()
+        self._recompute_clusters()
 
     @pyqtSlot(float)
     def slot_roughness_changed(self, value):
@@ -2274,7 +1493,7 @@ class ColorManager(QWidget):
         self._apply_material_preset("gold")
         self.material_cycler.set_dirty(False)
         self._show_status("✓ Reset to defaults", level="success")
-        self._schedule_hue_journey_regen()
+        self._recompute_clusters()
 
 
     # ⚡ PERFORMANCE FIX #1: Debounce callback methods
@@ -2347,6 +1566,8 @@ class ColorManager(QWidget):
                     other.setChecked(False)
 
     def _sync_light_preset_selection(self):
+        """Check the preset button matching the current lighting. Returns True
+        when a preset was matched (button checked), False otherwise."""
         try:
             kr, kg, kb, _ = get_managed_color_comps(self.app.main_light.color)
             ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
@@ -2358,7 +1579,26 @@ class ColorManager(QWidget):
                 imatch = abs(ki - kip) < 0.05 and abs(ai - aip) < 0.05
                 if cmatch and imatch:
                     self._light_preset_btns[i].setChecked(True)
-                    return
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _ensure_launch_light_default(self):
+        """At Krita launch the LIGHTING default is the Daylight preset with its
+        active indicator shown. If the loaded state already matches a preset,
+        that one is kept (persistence respected); otherwise the lighting is
+        defaulted to Daylight so the launch state is never left unmarked."""
+        try:
+            if self._sync_light_preset_selection():
+                return
+            idx = next((i for i, p in enumerate(LIGHT_PRESETS) if p[5] == "Daylight"), 0)
+            icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag, temp_k, tint = LIGHT_PRESETS[idx]
+            btn = self._light_preset_btns[idx] if idx < len(self._light_preset_btns) else None
+            if btn is None:
+                return
+            btn.setChecked(True)
+            self._apply_light_preset(btn, key_rgb, key_i, amb_rgb, amb_i, name, temp_k, tint)
         except Exception:
             pass
 
@@ -2374,7 +1614,7 @@ class ColorManager(QWidget):
             self._rebuild_locals_row()
             self._update_binding_status()
             self.update_color_row()
-            self._schedule_hue_journey_regen()
+            self._recompute_clusters()
             self._show_status("✓ All local colors cleared", level="success")
 
     def _check_duplicate_slot(self, new_idx):
@@ -2481,7 +1721,7 @@ class ColorManager(QWidget):
                 self._flash_duplicate_border(new_idx)
             self._flash_bind_button()
             self._show_status("✓ Local color pinned", level="success")
-            self._schedule_hue_journey_regen()
+            self._recompute_clusters()
             self._rebuild_palette_bar(None)
         except Exception as e:
             self._show_status(f"Failed to pin: {str(e)[:40]}", 3000, "error")
@@ -2491,7 +1731,7 @@ class ColorManager(QWidget):
         self._rebuild_locals_row()
         self.update_color_row()
         self._update_binding_status()
-        self._schedule_hue_journey_regen()
+        self._recompute_clusters()
         self._show_status("✓ Local color removed", level="success")
 
 
@@ -2511,9 +1751,18 @@ class ColorManager(QWidget):
                     managed = q_to_managed_color(self.app.canvas, qc)
                     slot.color = managed
                     self.app.try_set_foreground_color(managed)
+                comps = get_managed_color_comps(slot.color)
+                self.app.last_sample_rgb = tuple(comps[:3])
                 self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
+                debug_log(
+                    "[CHIP CLICK]", idx, "raw_qc=", qc.name(),
+                    "managed_comps=", tuple(round(x, 4) for x in comps[:3]),
+                    "oklch=", slot.oklch is not None,
+                )
             elif slot.color is not None:
                 self.app.try_set_foreground_color(slot.color)
+                comps = get_managed_color_comps(slot.color)
+                self.app.last_sample_rgb = tuple(comps[:3])
                 from .core.utils import managed_to_q_color
                 qc = managed_to_q_color(self.app.canvas, slot.color)
                 self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
@@ -2533,7 +1782,7 @@ class ColorManager(QWidget):
         self._update_binding_status()
         if not binding_restored:
             _t0 = time.perf_counter()
-            self._schedule_hue_journey_regen()
+            self._recompute_clusters()
         _P.a("slot_select_local_color", _t_slot)
 
         if binding_restored:
@@ -2616,7 +1865,7 @@ class ColorManager(QWidget):
             slider.blockSignals(True)
             slider.setValue(int(val * 100))
             slider.blockSignals(False)
-        self._schedule_hue_journey_regen()
+        self._recompute_clusters()
 
     def _update_binding_status(self):
         """Update binding status indicator."""
@@ -2782,6 +2031,10 @@ class ColorManager(QWidget):
                     qc = QColor.fromRgbF(*slot._raw_rgba)
                 else:
                     qc = QColor.fromRgbF(0.5, 0.5, 0.5)
+            debug_log(
+                "[CHIP]", i, "raw=", slot._raw_rgba is not None,
+                "display=", qc.name(), "oklch=", slot.oklch is not None,
+            )
 
             chip = ColorBtn(qc, "", self)
             chip.setFixedSize(22, 22)
@@ -2915,6 +2168,7 @@ class ColorManager(QWidget):
 
             ill_v = ill_hsluv[2]
             self.color_btns[1].set_warning(ill_v >= ColorBtn.WARN_THRESHOLD)
+            self.color_btns[1].set_warning(ill_v >= ColorBtn.WARN_THRESHOLD)
 
             _t1 = time.perf_counter()
             self._refresh_chip_borders()
@@ -2936,6 +2190,12 @@ class ColorManager(QWidget):
                 )
             # ── Phase 5: Pass pre-computed values to callees ──
             if _swatch_changed:
+                debug_log(
+                    "[SWATCH RENDER]",
+                    "base=", "#{:02X}{:02X}{:02X}".format(
+                        int(round(lo_r * 255)), int(round(lo_g * 255)), int(round(lo_b * 255))),
+                    "swatches=OK", "vrange=OK", "grid=OK",
+                )
                 _t1 = time.perf_counter()
                 self.update_value_range(
                     lo_hsluv=lo_hsluv, ill_hsluv=ill_hsluv, sh_hsluv=sh_hsluv,
@@ -3299,7 +2559,10 @@ class ColorManager(QWidget):
         self.last_selected_btn = btn
         try:
             _r, _g, _b = btn.color.redF(), btn.color.greenF(), btn.color.blueF()
-            self.app.try_set_foreground_color(q_to_managed_color(self.app.canvas, btn.color))
+            managed = q_to_managed_color(self.app.canvas, btn.color)
+            self.app.try_set_foreground_color(managed)
+            comps = get_managed_color_comps(managed)
+            self.app.last_sample_rgb = tuple(comps[:3])
             self._last_fg_rgb = (_r, _g, _b)
             self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
         except Exception:
@@ -3365,6 +2628,8 @@ class ColorManager(QWidget):
             qc = self.color_btns[idx].color
             managed = q_to_managed_color(self.app.canvas, qc)
             self.app.try_set_foreground_color(managed)
+            comps = get_managed_color_comps(managed)
+            self.app.last_sample_rgb = tuple(comps[:3])
             self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
         except Exception:
             pass
@@ -3444,30 +2709,51 @@ class ColorManager(QWidget):
 
     def _on_atlas_color_selected(self, hex_: str):
         try:
+            if self.app.canvas is None:
+                self._show_status("Open a document to pick atlas colors", level="warning")
+                return
             qc = QColor(hex_)
             managed = q_to_managed_color(self.app.canvas, qc)
             # Update current_color so active_local_color fallback returns it
             self.app.set_current_color(managed)
             self._set_fg_from_qcolor(qc)
-            self._schedule_hue_journey_regen()
+            self._recompute_clusters()
             self._show_status(f"Wada Sanzo: {hex_}", level="success")
-        except Exception:
-            pass
+        except Exception as e:
+            self._show_status(f"Wada Sanzo failed: {str(e)[:40]}", 3000, "error")
 
     def _on_atlas_palette_add(self, pal):
         try:
-            from PyQt5.QtGui import QColor
-            from .core.utils import q_to_managed_color
             for ph, pname in pal:
+                if len(self.app.local_colors) >= 24:
+                    self._show_status("Max 24 local colors", level="warning")
+                    break
+                if self.app.canvas is None:
+                    self._show_status("Open a document to add atlas colors", level="warning")
+                    return
                 qc = QColor("#" + ph)
+                from .compute.wada_sanzo import get_by_hex
+                c = get_by_hex(ph)
+                # Preserve the atlas identity: store the canonical sRGB
+                # (raw_rgba) + OKLCH so the slot never drifts through Krita's
+                # canvas color space (linear profiles would darken/saturate).
                 managed = q_to_managed_color(self.app.canvas, qc)
-                self.app.add_local_color(managed)
+                debug_log(
+                    "[ATLAS ADD]", ph, "qc=", qc.name(),
+                    "raw=", (round(qc.redF(), 4), round(qc.greenF(), 4), round(qc.blueF(), 4)),
+                    "oklch=", tuple(c.oklch) if c is not None else None,
+                )
+                self.app.add_local_color(
+                    managed,
+                    oklch=tuple(c.oklch) if c is not None else None,
+                    raw_rgba=(qc.redF(), qc.greenF(), qc.blueF(), 1.0),
+                )
             self._rebuild_locals_row()
             self._rebuild_palette_bar(pal)
             self.app.save_local_colors()
             self._show_status(f"Added {len(pal)} colors to local palette", level="success")
-        except Exception:
-            pass
+        except Exception as e:
+            self._show_status(f"Failed to add palette: {str(e)[:40]}", 3000, "error")
 
     def _rebuild_palette_bar(self, pal=None):
         """Rebuild the 60-30-10 proportional bar at the bottom of the LOCAL PALETTE panel."""

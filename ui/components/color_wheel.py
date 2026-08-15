@@ -399,7 +399,6 @@ class ColorWheelWidget(QWidget):
         ch = (rad / max_r) * cmax if max_r > 0 else 0
         if abs(ch - self._state.C) < 0.001 and abs(((hue - self._state.H + math.pi) % (2 * math.pi)) - math.pi) < 0.005:
             return
-        old_L = self._state.L
         self._state.H = hue
         self._state.C = ch
         self._cursor_rgb_key = None

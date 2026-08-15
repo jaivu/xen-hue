@@ -1,21 +1,20 @@
 try:
     from PyQt6.QtWidgets import (
         QDialogButtonBox, QLabel, QVBoxLayout, QHBoxLayout,
-        QSpinBox, QWidget, QLineEdit, QPushButton, QTabWidget,
-        QScrollArea, QFrame, QFileDialog, QMessageBox
+        QWidget, QLineEdit, QPushButton, QTabWidget,
+        QFrame, QFileDialog, QMessageBox
     )
-    from PyQt6.QtGui import QIntValidator, QKeySequence
+    from PyQt6.QtGui import QKeySequence
     from PyQt6.QtCore import Qt, QTimer
 except:
     from PyQt5.QtWidgets import (
         QDialogButtonBox, QLabel, QVBoxLayout, QHBoxLayout,
-        QSpinBox, QWidget, QLineEdit, QPushButton, QTabWidget,
-        QScrollArea, QFrame, QFileDialog, QMessageBox
+        QWidget, QLineEdit, QPushButton, QTabWidget,
+        QFrame, QFileDialog, QMessageBox
     )
-    from PyQt5.QtGui import QIntValidator, QKeySequence
+    from PyQt5.QtGui import QKeySequence
     from PyQt5.QtCore import Qt, QTimer
 
-import krita
 import json
 import os
 

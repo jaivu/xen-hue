@@ -9,18 +9,16 @@ This is the main application controller that:
 """
 
 from krita import (
-    Krita,
     DockWidget,
     ManagedColor,
     Canvas
 )
 from .core import ApplicationState
-from .core.state import SETTINGS_KEY, VERSION
+from .core.state import SETTINGS_KEY, VERSION, auto_mix_allowed as _state_auto_mix_allowed
 from .compute import ColorEngine
 from .core.utils import (
     get_color_idx,
     get_managed_color_comps,
-    copy_managed_color,
 )
 
 try:
@@ -29,6 +27,8 @@ except ImportError:
     from PyQt5.QtGui import QColor
 from .core.utils import q_to_managed_color
 import time as _time
+
+_T0 = _time.perf_counter()
 
 # Re-export for backward compatibility
 __all__ = ['App', 'SETTINGS_KEY', 'VERSION']
@@ -49,6 +49,17 @@ class App:
         # Create compute engines
         self._color_engine = ColorEngine(self._state)
         self._auto_mix_engine = None  # set by ColorManager after creation
+
+        # When set, this holds the sRGB of the last preview-chip click. sync()
+        # treats a FG that matches it as an echo of that sample (the chip click
+        # already set the brush FG) and does NOT re-base the rendered ramp —
+        # so click+click on chips never drifts the COLOR SWATCHES / HUE SHIFT
+        # GRID. Cleared/overwritten on any external FG change.
+        self.last_sample_rgb = None
+        # Hysteresis for the [XEN-HUE sync REBASE] debug log: remembers the last
+        # RGB that triggered a REBASE entry so a pinned/stale FG no longer spams
+        # one entry per 30ms pulse; only a genuine FG transition logs again.
+        self._last_rebase_rgb = None
     
     # ── State Properties (delegated) ────────────────────────────────────────
     
@@ -241,6 +252,18 @@ class App:
     def get_last_material(self, category: str) -> str:
         return self._state.get_last_material(category)
 
+    def push_material_snapshot(self):
+        self._state.push_material_snapshot()
+
+    def undo_material(self) -> bool:
+        return self._state.undo_material()
+
+    def redo_material(self) -> bool:
+        return self._state.redo_material()
+
+    def clear_material_history(self):
+        self._state.clear_material_history()
+
     @property
     def value_range_mode(self) -> str:
         return self._state.value_range_mode
@@ -292,6 +315,16 @@ class App:
     @property
     def active_local_srgb(self) -> tuple:
         return self._state.active_local_srgb
+
+    def validate_state(self) -> list:
+        return self._state.validate()
+
+    def repair_state(self) -> bool:
+        return self._state.repair()
+
+    def auto_mix_allowed(self) -> bool:
+        """True when the legacy auto-mix subsystem is enabled (XENHUE_AUTOMIX=1)."""
+        return _state_auto_mix_allowed()
     
     @property
     def dock_widget(self) -> DockWidget:
@@ -443,8 +476,8 @@ class App:
 
     # ── Local Color Management (delegated) ──────────────────────────────────
     
-    def add_local_color(self, color: ManagedColor = None, binding=None) -> int:
-        return self._state.add_local_color(color, binding)
+    def add_local_color(self, color: ManagedColor = None, binding=None, oklch=None, raw_rgba=None) -> int:
+        return self._state.add_local_color(color, binding, oklch, raw_rgba)
     
     def remove_local_color(self, idx: int):
         self._state.remove_local_color(idx)
@@ -491,6 +524,13 @@ class App:
     
     def set_current_color(self, color: ManagedColor):
         self._state.set_current_color(color)
+
+    def set_picked_srgb(self, rgba):
+        self._state.set_picked_srgb(rgba)
+
+    @property
+    def picked_srgb(self) -> tuple:
+        return self._state.picked_srgb
     
     # ── Color Computation (delegated to ColorEngine) ────────────────────────
     
@@ -526,14 +566,75 @@ class App:
         if canvas is None or canvas.view() is None:
             return False
 
+        # While an active smudge stroke is writing FG, do not chase the
+        # canvas color into the chips/color wheel — that rebuild on every
+        # 30ms pulse is what lags Krita. The smudge preview widget is the
+        # only live feedback; UI sync resumes once the stroke ends.
+        engine = getattr(self, '_auto_mix_engine', None)
+        if engine is not None and engine.smudge_mode and engine._stroke_active:
+            return False
+
         old_managed = self._state.current_color()
         old_rgb = get_managed_color_comps(old_managed)[:3]
 
         THRESHOLD = 0.004
         color_changed = False
 
+        # Commit any external FG pick (Ctrl+Click, swatch, etc.) into the
+        # auto-mix base BEFORE reading intent, so intent_color() reflects the
+        # picked color immediately instead of the stale base.
+        if self._state.auto_mix_enabled:
+            engine = self._auto_mix_engine
+            if engine is not None:
+                try:
+                    engine.refresh_base_from_fg()
+                except Exception:
+                    pass
+
         intent = self.intent_color()
         intent_rgb = get_managed_color_comps(intent)[:3]
+
+        # Preview-chip sample echo: if the current FG still equals the last
+        # chip the user clicked to paint with, do not re-base the ramp. The
+        # click already set the brush FG; without this the pulse sync would
+        # treat it as an external color change and re-render the swatches,
+        # causing the click-click drift. Compared in canvas colorspace with a
+        # tolerance that covers 8-bit quantization (1/255).
+        if self.last_sample_rgb is not None:
+            _dR = abs(intent_rgb[0] - self.last_sample_rgb[0])
+            _dG = abs(intent_rgb[1] - self.last_sample_rgb[1])
+            _dB = abs(intent_rgb[2] - self.last_sample_rgb[2])
+            _d = max(_dR, _dG, _dB)
+            if _d <= 0.01:
+                # This is either the echo pulse of a color WE just set (chip /
+                # swatch / wheel click) or a later canvas pick of that same
+                # color. Honor the echo-suppress guard only while OUR FG set
+                # is recent; a stale matching sample is a genuine pick and
+                # must not be swallowed.
+                _own_echo = (_time.monotonic() - self._last_own_fg_time) < 0.8
+                if _own_echo:
+                    self._last_rebase_rgb = None
+                    return False
+                self.last_sample_rgb = None
+            else:
+                _changed_vs_log = (
+                    self._last_rebase_rgb is None
+                    or max(
+                        abs(intent_rgb[0] - self._last_rebase_rgb[0]),
+                        abs(intent_rgb[1] - self._last_rebase_rgb[1]),
+                        abs(intent_rgb[2] - self._last_rebase_rgb[2]),
+                    )
+                    > 0.01
+                )
+                if _changed_vs_log:
+                    self._last_rebase_rgb = intent_rgb
+                    from .core.debug import debug_log
+                    debug_log("[XEN-HUE sync REBASE]",
+                              "t=", round((_time.perf_counter() - _T0) * 1000, 1),
+                              "intent=", tuple(round(float(c), 4) for c in intent_rgb),
+                              "last_sample=", tuple(round(float(c), 4) for c in self.last_sample_rgb),
+                              "diff=", round(_d, 4))
+
         dR = abs(intent_rgb[0] - old_rgb[0])
         dG = abs(intent_rgb[1] - old_rgb[1])
         dB = abs(intent_rgb[2] - old_rgb[2])
@@ -552,6 +653,7 @@ class App:
             except Exception:
                 pass
 
+        prior_active = self._state.active_local_idx
         if self._state.active_local_idx >= 0:
             try:
                 local_slot = self._state.local_colors[self._state.active_local_idx]
@@ -573,6 +675,39 @@ class App:
                 pass
 
         self.set_current_color(intent)
+        if color_changed:
+            display_hex = None
+            try:
+                from .core.utils import managed_to_q_color
+                _qc = managed_to_q_color(canvas, intent)
+                _disp = (_qc.redF(), _qc.greenF(), _qc.blueF(), 1.0)
+                self.set_picked_srgb(_disp)
+                display_hex = "#{:02X}{:02X}{:02X}".format(
+                    int(round(_disp[0] * 255)),
+                    int(round(_disp[1] * 255)),
+                    int(round(_disp[2] * 255)),
+                )
+            except Exception:
+                pass
+            try:
+                from .core.debug import debug_log
+                hex_s = "#{:02X}{:02X}{:02X}".format(
+                    int(round(intent_rgb[0] * 255)),
+                    int(round(intent_rgb[1] * 255)),
+                    int(round(intent_rgb[2] * 255)),
+                )
+            except Exception:
+                hex_s = str(tuple(round(c, 4) for c in intent_rgb))
+            debug_log(
+                "[PICK]",
+                "pick=", hex_s,
+                "display=", display_hex or "??",
+                "base_on=", "picked_srgb" if self.picked_srgb is not None else "current_color",
+                "active_local_before=", prior_active,
+                "active_local_after=", self._state.active_local_idx,
+                "cleared=", self._state.active_local_idx == -1 and prior_active != -1,
+                "rebase_grid=", True,
+            )
         return color_changed
     
     # ── Local Color Utilities ──────────────────────────────────────────────
@@ -587,11 +722,33 @@ class App:
         colors.pop()
     
     def try_set_foreground_color(self, color: ManagedColor):
+        try:
+            import traceback
+            _fr = traceback.extract_stack()
+            _caller = _fr[-2] if len(_fr) >= 2 else None
+            _loc = f"{_caller.filename.split('/')[-1]}:{_caller.lineno}" if _caller else "?"
+            from .core.debug import debug_log
+            debug_log("[XEN-HUE FG SET]", _loc)
+        except Exception:
+            pass
+        view = None
         canvas = self.canvas
         if canvas is not None:
-            canvas.view().setForeGroundColor(color)
-        else:
-            raise ValueError('No active canvas')
+            try:
+                view = canvas.view()
+            except Exception:
+                view = None
+        if view is None:
+            try:
+                win = self.krita_instance.activeWindow()
+                if win is not None:
+                    view = win.activeView()
+            except Exception:
+                view = None
+        if view is None:
+            raise ValueError('No active canvas/view')
+        view.setForeGroundColor(color)
+        self._last_own_fg_time = _time.monotonic()
     
     def try_update_main_light(self) -> ManagedColor:
         managed_color = self.intent_color()

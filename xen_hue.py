@@ -22,12 +22,7 @@ except:
     )
     from PyQt5.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve
 
-from krita import (
-    Krita,
-    DockWidget,
-    DockWidgetFactory,
-    DockWidgetFactoryBase,
-)
+from krita import Krita, DockWidget
 
 from .app import App, SETTINGS_KEY
 from .color_manager import ColorManager, VALUE_NUDGE_STEP
@@ -254,7 +249,6 @@ class ZenDocker(DockWidget):
         new_mode = "off" if current != "off" else "dab"
         self.app.auto_mix_mode = new_mode
         self.color_manager.auto_mix_engine.mode = new_mode
-        self.color_manager.auto_mix_toggle.setChecked(new_mode != "off")
 
     def _toggle_automix_smudge(self):
         """Toggle smudge mode on/off."""
@@ -265,13 +259,11 @@ class ZenDocker(DockWidget):
         if eng.smudge_mode:
             if eng.mode == "off":
                 eng._timer.start(eng.POLL_MS)
+            eng.refresh_preview_now()
         else:
             eng._hide_preview()
             if eng.mode == "off":
                 eng._timer.stop()
-        cb = getattr(self.color_manager, '_am_smudge_cb', None)
-        if cb is not None:
-            cb.setChecked(eng.smudge_mode)
 
     def _toggle_value_colorize(self):
         """Toggle Value Colorize on/off."""
@@ -329,12 +321,6 @@ class ZenDocker(DockWidget):
         settings_button.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 4px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
         settings_button.clicked.connect(self.render_settings_ui)
 
-        reload_btn = HoverIconBtn(self.color_manager.icons, "reset", 16)
-        reload_btn.setFixedSize(26, 26)
-        reload_btn.setToolTip("Reload plugin modules")
-        reload_btn.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 4px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
-        reload_btn.clicked.connect(self._reload_plugin)
-
         self.scroll_area = SmoothScrollArea()
         self.scroll_area.setWidget(self.color_manager)
         self.scroll_area.setWidgetResizable(True)
@@ -381,7 +367,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_layout.setSpacing(2)
         toolbar_row = QHBoxLayout()
         toolbar_row.addWidget(settings_button)
-        toolbar_row.addWidget(reload_btn)
         self.right_toggle_btn = HoverIconBtn(self.color_manager.icons, "transition-right", 16)
         self.right_toggle_btn.setFixedSize(26, 26)
         self.right_toggle_btn.setToolTip("Toggle right panel")
@@ -413,30 +398,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self._animate_dock_width(target)
         self.color_manager.reposition_palette_bar()
         _P.a("_toggle_right_panel", _t0)
-
-    def _reload_plugin(self):
-        import importlib
-        import sys
-
-        for name in sorted(sys.modules.keys(), reverse=True):
-            if name.startswith('xen_hue') and name != 'xen_hue.xen_hue':
-                try:
-                    importlib.reload(sys.modules[name])
-                except Exception:
-                    pass
-
-        from xen_hue.ui.components.color_widgets import IconManager as NewIconManager
-        new_icons = NewIconManager.SVG_ICONS
-        old = self.color_manager.icons
-        old.SVG_ICONS.clear()
-        old.SVG_ICONS.update(new_icons)
-        old._cache.clear()
-
-        for btn in self.findChildren(HoverIconBtn):
-            try:
-                btn.refresh_icon()
-            except Exception:
-                pass
 
     def _animate_dock_width(self, target):
         _t0 = time.perf_counter()
@@ -532,15 +493,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     def render_settings_ui(self):
         ui = AppSettingsUI(self.app)
         ui.initialize()
-
-
-Application.addDockWidgetFactory(
-    DockWidgetFactory(
-        "xen_hue_docker",
-        DockWidgetFactoryBase.DockPosition.DockRight,
-        ZenDocker,
-    )
-)
 
 
 ##XHANDLEDBRAND##

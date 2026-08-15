@@ -1,14 +1,9 @@
 """UI Components - reusable PyQt widgets."""
 
 from .dialog import Dialog
-from .character_panel import CharacterPanel
-from .color_slider import ColorSlider
 from .range_slider import RangeSlider
 from .toggle_switch import ToggleSwitch
-from .animated_slider import AnimatedSlider
 from .chip_effect import ChipEffect
-from .anim_label import AnimLabel
-from .inline_value_slider import InlineValueSlider
 from .parameter_slider import ParameterSlider
 from .color_wheel import ColorWheelWidget
 from .l_slider import LSliderWidget
@@ -22,14 +17,9 @@ from .color_widgets import (
 
 __all__ = [
     'Dialog',
-    'CharacterPanel',
-    'ColorSlider',
     'RangeSlider',
     'ToggleSwitch',
-    'AnimatedSlider',
     'ChipEffect',
-    'AnimLabel',
-    'InlineValueSlider',
     'ParameterSlider',
     'ColorWheelWidget',
     'LSliderWidget',

@@ -1,4 +1,3 @@
-from typing import List
 import time as _time
 from ...anim_prof import anim as _anim
 from ...frame_prof import fprof as _fprof, _widget_id
@@ -10,7 +9,6 @@ except:
     from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
     from PyQt5.QtGui import QPainter, QColor
 
-from ...core.models import LocalColorSlot
 from ...core.utils import get_managed_color_comps
 
 try:

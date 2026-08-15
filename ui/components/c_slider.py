@@ -7,10 +7,8 @@ OKLCH gradient in valid region, boundary markers, animated transitions.
 import math
 
 try:
-    from PyQt6.QtCore import Qt
     from PyQt6.QtGui import QColor
 except ImportError:
-    from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QColor
 
 from ._bounded_slider import _BoundedSliderBase

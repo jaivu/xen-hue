@@ -19,3 +19,7 @@ distribute_win: release_win
 #replace path to your krita executable
 start:
     ~/AppImages/krita.appimage ./testing.kra
+
+# run every standalone check (audits, unit tests, pyflakes) — exit 1 on failure
+test:
+    python3 scripts/run_checks.py

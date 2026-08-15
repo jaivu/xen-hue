@@ -25,6 +25,7 @@ def _lerp_color(a, b, t):
 
 class _SliderArea(QWidget):
     valueChanged = pyqtSignal(float)
+    pressed = pyqtSignal()
 
     TRACK_H = 12
     THUMB_D = 1.5
@@ -131,6 +132,7 @@ class _SliderArea(QWidget):
             if event.button() == Qt.MouseButton.LeftButton:
                 self._drag = True
                 self._start_anim(self.LABEL_ALPHA_DRAG, 1.0, self.FADE_OUT_MS)
+                self.pressed.emit()
                 self._snap(event.pos().x())
 
         except Exception:
@@ -210,6 +212,7 @@ class _SliderArea(QWidget):
             _tbXHP.print_exc()
 class ParameterSlider(QWidget):
     valueChanged = pyqtSignal(float)
+    pressed = pyqtSignal()
 
     def __init__(self, label="", min=0.0, max=1.0, value=0.0,
                  decimals=2, suffix="", signed=False, parent=None):
@@ -237,6 +240,7 @@ class ParameterSlider(QWidget):
         lo.addWidget(self._value_label)
 
         self._slider.valueChanged.connect(self._on_slider_changed)
+        self._slider.pressed.connect(self.pressed)
         self._update_value_text(value)
 
     @property

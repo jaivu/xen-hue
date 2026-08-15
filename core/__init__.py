@@ -16,7 +16,6 @@ from .models import (
 
 # Import utilities - many modules depend on these
 from .utils import (
-    UnimplementedError,
     Light,
     debounce,
     parse_color,
@@ -44,7 +43,6 @@ __all__ = [
     'get_category_materials',
     'blend_materials',
     'get_material_name',
-    'UnimplementedError',
     'Light',
     'debounce',
     'parse_color',

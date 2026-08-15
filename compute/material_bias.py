@@ -1,7 +1,7 @@
 """Material Bias Layer — V3 Phase 1.
 
 Compositional, removable module that modulates a pigment-mixed RGB color
-based on four material properties. Replaces the old _apply_material_modulation()
+based on six material properties. Replaces the old _apply_material_modulation()
 with validated formulas (stopgate ΔE2000 pass).
 
 Stateless. Pure functions only. No persistence. No UI. No settings.
@@ -11,7 +11,9 @@ Execution order:
   1. roughness → chroma retention
   2. metallic  → hue preservation
   3. sss       → warm transport
-  4. ao        → value darkening  (always last — light attenuation)
+  4. ao        → value darkening  (light attenuation)
+  5. shadow_chroma_compression → chroma scale  (identity at 1.0)
+  6. highlight_expansion       → lightness lift (identity at 1.0)
 
 Each effect is independently testable and removable.
 """
@@ -95,6 +97,42 @@ def _effect_ao(L: float, C: float, h: float,
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# Effect 5: shadow_chroma_compression → chroma scale
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _effect_shadow_chroma(L: float, C: float, h: float,
+                          shadow_chroma_compression: float) -> Tuple[float, float, float]:
+    """Shadow chroma compression scales the mixed color's chroma.
+
+    Identity at 1.0. Below 1.0 mutes (matte/deep-shadow materials), above
+    1.0 saturates (translucent/saturated materials). Half-strength so the
+    midtones of the mix are only gently affected.
+
+    Formula: C_mod = C × lerp(1.0, compression, 0.5)
+    """
+    C_mod = C * lerp(1.0, shadow_chroma_compression, 0.5)
+    return L, C_mod, h
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Effect 6: highlight_expansion → lightness lift
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _effect_highlight_expansion(L: float, C: float, h: float,
+                                highlight_expansion: float) -> Tuple[float, float, float]:
+    """Highlight expansion lifts the mixed color's lightness.
+
+    Identity at 1.0. Above 1.0 brightens (glossy materials throw the value
+    up toward the highlight), below 1.0 deepens (matte materials hold the
+    value down). Gentle slope so it reads as gloss, not a whitewash.
+
+    Formula: L_mod = clamp(L + (expansion - 1.0) × 0.06, 0, 1)
+    """
+    L_mod = max(0.0, min(1.0, L + (highlight_expansion - 1.0) * 0.06))
+    return L_mod, C, h
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # Public API
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -105,6 +143,8 @@ def apply_material_bias(
     metallic: float,
     sss: float,
     ao: float,
+    shadow_chroma_compression: float = 1.0,
+    highlight_expansion: float = 1.0,
 ) -> Tuple[int, int, int]:
     """Apply material bias to a pigment-mixed color.
 
@@ -116,6 +156,8 @@ def apply_material_bias(
         metallic: Metalness [0, 1]. Default 0.0.
         sss: Subsurface scattering [0, 1]. Default 0.0.
         ao: Ambient occlusion [0, 1]. Default 1.0.
+        shadow_chroma_compression: Shadow chroma scale [0, 2]. Default 1.0 (identity).
+        highlight_expansion: Highlight expansion [0, 2]. Default 1.0 (identity).
 
     Returns:
         (R, G, B) as 0-255 ints, gamut-clamped.
@@ -141,8 +183,14 @@ def apply_material_bias(
     # 3. sss → warm transport
     L, C, h = _effect_sss(L, C, h, sss)
 
-    # 4. ao → value darkening (always last)
+    # 4. ao → value darkening
     L, C, h = _effect_ao(L, C, h, ao)
+
+    # 5. shadow_chroma_compression → chroma scale
+    L, C, h = _effect_shadow_chroma(L, C, h, shadow_chroma_compression)
+
+    # 6. highlight_expansion → lightness lift
+    L, C, h = _effect_highlight_expansion(L, C, h, highlight_expansion)
 
     r_out, g_out, b_out = oklch_to_rgb(L, C, h)
     return (

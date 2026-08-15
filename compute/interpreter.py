@@ -8,7 +8,7 @@ from typing import List, Tuple
 import time as _time
 from ..core.models import LocalColorSlot, ColorRole, PaletteDescription
 
-from ..prof import P as _P, t as _pt
+from ..prof import P as _P
 
 try:
     from ..lib_xen import to_hsv
@@ -73,9 +73,9 @@ def _extract(slots: List[LocalColorSlot]) -> List[Tuple[ColorRole, float, float,
         if slot.color is not None:
             r, g, b, a = get_managed_color_comps(slot.color)
         elif slot._raw_rgba is not None:
-            r, g, b, a = slot._raw_rgba
+            r, g, b, _ = slot._raw_rgba
         else:
-            r, g, b, a = (0.5, 0.5, 0.5, 1.0)
+            r, g, b, _ = (0.5, 0.5, 0.5, 1.0)
         h, s, v = to_hsv((r, g, b))
         colors.append((slot.role, h, s, v))
     return colors

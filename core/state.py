@@ -19,11 +19,33 @@ from .utils import (
     get_color_idx
 )
 from .models import MaterialProfile, LocalColorSlot, MATERIAL_LIBRARY, get_material_profile
+try:
+    from ..compute.color_kernel import oklch_to_rgb
+except Exception:
+    oklch_to_rgb = None
 import json
 from collections import deque
 
 SETTINGS_KEY = "xen_hue_pro"
 VERSION = "2.0.0"
+
+
+def _fmt_rgba(rgba):
+    try:
+        r, g, b, a = rgba
+        return "#{:02X}{:02X}{:02X}".format(
+            max(0, min(255, int(round(r * 255)))),
+            max(0, min(255, int(round(g * 255)))),
+            max(0, min(255, int(round(b * 255)))),
+        )
+    except Exception:
+        return repr(rgba)
+
+
+def auto_mix_allowed() -> bool:
+    """True when the legacy auto-mix subsystem is enabled (XENHUE_AUTOMIX=1)."""
+    import os
+    return os.environ.get("XENHUE_AUTOMIX", "") == "1"
 
 
 class ApplicationState:
@@ -71,6 +93,7 @@ class ApplicationState:
         self.__saved_colors     = []
         self.__local_colors: list[LocalColorSlot] = []
         self.__active_local_idx: int = -1
+        self.__picked_srgb: tuple = None
         self.__contrast         = 1.0
         self.__value_range      = (0.0, 1.0)
         self.__bounce_intensity = 0.20
@@ -431,6 +454,14 @@ class ApplicationState:
         if self.__active_local_idx >= 0 and self.__active_local_idx < len(self.__local_colors):
             slot = self.__local_colors[self.__active_local_idx]
             if slot._raw_rgba is not None:
+                try:
+                    from .debug import debug_log
+                    debug_log(
+                        "[MIX BASE]", self.__active_local_idx,
+                        "hex=", _fmt_rgba(slot._raw_rgba),
+                    )
+                except Exception:
+                    pass
                 return slot._raw_rgba
             if slot.color is not None and self.canvas is not None:
                 try:
@@ -440,7 +471,26 @@ class ApplicationState:
                     pass
             if slot.color is not None:
                 return tuple(get_managed_color_comps(slot.color))
+        if self.__picked_srgb is not None:
+            try:
+                from .debug import debug_log
+                debug_log("[MIX BASE]", "picked",
+                          "hex=", _fmt_rgba(self.__picked_srgb))
+            except Exception:
+                pass
+            return self.__picked_srgb
         return get_managed_color_comps(self.__current_color)
+
+    def set_picked_srgb(self, rgba):
+        """Store the canonical display-sRGB of the last canvas/FG pick so the
+        4-color pipeline bases off the same value the chips show (the canvas
+        returns linear/colorspace components that would otherwise darken the
+        COLOR SWATCHES / V1-V7 / P1-P7 / hue grid chips)."""
+        self.__picked_srgb = tuple(rgba) if rgba is not None else None
+
+    @property
+    def picked_srgb(self) -> tuple:
+        return self.__picked_srgb
 
     @property
     def dock_widget(self) -> DockWidget:
@@ -593,12 +643,11 @@ class ApplicationState:
 
     # ── Local color slots ───────────────────────────────────────────────────────
 
-    def add_local_color(self, color: ManagedColor = None, binding: MaterialProfile = None) -> int:
+    def add_local_color(self, color: ManagedColor = None, binding: MaterialProfile = None, oklch: tuple = None, raw_rgba: tuple = None) -> int:
         if color is None:
             color = copy_managed_color(self.__current_color)
-        raw_rgba = None
         profile_str = ""
-        if self.canvas is not None:
+        if raw_rgba is None and self.canvas is not None:
             try:
                 qc = managed_to_q_color(self.canvas, color)
                 raw_rgba = (qc.redF(), qc.greenF(), qc.blueF(), 1.0)
@@ -607,11 +656,20 @@ class ApplicationState:
                     profile_str = doc.colorProfile() or ""
             except Exception:
                 pass
-        slot = LocalColorSlot(color, binding, raw_rgba=raw_rgba)
+        slot = LocalColorSlot(color, binding, raw_rgba=raw_rgba, oklch=oklch)
         self.__local_colors.append(slot)
         new_idx = len(self.__local_colors) - 1
         self.__slot_profiles[new_idx] = profile_str
         self.__active_local_idx = new_idx
+        try:
+            from .debug import debug_log
+            debug_log(
+                "[STATE ADD]", new_idx, "raw=", slot._raw_rgba is not None,
+                "rgba=", tuple(round(x, 4) for x in slot._raw_rgba) if slot._raw_rgba else None,
+                "oklch=", slot.oklch is not None,
+            )
+        except Exception:
+            pass
         return self.__active_local_idx
 
     def remove_local_color(self, idx: int):
@@ -834,6 +892,21 @@ class ApplicationState:
                         k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_binding", "")
                     profile_str = self.__slot_profiles.get(idx, "")
                     k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_profile", profile_str)
+                    oklch_str = ""
+                    if slot.oklch is not None:
+                        try:
+                            oklch_str = json.dumps([float(x) for x in slot.oklch])
+                        except Exception:
+                            oklch_str = ""
+                    k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_oklch", oklch_str)
+                    try:
+                        from .debug import debug_log
+                        debug_log(
+                            "[STATE SAVE]", idx, "hex=", _fmt_rgba((r, g, b, a)),
+                            "oklch=", oklch_str,
+                        )
+                    except Exception:
+                        pass
                 except Exception:
                     pass
         except Exception:
@@ -966,12 +1039,37 @@ class ApplicationState:
                     b = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_b", "0.5"))
                     a = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_a", "1.0"))
                     raw_rgba = (r, g, b, a)
+                    saved_hex = _fmt_rgba(raw_rgba)
+                    oklch = None
+                    oklch_str = k.readSetting(SETTINGS_KEY, f"local_color_{idx}_oklch", "")
+                    if oklch_str and oklch_str.strip():
+                        try:
+                            oklch = tuple(json.loads(oklch_str))
+                        except Exception:
+                            oklch = None
+                    if oklch is not None and oklch_to_rgb is not None:
+                        try:
+                            # oklch is stored as (L, hue_rad, chroma) — the kernel
+                            # wants (L, C, h), so pass C=oklch[2], h=oklch[1].
+                            rr, gg, bb = oklch_to_rgb(oklch[0], oklch[2], oklch[1])
+                            raw_rgba = (rr, gg, bb, a)
+                        except Exception:
+                            pass
+                    try:
+                        from .debug import debug_log
+                        debug_log(
+                            "[STATE LOAD]", idx, "saved_hex=", saved_hex,
+                            "healed_hex=", _fmt_rgba(raw_rgba),
+                            "oklch=", oklch is not None,
+                        )
+                    except Exception:
+                        pass
                     managed_color = None
                     canvas = self.canvas
                     if canvas is not None:
                         try:
                             managed_color = q_to_managed_color(
-                                canvas, QColor.fromRgbF(r, g, b, a)
+                                canvas, QColor.fromRgbF(raw_rgba[0], raw_rgba[1], raw_rgba[2], raw_rgba[3])
                             )
                         except Exception:
                             pass
@@ -983,7 +1081,7 @@ class ApplicationState:
                             binding = MaterialProfile.from_dict(binding_dict)
                         except Exception:
                             pass
-                    slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba)
+                    slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba, oklch=oklch)
                     self.__local_colors.append(slot)
                     profile_str = k.readSetting(SETTINGS_KEY, f"local_color_{idx}_profile", "")
                     self.__slot_profiles[idx] = profile_str

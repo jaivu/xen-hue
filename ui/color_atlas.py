@@ -12,11 +12,15 @@ try:
         QLineEdit, QPushButton, QLabel, QScrollArea,
         QStackedWidget, QSizePolicy, QFrame,
     )
-    from PyQt6.QtGui import QColor, QFont, QIcon, QPixmap, QPainter
+    from PyQt6.QtGui import QColor, QFont, QIcon, QPixmap, QPainter, QGuiApplication
+    from PyQt6.QtCore import QMimeData
     _Qt_ScrollAlwaysOff = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     _Qt_AlignLeft = Qt.AlignmentFlag.AlignLeft
     _Qt_AlignCenter = Qt.AlignmentFlag.AlignCenter
     _QFont_Bold = QFont.Weight.Bold
+    _QSizePolicy_Ignored = QSizePolicy.Policy.Ignored
+    _QSizePolicy_Fixed = QSizePolicy.Policy.Fixed
+    _QSizePolicy_Expanding = QSizePolicy.Policy.Expanding
 except ImportError:
     from PyQt5.QtCore import Qt, pyqtSignal, QTimer
     from PyQt5.QtWidgets import (
@@ -24,11 +28,15 @@ except ImportError:
         QLineEdit, QPushButton, QLabel, QScrollArea,
         QStackedWidget, QSizePolicy, QFrame,
     )
-    from PyQt5.QtGui import QColor, QFont, QIcon, QPixmap, QPainter
+    from PyQt5.QtGui import QColor, QFont, QIcon, QPixmap, QPainter, QGuiApplication
+    from PyQt5.QtCore import QMimeData
     _Qt_ScrollAlwaysOff = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     _Qt_AlignLeft = Qt.AlignmentFlag.AlignLeft
     _Qt_AlignCenter = Qt.AlignmentFlag.AlignCenter
     _QFont_Bold = QFont.Weight.Bold
+    _QSizePolicy_Ignored = QSizePolicy.Ignored
+    _QSizePolicy_Fixed = QSizePolicy.Fixed
+    _QSizePolicy_Expanding = QSizePolicy.Expanding
 
 from ..compute.wada_sanzo import ATLAS, HUE_GROUPS, search, get_hue_range, get_by_hex, get_palettes
 
@@ -48,6 +56,8 @@ _CHIP_BORDER_HOVER = "#A7C080"
 # ── Shared ────────────────────────────────────────────────────────────
 _CHIP_SIZE = 16
 _COLS = 12
+_CARD_HEIGHT = 24
+_CARD_COLS = 2
 _PILL_STYLE = (
     f"QPushButton {{"
     f"  background: {_SURFACE2}; color: {_TEXT_DIM};"
@@ -77,7 +87,7 @@ _SEARCH_STYLE = (
 _CHIP_STYLE = (
     "QPushButton {{"
     "  background-color: rgb({r},{g},{b});"
-    "  border: 1px solid " + _CHIP_BORDER + ";"
+    "  border: none;"
     "  border-radius: 0px;"
     "}}"
     "QPushButton:hover {{"
@@ -113,7 +123,8 @@ _ADD_STYLE = (
 # ── Helpers ────────────────────────────────────────────────────────────
 def _make_chip(hex_: str, size: int = _CHIP_SIZE) -> QPushButton:
     b = QPushButton()
-    b.setFixedSize(size, size)
+    b.setSizePolicy(_QSizePolicy_Expanding, _QSizePolicy_Expanding)
+    b.setMinimumSize(0, 0)
     b.setFlat(True)
     qc = QColor("#" + hex_)
     r, g, b_ = qc.red(), qc.green(), qc.blue()
@@ -182,16 +193,38 @@ class AtlasGridPage(QWidget):
         self._grid_widget = QWidget()
         self._grid_widget.setStyleSheet(f"background: transparent;")
         self._grid = QGridLayout(self._grid_widget)
-        self._grid.setSpacing(3)
+        self._grid.setSpacing(0)
         self._grid.setContentsMargins(0, 0, 0, 0)
         scroll.setWidget(self._grid_widget)
         self._layout.addWidget(scroll)
+        self._scroll = scroll
 
         self._all_chips: list[QPushButton] = []
         self._current_results: list = []
         self._create_all_chips()
         self._show_chips(ATLAS)
         self._active_hue: Optional[int] = None
+        QTimer.singleShot(0, self._fit_chips)
+
+    def _fit_chips(self):
+        """Size every chip equally so the grid fills the viewport with no
+        gaps, no scroll bar, and no leftover that would clip the mosaic."""
+        if not self._all_chips:
+            return
+        total_rows = (len(self._all_chips) + _COLS - 1) // _COLS
+        vp_w = self._scroll.viewport().width()
+        vp_h = self._scroll.viewport().height()
+        if vp_w <= 0 or vp_h <= 0:
+            return
+        w = max(10, vp_w // _COLS)
+        h = max(6, vp_h // total_rows)
+        for c in self._all_chips:
+            c.setFixedSize(w, h)
+        self._grid_widget.setMinimumWidth(w * _COLS)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self._fit_chips)
 
     def _create_all_chips(self):
         for idx, c in enumerate(ATLAS):
@@ -302,9 +335,14 @@ class DetailPage(QWidget):
 
         self._palettes_container = QWidget()
         self._palettes_container.setStyleSheet(f"background: transparent;")
-        self._palettes_grid = QGridLayout(self._palettes_container)
-        self._palettes_grid.setSpacing(4)
+        self._palettes_container_layout = QVBoxLayout(self._palettes_container)
+        self._palettes_container_layout.setContentsMargins(0, 0, 0, 0)
+        self._palettes_container_layout.setSpacing(0)
+        self._palettes_grid = QGridLayout()
+        self._palettes_grid.setSpacing(0)
         self._palettes_grid.setContentsMargins(0, 0, 0, 0)
+        self._palettes_container_layout.addLayout(self._palettes_grid)
+        self._palettes_container_layout.addStretch(1)
 
         pal_scroll.setWidget(self._palettes_container)
         self._layout.addWidget(pal_scroll)
@@ -317,8 +355,6 @@ class DetailPage(QWidget):
 
     def _on_hex_clicked(self, event):
         try:
-            from PyQt5.QtCore import QMimeData
-            from PyQt5.QtGui import QGuiApplication
             mime = QMimeData()
             mime.setText("#" + (self._current_hex or ""))
             QGuiApplication.clipboard().setMimeData(mime)
@@ -360,12 +396,16 @@ class DetailPage(QWidget):
         layout.setSpacing(1)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        n_seg = len(items)
-        for si, ((_, ph, pname), prop) in enumerate(zip(items, props)):
+        for (_, ph, pname), prop in zip(items, props):
             seg = QPushButton()
-            seg.setToolTip(f"{pname}  •  #{ph.upper()} ({int(prop*100)}%)")
+            seg.setToolTip(f"{pname}  •  #{ph.upper()} ({int(round(prop * 100))}%)")
             seg.setCursor(Qt.CursorShape.PointingHandCursor)
             seg.setFlat(True)
+            # Ignore the button's native minimum size so every segment keeps
+            # exactly its proportional share — no squishing/clipping in
+            # narrow cards.
+            seg.setMinimumSize(0, 0)
+            seg.setSizePolicy(_QSizePolicy_Ignored, _QSizePolicy_Fixed)
             qc = QColor("#" + ph)
             rr, gg, bb = qc.red(), qc.green(), qc.blue()
             seg.setStyleSheet(
@@ -373,7 +413,7 @@ class DetailPage(QWidget):
                 f"QPushButton:hover {{ border: 2px solid {_CHIP_BORDER_HOVER}; border-radius: 0px; }}"
             )
             seg.clicked.connect(lambda _, h=ph: self.navigatedToColor.emit("#" + h.upper()))
-            layout.addWidget(seg, int(prop * 100))
+            layout.addWidget(seg, max(1, int(round(prop * 100))))
 
         # Round corners via container style
         bar.setStyleSheet(
@@ -406,18 +446,20 @@ class DetailPage(QWidget):
             self._palettes_grid.addWidget(empty, 0, 0)
             return
 
-        card_cols = 2
+        card_cols = _CARD_COLS
         for pi, pal in enumerate(palettes):
             row_i, col_i = pi // card_cols, pi % card_cols
             pal_frame = QFrame()
+            pal_frame.setFixedHeight(_CARD_HEIGHT)
+            pal_frame.setSizePolicy(_QSizePolicy_Expanding, _QSizePolicy_Fixed)
             pal_frame.setStyleSheet(
                 f"QFrame {{ background: {_SURFACE}; border: 1px solid {_BORDER}; border-radius: 6px; }}"
             )
             inner = QHBoxLayout(pal_frame)
             inner.setSpacing(4)
-            inner.setContentsMargins(2, 2, 2, 2)
+            inner.setContentsMargins(3, 2, 3, 2)
 
-            bar = self._make_proportional_bar(pal, bar_height=16)
+            bar = self._make_proportional_bar(pal, bar_height=_CARD_HEIGHT - 8)
             inner.addWidget(bar, 1)
 
             add_btn = QPushButton("+")
@@ -425,9 +467,19 @@ class DetailPage(QWidget):
             add_btn.setStyleSheet(_ADD_STYLE)
             add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             add_btn.setToolTip("Add to local palette")
-            add_btn.clicked.connect(lambda checked, p=pal: self.addPaletteRequested.emit(p))
+            add_btn.clicked.connect(lambda checked, p=pal: self.paletteAddRequested.emit(p))
             inner.addWidget(add_btn)
             self._palettes_grid.addWidget(pal_frame, row_i, col_i)
+
+        # Equal column widths so every card lines up at the same size.
+        for cidx in range(card_cols):
+            self._palettes_grid.setColumnStretch(cidx, 1)
+        # Odd count: keep the last card at a single-column width with a
+        # transparent filler on its right so the grid stays balanced.
+        if len(palettes) % card_cols:
+            filler = QWidget()
+            filler.setStyleSheet("background: transparent;")
+            self._palettes_grid.addWidget(filler, len(palettes) // card_cols, 1)
 
     @property
     def back_btn(self) -> QPushButton:

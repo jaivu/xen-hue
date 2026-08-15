@@ -39,6 +39,11 @@ SHADOW_LIFT_FLOOR = 0.55
 # shadow is pushed to, so it reads as a rich dark rather than a grey one.
 SHADOW_CHROMA_RICH = 0.8
 
+# The shadow must always read darker than the bounce fill. The lift floor is
+# relative to the local's own lightness, so it can exceed the bounce in some
+# lighting setups; cap the shadow lightness at this fraction of the bounce's.
+SHADOW_BOUNCE_CAP = 0.8
+
 
 class ColorEngine:
     """Pure color computation engine.
@@ -51,6 +56,20 @@ class ColorEngine:
     def __init__(self, state):
         """Initialize engine with reference to application state."""
         self.state = state
+
+    def _color_like(self, managed_color, rgba):
+        """Return a ManagedColor copy of the base tinted with rgba, or a raw
+        (r, g, b, a) tuple when no ManagedColor exists yet (canvas/profile not
+        ready). The UI falls back to raw comps via get_managed_color_comps, so
+        the 4-color pipeline renders instead of crashing on a None base."""
+        if managed_color is not None:
+            try:
+                out = copy_managed_color(managed_color)
+                set_managed_color_comps(out, list(rgba))
+                return out
+            except Exception:
+                pass
+        return tuple(rgba)
     
     def get_current_color_mix(self) -> tuple:
         """Compute 4-color rendering pipeline.
@@ -62,8 +81,7 @@ class ColorEngine:
         """
         # Cache check — skip if slots unchanged
         try:
-            mc = self.state.active_local_color
-            r, g, b, _ = get_managed_color_comps(mc)
+            r, g, b, _ = self.state.active_local_srgb
             color_key = (round(r, 5), round(g, 5), round(b, 5))
         except Exception:
             color_key = (0.5, 0.5, 0.5)
@@ -83,6 +101,8 @@ class ColorEngine:
             self.state.hue_shift_amount,
             self.state.hue_shift_warmth,
             self.state.bounce_intensity,
+            self.state.shadow_chroma_compression,
+            self.state.highlight_expansion,
         )
         
         cached_result, cached_key = self.state.get_color_mix_cache()
@@ -90,7 +110,10 @@ class ColorEngine:
             return cached_result  # Cache hit!
         
         managed_color = self.state.active_local_color
-        r, g, b, a = get_managed_color_comps(managed_color)
+        # Base comes from the canonical sRGB the palette chips display
+        # (_raw_rgba), not the ManagedColor's native components, so the Local
+        # swatch and the derived Key/Shadow/Bounce match the Local Palette.
+        r, g, b, a = self.state.active_local_srgb
         _, local_s, _ = to_hsv((r, g, b))
 
         key_i = self.state.main_light.intensity
@@ -104,20 +127,32 @@ class ColorEngine:
         key_gain = 2.0 ** self.state.exposure_ev
         ior = self.state.ior
         tone_mode = self.state.tonemap_mode
+        highlight_exp = self.state.highlight_expansion
+        shadow_chroma = self.state.shadow_chroma_compression
 
         # ── Illuminated ───────────────────────────────────────────────────────
         # Full key + ambient irradiance in linear space (diffuse + specular).
-        illuminated_color = copy_managed_color(managed_color)
         ill_r, ill_g, ill_b = light_radiance(
             (r, g, b), key_rgb, key_i, amb_rgb, amb_i,
             1.0, 1.0, roughness, metallic, ao,
             key_gain=key_gain, ior=ior, tone_mode=tone_mode,
+            spec_extra=(highlight_exp - 1.0),
         )
-        set_managed_color_comps(illuminated_color, [ill_r, ill_g, ill_b, a])
+        illuminated_color = self._color_like(managed_color, (ill_r, ill_g, ill_b, a))
+
+        # ── Bounce ────────────────────────────────────────────────────────────
+        # Ground-colored indirect bleed into the shadow. Exposed at the same
+        # gain as the key light so it reads as light reflecting up (brighter
+        # than the ambient-only shadow), tinted by the ground color.
+        bo_r, bo_g, bo_b = bounce_radiance(
+            (r, g, b), ground_rgb, self.state.bounce_intensity,
+            exposure=key_gain, tone_mode=tone_mode,
+        )
+        bounce_color = self._color_like(managed_color, (bo_r, bo_g, bo_b, a))
 
         # ── Shadow ────────────────────────────────────────────────────────────
         # Ambient-only irradiance (no key reaches the shadow side); AO blocks it.
-        shadow_color = copy_managed_color(managed_color)
+        # Computed after bounce so the lift can be capped below the bounce fill.
         sh_r, sh_g, sh_b = light_radiance(
             (r, g, b), key_rgb, key_i, amb_rgb, amb_i,
             0.0, 1.0, roughness, metallic, ao,
@@ -138,14 +173,22 @@ class ColorEngine:
             # that is the muddy shadow. Lift toward a floor and push chroma to
             # a fraction of the gamut max at that lightness, keeping the
             # sky-tinted hue from the physical multiply. Metals stay dark and
-            # low-chroma (they absorb diffuse light).
+            # low-chroma (they absorb diffuse light). Capped below the bounce.
             Lb, _, _ = rgb_to_oklch(r, g, b)
             Ls, Hs, Cs = rgb_to_oklch(sh_r, sh_g, sh_b)
+            bo_L = rgb_to_oklch(bo_r, bo_g, bo_b)[0]
             metallic_atten = 1.0 - metallic_curve * 0.8
             lift = max(Ls, Lb * SHADOW_LIFT_FLOOR * metallic_atten)
-            target_c = gamut_max_chroma(lift, Hs) * SHADOW_CHROMA_RICH * metallic_atten
+            lift = min(lift, bo_L * SHADOW_BOUNCE_CAP)
+            target_c = gamut_max_chroma(lift, Hs) * SHADOW_CHROMA_RICH * metallic_atten * shadow_chroma
             if lift > Ls + 1e-6 or target_c > Cs + 1e-6:
                 sh_r, sh_g, sh_b = oklch_to_rgb(lift, target_c, Hs)
+        else:
+            # Neutral local: keep it achromatic, but never brighter than bounce.
+            Ls, Hs, _ = rgb_to_oklch(sh_r, sh_g, sh_b)
+            bo_L = rgb_to_oklch(bo_r, bo_g, bo_b)[0]
+            if Ls > bo_L * SHADOW_BOUNCE_CAP:
+                sh_r, sh_g, sh_b = oklch_to_rgb(bo_L * SHADOW_BOUNCE_CAP, 0.0, Hs)
 
         if self.state.hue_shift_amount > 0.01 and local_s > NEUTRAL_CHROMA:
             strength = self.state.hue_shift_amount ** 1.6
@@ -157,20 +200,10 @@ class ColorEngine:
                              * self.state.subsurface_scattering * 20.0)
                 sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), sss_shift)
 
-        set_managed_color_comps(shadow_color, [sh_r, sh_g, sh_b, a])
+        shadow_color = self._color_like(managed_color, (sh_r, sh_g, sh_b, a))
 
-        # ── Bounce ────────────────────────────────────────────────────────────
-        # Ground-colored indirect bleed into the shadow. Exposed at the same
-        # gain as the key light so it reads as light reflecting up (brighter
-        # than the ambient-only shadow), tinted by the ground color.
-        bo_r, bo_g, bo_b = bounce_radiance(
-            (r, g, b), ground_rgb, self.state.bounce_intensity,
-            exposure=key_gain, tone_mode=tone_mode,
-        )
-        bounce_color = copy_managed_color(managed_color)
-        set_managed_color_comps(bounce_color, [bo_r, bo_g, bo_b, a])
-
-        result = (managed_color, illuminated_color, shadow_color, bounce_color)
+        base_color = self._color_like(managed_color, (r, g, b, a))
+        result = (base_color, illuminated_color, shadow_color, bounce_color)
 
         self.state.set_color_mix_cache(cache_key, result)
 
