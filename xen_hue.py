@@ -33,7 +33,7 @@ from .anim_prof import anim as _anim
 import time
 
 # constants
-PLUGIN_NAME = "Xen-Hue"
+PLUGIN_NAME = "Xen-Hue by Jaivu Gee"
 sync_interval = 30
 
 
@@ -365,6 +365,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
         toolbar_layout = QVBoxLayout()
         toolbar_layout.setSpacing(2)
+        toolbar_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         toolbar_row = QHBoxLayout()
         toolbar_row.addWidget(settings_button)
         self.right_toggle_btn = HoverIconBtn(self.color_manager.icons, "transition-right", 16)

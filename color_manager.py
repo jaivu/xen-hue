@@ -376,6 +376,7 @@ class ColorManager(QWidget):
         main_layout = QVBoxLayout()
         main_layout.setSpacing(8)
         main_layout.setContentsMargins(0, 6, 0, 6)
+        main_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.setLayout(main_layout)
 
 
@@ -628,6 +629,7 @@ class ColorManager(QWidget):
         binding_row.addStretch()
 
         self.local_palette_section = CollapsibleSection("LOCAL PALETTE")
+        self.local_palette_section.content_layout.setContentsMargins(0, 6, 0, 6)
         self.local_palette_section.add_layout(self.locals_outer_layout)
         self.local_palette_section.add_layout(cluster_legend_row)
         self.local_palette_section.add_layout(binding_row)
@@ -640,8 +642,9 @@ class ColorManager(QWidget):
             btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
 
         swatches_section = CollapsibleSection("COLOR SWATCHES")
+        swatches_section.content_layout.setContentsMargins(0, 6, 0, 6)
         swatches_row = QHBoxLayout()
-        swatches_row.setSpacing(6)
+        swatches_row.setSpacing(0)
         for i, (btn, lbl_text) in enumerate(zip(self.color_btns, SWATCH_LABELS)):
             col = QVBoxLayout()
             lbl = QLabel(lbl_text)
@@ -649,7 +652,7 @@ class ColorManager(QWidget):
             lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; font-weight: bold;")
             col.addWidget(lbl)
             col.addWidget(btn)
-            swatches_row.addLayout(col)
+            swatches_row.addLayout(col, 1)
         swatches_section.add_layout(swatches_row)
         vrange_header = QHBoxLayout()
         vrange_header.setSpacing(4)
@@ -674,9 +677,9 @@ class ColorManager(QWidget):
         vrange_header.addStretch()
         swatches_section.add_layout(vrange_header)
         vrange_row = QHBoxLayout()
-        vrange_row.setSpacing(3)
+        vrange_row.setSpacing(0)
         for btn in self.vrange_btns:
-            vrange_row.addWidget(btn)
+            vrange_row.addWidget(btn, 1)
         swatches_section.add_layout(vrange_row)
         self.color_swatches_section = swatches_section
 
@@ -695,9 +698,9 @@ class ColorManager(QWidget):
         phys_header.addStretch()
         swatches_section.add_layout(phys_header)
         phys_row = QHBoxLayout()
-        phys_row.setSpacing(3)
+        phys_row.setSpacing(0)
         for btn in self.phys_range_btns:
-            phys_row.addWidget(btn)
+            phys_row.addWidget(btn, 1)
         swatches_section.add_layout(phys_row)
         self.physical_shading_section = phys_row
 
@@ -719,14 +722,15 @@ class ColorManager(QWidget):
         value_scale_header.addStretch()
         swatches_section.add_layout(value_scale_header)
         value_scale_row = QHBoxLayout()
-        value_scale_row.setSpacing(3)
+        value_scale_row.setSpacing(0)
         for btn in self.value_scale_btns:
-            value_scale_row.addWidget(btn)
+            value_scale_row.addWidget(btn, 1)
         swatches_section.add_layout(value_scale_row)
         self.value_scale_section = value_scale_row
 
         # ── HUE SHIFT GRID (RIGHT - 40%) ─────────────────────────────────────
         self.grid_section = CollapsibleSection("HUE SHIFT GRID")
+        self.grid_section.content_layout.setContentsMargins(0, 6, 0, 6)
         grid_header = QHBoxLayout()
         grid_lbl = QLabel("Marco Bucci Style")
         grid_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
@@ -740,7 +744,8 @@ class ColorManager(QWidget):
         GRID_COLS, GRID_ROWS = 7, 3
         self.grid_btns = []
         grid_container = QHBoxLayout()
-        grid_container.setSpacing(4)
+        grid_container.setSpacing(0)
+        grid_container.setContentsMargins(0, 0, 0, 0)
         labels_layout = QVBoxLayout()
         labels_layout.setSpacing(3)
         labels_layout.setContentsMargins(0, 0, 0, 0)
@@ -751,18 +756,19 @@ class ColorManager(QWidget):
             lbl.setFixedSize(28, 18)
             labels_layout.addWidget(lbl)
         grid_layout = QVBoxLayout()
-        grid_layout.setSpacing(3)
+        grid_layout.setSpacing(0)
         grid_layout.setContentsMargins(0, 0, 0, 0)
         for row in range(GRID_ROWS):
             row_layout = QHBoxLayout()
-            row_layout.setSpacing(3)
+            row_layout.setSpacing(0)
+            row_layout.setContentsMargins(0, 0, 0, 0)
             row_btns = []
             for col in range(GRID_COLS):
                 btn = ColorBtn(QColor.fromRgbF(0.5, 0.5, 0.5), f"R{row+1}C{col+1}", self)
                 btn.setFixedHeight(18)
                 btn.clicked.connect(lambda b=btn: self._set_fg(b))
                 btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
-                row_layout.addWidget(btn)
+                row_layout.addWidget(btn, 1)
                 row_btns.append(btn)
             self.grid_btns.append(row_btns)
             grid_layout.addLayout(row_layout)
@@ -780,6 +786,7 @@ class ColorManager(QWidget):
         # ── LEFT (60%): COLOR WHEEL + HARMONY ────────────────────────────
         left_side = QVBoxLayout()
         left_side.setSpacing(0)
+        left_side.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # ── COLOR WHEEL SECTION (collapsible) ──
         self._color_wheel_section = CollapsibleSection("COLOR WHEEL")
@@ -941,6 +948,7 @@ class ColorManager(QWidget):
         # ── RIGHT (40%): LIGHTING, HUE SHIFT, HUE GRID, HEALTH ─────
         right_side = QVBoxLayout()
         right_side.setSpacing(0)
+        right_side.setAlignment(Qt.AlignmentFlag.AlignTop)
         right_side.addWidget(lighting_section)
         right_side.addWidget(create_divider())
         right_side.addWidget(hueshift_section)
@@ -1120,7 +1128,12 @@ class ColorManager(QWidget):
             self._show_status(f"✓ {_qcolor_to_hex(qc)}", level="success")
         except Exception:
             pass
-        self.update_color_row(True)
+        # Render via the debounce, never synchronously inside the click
+        # handler — a sync render mid-gesture re-arms Qt's phantom click
+        # routing (the feedback loop). Same rule as _set_fg.
+        if not self.color_lock:
+            self._force_next_color_update = True
+            self._debounce_update_colors()
         # Smart auto-mix: immediately update base color from picked chip
         self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
 
@@ -1777,7 +1790,12 @@ class ColorManager(QWidget):
         _t0 = time.perf_counter()
         self._refresh_pbr_preset_indicators()
         _t0 = time.perf_counter()
-        self.update_color_row(True)
+        # Render via the debounce (33ms), never synchronously inside the mouse
+        # release handler. A sync render during the still-settling gesture is
+        # what re-arms Qt's phantom click routing (the feedback loop). Canvas
+        # picking goes through the same debounced path and never loops.
+        self._force_next_color_update = True
+        self._debounce_update_colors()
         _t0 = time.perf_counter()
         self._update_binding_status()
         if not binding_restored:
@@ -2015,7 +2033,7 @@ class ColorManager(QWidget):
         for i, slot in enumerate(self.app.local_colors):
             if i % CHIPS_PER_ROW == 0:
                 current_row_layout = QHBoxLayout()
-                current_row_layout.setSpacing(3)
+                current_row_layout.setSpacing(0)
                 current_row_layout.setContentsMargins(0, 0, 0, 0)
                 self.locals_chips_main_layout.addLayout(current_row_layout)
 
@@ -2115,8 +2133,32 @@ class ColorManager(QWidget):
         elif action == remove_action:
             self.slot_remove_local_color(idx)
 
+    def _should_defer_render(self):
+        """True while a mouse button is held down.
+
+        Re-rendering swatches/grid during a live gesture lets Qt re-route the
+        still-held press+release to whatever button sits under the cursor,
+        synthesizing phantom clicks (the feedback loop). Deferring the render
+        until the button is released mirrors what "Lock swatches" did by
+        accident, but only for the duration of the gesture.
+        """
+        try:
+            _mods = QApplication.mouseButtons()
+        except Exception:
+            return False
+        return bool(_mods & Qt.MouseButton.LeftButton)
+
     def update_color_row(self, force=False):
         if not force and self.color_lock:
+            return
+        # The feedback-loop guard: never render while a mouse button is held.
+        # A synchronous re-render mid-gesture re-arms Qt's event routing and
+        # the swatch/grid button under the cursor fires a phantom "click".
+        # Defer via the debounce timer instead (it reschedules while held).
+        if self._should_defer_render():
+            self._force_next_color_update = self._force_next_color_update or force
+            if not self._update_colors_timer.isActive():
+                self._update_colors_timer.start()
             return
         if self._l_slider_dragging:
             return
@@ -2125,7 +2167,45 @@ class ColorManager(QWidget):
         if _now - _last < 0.016:
             return
         self._last_update_color_row_time = _now
+
         _t_ucr = _now
+
+        # ── Storm guard: skip when every render input is unchanged since the
+        # last render. Prevents the idle 30ms sync pulse from re-rendering the
+        # swatches/grid/wheel on every tick (identical-input loop), while still
+        # letting genuine state changes through. The signature mirrors the
+        # engine's mix cache key plus value_range_mode, so any real change
+        # (slider, material, light, vrange toggle, local add/remove, pick)
+        # alters it and renders normally. Tolerance = 8-bit quantization.
+        if not force:
+            _prev_sig = getattr(self, '_last_render_sig', None)
+            if _prev_sig is not None:
+                try:
+                    _b = self.app.active_local_srgb[:3]
+                    _ml = get_managed_color_comps(self.app.main_light.color)[:3]
+                    _al = get_managed_color_comps(self.app.ambient_light.color)[:3]
+                    _gr = get_managed_color_comps(self.app.ground_color)[:3]
+                    _sig = (
+                        round(_b[0], 5), round(_b[1], 5), round(_b[2], 5),
+                        self.app.main_light.intensity,
+                        round(_ml[0], 5), round(_ml[1], 5), round(_ml[2], 5),
+                        self.app.ambient_light.intensity,
+                        round(_al[0], 5), round(_al[1], 5), round(_al[2], 5),
+                        round(_gr[0], 5), round(_gr[1], 5), round(_gr[2], 5),
+                        self.app.exposure_ev, self.app.ior, self.app.tonemap_mode,
+                        self.app.surface_roughness, self.app.metallic,
+                        self.app.subsurface_scattering, self.app.ao_factor,
+                        self.app.hue_shift_amount, self.app.hue_shift_warmth,
+                        self.app.bounce_intensity,
+                        self.app.shadow_chroma_compression,
+                        self.app.highlight_expansion,
+                        self.app.value_range_mode,
+                    )
+                    if _sig == _prev_sig:
+                        return
+                except Exception:
+                    pass
+
         try:
             managed_colors = self.app.current_color_mix
 
@@ -2190,6 +2270,29 @@ class ColorManager(QWidget):
                 )
             # ── Phase 5: Pass pre-computed values to callees ──
             if _swatch_changed:
+                try:
+                    _b = self.app.active_local_srgb[:3]
+                    _ml = get_managed_color_comps(self.app.main_light.color)[:3]
+                    _al = get_managed_color_comps(self.app.ambient_light.color)[:3]
+                    _gr = get_managed_color_comps(self.app.ground_color)[:3]
+                    self._last_render_sig = (
+                        round(_b[0], 5), round(_b[1], 5), round(_b[2], 5),
+                        self.app.main_light.intensity,
+                        round(_ml[0], 5), round(_ml[1], 5), round(_ml[2], 5),
+                        self.app.ambient_light.intensity,
+                        round(_al[0], 5), round(_al[1], 5), round(_al[2], 5),
+                        round(_gr[0], 5), round(_gr[1], 5), round(_gr[2], 5),
+                        self.app.exposure_ev, self.app.ior, self.app.tonemap_mode,
+                        self.app.surface_roughness, self.app.metallic,
+                        self.app.subsurface_scattering, self.app.ao_factor,
+                        self.app.hue_shift_amount, self.app.hue_shift_warmth,
+                        self.app.bounce_intensity,
+                        self.app.shadow_chroma_compression,
+                        self.app.highlight_expansion,
+                        self.app.value_range_mode,
+                    )
+                except Exception:
+                    pass
                 debug_log(
                     "[SWATCH RENDER]",
                     "base=", "#{:02X}{:02X}{:02X}".format(
@@ -2567,8 +2670,14 @@ class ColorManager(QWidget):
             self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
         except Exception:
             pass
+        # Render via the debounce, never synchronously inside the click
+        # handler — a sync render mid-gesture re-arms Qt's phantom click
+        # routing (the feedback loop). Locked swatches skip renders anyway,
+        # so this preserves the lock's loop-killing effect for the unlocked
+        # case while still letting swatches update once the gesture settles.
         if not self.color_lock:
-            self.update_color_row(True)
+            self._force_next_color_update = True
+            self._debounce_update_colors()
         # Smart auto-mix: immediately update base color from picked chip
         c = btn.color
         self._notify_auto_mix_pick(c.red(), c.green(), c.blue())

@@ -1372,8 +1372,19 @@ class ColorBtn(QWidget, RippleMixin):
     def mousePressEvent(self, event):
         try:
             if event.button() == Qt.MouseButton.LeftButton:
+                # A click is only real when BOTH events are spontaneous (came
+                # from the window system). When a render repaints this button
+                # under a live gesture, Qt re-routes a synthetic press+release
+                # pair to it — spontaneous() is False for those. Arming the
+                # press on a synthetic event would let that pair fire a
+                # phantom "click" (the feedback loop).
+                if not event.spontaneous():
+                    super().mousePressEvent(event)
+                    return
                 self._pressed = True
                 self.update()
+                event.accept()
+                return
             super().mousePressEvent(event)
 
         except Exception:
@@ -1390,6 +1401,15 @@ class ColorBtn(QWidget, RippleMixin):
                 is_right = event.button() == Qt.MouseButton.RightButton
                 is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
             if is_left:
+                # Swallow synthetic releases outright — a real click always
+                # comes from the window system.
+                if not event.spontaneous():
+                    return
+                # A click is only real when a spontaneous press on THIS button
+                # preceded the release. Events re-routed from an unrelated
+                # gesture arrive as a lone release — swallow those too.
+                if not self._pressed:
+                    return
                 self._pressed = False
                 self.update()
                 self.start_ripple(event.pos().x(), event.pos().y())
