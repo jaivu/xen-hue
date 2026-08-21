@@ -1,7 +1,8 @@
 from .frame_prof import fprof as _fprof
+import time
 
 try:
-    from PyQt6.QtGui import QKeySequence, QShortcut
+    from PyQt6.QtGui import QKeySequence, QShortcut, QAction
     from PyQt6.QtWidgets import (
         QWidget,
         QVBoxLayout,
@@ -11,7 +12,7 @@ try:
     )
     from PyQt6.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve
 except:
-    from PyQt5.QtGui import QKeySequence
+    from PyQt5.QtGui import QKeySequence, QAction
     from PyQt5.QtWidgets import (
         QWidget,
         QVBoxLayout,
@@ -31,6 +32,7 @@ from .ui.components import HoverIconBtn
 from .prof import P as _P, t as _pt
 from .anim_prof import anim as _anim
 import time
+import os
 
 # constants
 PLUGIN_NAME = "Xen-Hue by Jaivu Gee"
@@ -184,34 +186,244 @@ class ZenDocker(DockWidget):
         self.shortcut_value_colorize = QShortcut(QKeySequence(vc_key), self)
         self.shortcut_value_colorize.activated.connect(self._toggle_value_colorize)
 
-        # Hook Krita's native K/L (make brush color darker/lighter) so they
-        # nudge the active local color through the plugin's value pipeline
-        # instead of only the raw brush color.
-        self._hook_brush_value_actions()
-
-    def _hook_brush_value_actions(self):
-        """Take over Krita's make_brush_color_darker/lighter actions."""
+        # Hook K/L: Krita's brush-color actions live in the main-window action
+        # collection (NOT the global one), so grab them from the window once it
+        # exists and connect to their `triggered` signal. This fires our handler
+        # whenever K/L is pressed. Krita's native handler also runs (darkening
+        # the brush) — acceptable; our pipeline nudge still executes.
+        self._kl_hooked = False
         try:
             ki = self.app.krita_instance
-            darker = ki.action("make_brush_color_darker")
-            lighter = ki.action("make_brush_color_lighter")
-            if darker is not None:
-                darker.triggered.connect(self._on_brush_color_darker)
-            if lighter is not None:
-                lighter.triggered.connect(self._on_brush_color_lighter)
+            ki.notifier().windowCreated.connect(self._hook_kl_window)
+            self._hook_kl_window(ki.activeWindow())
         except Exception:
             import traceback as _tbXHP
             _tbXHP.print_exc()
+        # K/L shortcuts are created in _hook_kl_window (on the main window, with
+        # WidgetShortcut context so they outrank Krita's native K/L binding).
+
+    def _kl_debug(self, msg):
+        try:
+            with open(os.path.expanduser("~/xen_hue_kl_debug.log"), "a") as _f:
+                _f.write(msg + "\n")
+        except Exception:
+            pass
+
+    def _hook_kl_window(self, win=None):
+        """Connect K/L brush actions from the given Krita window to our pipeline."""
+        if getattr(self, "_kl_hooked", False):
+            return
+        try:
+            if win is None:
+                try:
+                    win = self.app.krita_instance.activeWindow()
+                except Exception:
+                    win = None
+            if win is None:
+                self._kl_debug("KL: no window")
+                return
+
+            # Krita delivers K/L through its native canvas-input action
+            # (make_brush_color_darker / _lighter). We hook its `triggered`
+            # signal: it fires reliably regardless of widget focus, and the
+            # active-window QObject is NOT in the key-event path (a window event
+            # filter / WidgetShortcut parented to it never sees the key).
+            def _find(name):
+                a = win.findChild(QAction, name)
+                if a is not None:
+                    return a
+                for cand in win.findChildren(QAction):
+                    on = cand.objectName()
+                    if on and name in on:
+                        return cand
+                try:
+                    ga = self.app.krita_instance.action(name)
+                    if ga is not None:
+                        return ga
+                except Exception:
+                    pass
+                return None
+
+            darker = _find("make_brush_color_darker")
+            lighter = _find("make_brush_color_lighter")
+            self._kl_debug("KL find: darker=%s lighter=%s"
+                           % (darker is not None, lighter is not None))
+
+            if darker is not None:
+                try:
+                    darker.setShortcut(QKeySequence(""))
+                except Exception:
+                    pass
+                darker.triggered.connect(self._on_brush_color_darker)
+            if lighter is not None:
+                try:
+                    lighter.setShortcut(QKeySequence(""))
+                except Exception:
+                    pass
+                lighter.triggered.connect(self._on_brush_color_lighter)
+
+            # Also install a key event filter on the REAL canvas widget (the one
+            # that actually receives canvas key events) so we can capture the
+            # foreground color before Krita's native K/L darkens the brush, and
+            # consume the key in AO mode. The active-window QObject is not in the
+            # event path, but the canvas widget is.
+            try:
+                q_canvas = self._kl_get_canvas_widget()
+                if q_canvas is not None:
+                    q_canvas.installEventFilter(self)
+                    self._kl_canvas_widget = q_canvas
+                    self._kl_debug("KL: canvas filter installed")
+                else:
+                    self._kl_debug("KL: canvas widget not found")
+            except Exception as e:
+                self._kl_debug("KL canvas filter error: " + repr(e))
+
+            # Foreground-color monitor: while K/L→AO is on we continuously
+            # remember the brush color so we can undo Krita's native K/L
+            # brush-darken after each press (see _nudge_value). Started/stopped
+            # by the toggle in color_manager.
+            try:
+                self._kl_fg_timer = QTimer(self)
+                self._kl_fg_timer.setInterval(50)
+                self._kl_fg_timer.timeout.connect(self._kl_poll_fg)
+                self._kl_last_fg = None
+                self._kl_pre_fg = None
+                if getattr(self.app, "kl_mode", "local") == "ao":
+                    self._kl_fg_timer.start()
+            except Exception as e:
+                self._kl_debug("KL timer error: " + repr(e))
+            self._kl_hooked = True
+            self._kl_debug("KL: hooked OK (triggered + canvas filter)")
+        except Exception as e:
+            self._kl_debug("KL hook error: " + repr(e))
+
+    def _kl_get_canvas_widget(self):
+        """Return the live KisCanvas QWidget (the one that receives key events)."""
+        try:
+            from PyQt6.QtWidgets import QMdiArea, QAbstractScrollArea
+        except ImportError:
+            from PyQt5.QtWidgets import QMdiArea, QAbstractScrollArea
+        try:
+            ki = self.app.krita_instance
+            win = ki.activeWindow()
+            if win is None:
+                return None
+            view = win.activeView()
+            if view is None:
+                return None
+            q_window = win.qwindow()
+            q_stacked = q_window.centralWidget()
+            q_mdi = q_stacked.findChild(QMdiArea)
+            if q_mdi is None:
+                return None
+            q_view = None
+            for v, q_mv in zip(win.views(), q_mdi.subWindowList()):
+                if v == view:
+                    q_view = q_mv.widget()
+                    break
+            if q_view is None:
+                return None
+            scroll = q_view.findChild(QAbstractScrollArea)
+            if scroll is None:
+                return None
+            vp = scroll.viewport()
+            for child in vp.children():
+                cn = child.metaObject().className()
+                if cn.startswith("Kis") and "Canvas" in cn:
+                    return child
+        except Exception:
+            return None
+        return None
+
+    def _kl_poll_fg(self):
+        """While K/L→AO is on, remember the current brush color so a press can
+        later restore it (undoing Krita's native K/L brush-darken)."""
+        try:
+            if getattr(self.app, "kl_mode", "local") == "ao":
+                self._kl_last_fg = self.app.foregroundColor()
+        except Exception:
+            pass
+
+    def _kl_set_fg_monitor(self, on):
+        """Start/stop the foreground-color monitor around K/L→AO mode."""
+        try:
+            t = getattr(self, "_kl_fg_timer", None)
+            if t is None:
+                return
+            if on:
+                try:
+                    self._kl_last_fg = self.app.foregroundColor()
+                except Exception:
+                    self._kl_last_fg = None
+                t.start()
+            else:
+                t.stop()
+        except Exception:
+            pass
+
+    def eventFilter(self, obj, event):
+        try:
+            if event.type() == QEvent.Type.KeyPress:
+                key = event.key()
+                if key in (Qt.Key_K, Qt.Key_L):
+                    # Capture the foreground color BEFORE Krita's native K/L can
+                    # darken the brush, so we can restore it after driving AO.
+                    try:
+                        self._kl_pre_fg = self.app.foregroundColor()
+                    except Exception:
+                        self._kl_pre_fg = None
+                    kl_ao = False
+                    try:
+                        kl_ao = self.color_manager._kl_ao_btn.isChecked()
+                    except Exception:
+                        kl_ao = getattr(self.app, "kl_mode", "local") == "ao"
+                    if kl_ao:
+                        if key == Qt.Key_K:
+                            self._on_brush_color_darker()
+                        else:
+                            self._on_brush_color_lighter()
+                        return True
+        except Exception:
+            pass
+        return super().eventFilter(obj, event)
 
     def _on_brush_color_darker(self):
+        self._kl_debug("KL: darker pressed")
         self._nudge_value(-VALUE_NUDGE_STEP)
 
     def _on_brush_color_lighter(self):
+        self._kl_debug("KL: lighter pressed")
         self._nudge_value(VALUE_NUDGE_STEP)
 
     def _nudge_value(self, delta):
+        # De-dupe: the canvas event filter and the native action's `triggered`
+        # can both fire for one keypress. Ignore a second call within 60ms.
+        now = time.monotonic()
+        if now - getattr(self, "_kl_last_nudge_ts", 0.0) < 0.06:
+            return
+        self._kl_last_nudge_ts = now
         if self.color_manager is not None:
-            self.color_manager.nudge_active_local_value(delta)
+            kl_ao = False
+            try:
+                kl_ao = self.color_manager._kl_ao_btn.isChecked()
+            except Exception:
+                kl_ao = getattr(self.color_manager.app, "kl_mode", "local") == "ao"
+            if kl_ao:
+                step = 10 if delta > 0 else -10
+                self.color_manager.nudge_ao(step)
+                # Suppress Krita's native brush-darken side effect: K/L also
+                # triggers make_brush_color_darker/lighter. Restore the brush
+                # color we captured (pre-press) so only the AO slider moves.
+                pre = getattr(self, "_kl_pre_fg", None)
+                if pre is None:
+                    pre = getattr(self, "_kl_last_fg", None)
+                if pre is not None:
+                    try:
+                        self.app.canvas.view().setForeGroundColor(pre)
+                    except Exception:
+                        pass
+            # else: K/L is not bound to AO — do nothing so the Local Palette chips
+            # are left untouched (Krita's native K/L is allowed to run).
 
     def _toggle_lock(self):
         """Toggle color lock via shortcut."""

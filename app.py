@@ -132,6 +132,14 @@ class App:
         self._state.ao_factor = value
 
     @property
+    def kl_mode(self) -> str:
+        return self._state.kl_mode
+
+    @kl_mode.setter
+    def kl_mode(self, value: str):
+        self._state.kl_mode = value
+
+    @property
     def shadow_chroma_compression(self) -> float:
         return self._state.shadow_chroma_compression
 

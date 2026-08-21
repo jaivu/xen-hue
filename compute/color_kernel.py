@@ -24,6 +24,7 @@ from .oklch import (
     oklch_to_srgb_array,
     oklch_to_p3_array,
     gamut_max_chroma,
+    _oklch_to_linear_p3,
     lerp,
     hue_lerp,
 )
@@ -215,7 +216,13 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
     """
     bl = _srgb_to_linear(base_rgb)
     kl = tuple(srgb_to_linear(c) * key_i * kf * key_gain for c in key_rgb)
-    al = tuple(srgb_to_linear(c) * amb_i * af * ao for c in amb_rgb)
+    # AO (ambient occlusion) is a SHADOW effect: it only blocks the ambient term,
+    # and only where the surface isn't already key-lit. Scoping it by (1 - kf) ** 3
+    # concentrates the darkening in the deep-shadow / contact region and leaves the
+    # lit half (kf > ~0.5) essentially untouched, so lowering AO darkens crevices
+    # and contact shadows without shifting the lit/midtone color.
+    ao_eff = 1.0 - (1.0 - ao) * ((1.0 - kf) ** 3)
+    al = tuple(srgb_to_linear(c) * amb_i * af * ao_eff for c in amb_rgb)
 
     irr = (kl[0] + al[0], kl[1] + al[1], kl[2] + al[2])
     if irr[0] <= 1e-6 and irr[1] <= 1e-6 and irr[2] <= 1e-6:

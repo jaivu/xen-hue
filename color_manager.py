@@ -520,6 +520,45 @@ class ColorManager(QWidget):
         tm_row.addStretch()
         lighting_section.add_layout(tm_row)
 
+        # ── SHADING RAMP (render-style) ──────────────────────────────────────
+        # Continuous key->shadow ramp baked from the same lighting physics as
+        # the 4-color mix, so the artist can paint with a 3D-lit local color.
+        try:
+            from .compute.shading_ramp import build_render_ramp  # noqa: F401
+            self._has_shading_ramp = True
+        except Exception:
+            self._has_shading_ramp = False
+        self._shading_ramp_steps = 12
+        ramp_row = QHBoxLayout()
+        ramp_row.setSpacing(0)
+        self.shading_ramp_btns = []
+        for i in range(self._shading_ramp_steps):
+            rbtn = ColorBtn(QColor.fromRgbF(0.5, 0.5, 0.5), f"R{i + 1}", self)
+            rbtn.setFixedHeight(20)
+            rbtn.setToolTip("Render-style shaded ramp step — click to set foreground")
+            rbtn.clicked.connect(lambda b=rbtn: self._on_shading_ramp_click(b))
+            ramp_row.addWidget(rbtn, 1)
+            self.shading_ramp_btns.append(rbtn)
+
+        ramp_ctrl_row = QHBoxLayout()
+        self._ramp_p3_btn = QPushButton("P3")
+        self._ramp_p3_btn.setFixedSize(34, 22)
+        self._ramp_p3_btn.setCheckable(True)
+        self._ramp_p3_btn.setToolTip("Widen gamut to Display P3 (more vibrant)")
+        self._ramp_p3_btn.setStyleSheet(_phys_btn_style)
+        self._ramp_p3_btn.toggled.connect(lambda _c=False: self._refresh_shading_ramp(force=True))
+        ramp_ctrl_row.addWidget(self._ramp_p3_btn)
+        self._ramp_rim_btn = QPushButton("RIM")
+        self._ramp_rim_btn.setFixedSize(40, 22)
+        self._ramp_rim_btn.setCheckable(True)
+        self._ramp_rim_btn.setToolTip("Add a rim/edge light to the ramp")
+        self._ramp_rim_btn.setStyleSheet(_phys_btn_style)
+        self._ramp_rim_btn.toggled.connect(lambda _c=False: self._refresh_shading_ramp(force=True))
+        ramp_ctrl_row.addWidget(self._ramp_rim_btn)
+        ramp_ctrl_row.addStretch()
+        # ramp_row / ramp_ctrl_row are added into the COLOR SWATCHES section
+        # (directly below Physical Shading) later, once swatches_section exists.
+
         # ── MATERIAL PROPERTIES ──────────────────────────────────────────────
         material_section = CollapsibleSection("MATERIAL PROPERTIES")
 
@@ -550,7 +589,23 @@ class ColorManager(QWidget):
         material_section.add_layout(self._make_slider_row_with_icon("roughness", "Roughness", int(self.app.surface_roughness * 100), "roughness_slider", "roughness_label", self.slot_roughness_changed))
         material_section.add_layout(self._make_slider_row_with_icon("metal", "Metallic", int(self.app.metallic * 100), "metallic_slider", "metallic_label", self.slot_metallic_changed))
         material_section.add_layout(self._make_slider_row_with_icon("sss", "Subsurface Scattering", int(self.app.subsurface_scattering * 100), "sss_slider", "sss_label", self.slot_sss_changed, label_text="SSS"))
-        material_section.add_layout(self._make_slider_row_with_icon("ao", "Ambient Occlusion", int(self.app.ao_factor * 100), "ao_slider", "ao_label", self.slot_ao_changed, label_text="AO"))
+        ao_layout = QHBoxLayout()
+        self._kl_ao_btn = QPushButton("K/L→AO")
+        self._kl_ao_btn.setCheckable(True)
+        self._kl_ao_btn.setFixedHeight(22)
+        self._kl_ao_btn.setFixedWidth(56)
+        self._kl_ao_btn.setToolTip("Bind K/L keys to the AO slider (±10 steps) instead of nudging the local color")
+        self._kl_ao_btn.setStyleSheet(_phys_btn_style)
+        self._kl_ao_btn.setChecked(self.app.kl_mode == "ao")
+        self._kl_ao_btn.toggled.connect(self._slot_kl_ao_toggled)
+        ao_layout.addWidget(self._kl_ao_btn)
+        ivs = ParameterSlider(label="AO", min=0, max=100, value=int(self.app.ao_factor * 100), decimals=0, suffix="%")
+        ivs.setToolTip("Ambient Occlusion")
+        ivs.valueChanged.connect(self.slot_ao_changed)
+        self.ao_slider = ivs
+        self.ao_label = ivs.value_widget
+        ao_layout.addWidget(ivs, 1)
+        material_section.add_layout(ao_layout)
 
         ior_row = QHBoxLayout()
         self.ior_slider = ParameterSlider(label="IOR", min=1.0, max=2.5, value=float(self.app.ior), decimals=2, suffix="")
@@ -703,6 +758,20 @@ class ColorManager(QWidget):
             phys_row.addWidget(btn, 1)
         swatches_section.add_layout(phys_row)
         self.physical_shading_section = phys_row
+
+        # ── SHADING RAMP ROW (render-style, sits directly below Physical) ─────
+        ramp_header = QHBoxLayout()
+        ramp_header.setSpacing(4)
+        ramp_hdr_lbl = QLabel("Shading Ramp (12 steps · R1–R12)")
+        ramp_hdr_lbl.setStyleSheet("font-size: 9px; color: #D699B6; margin-top: 6px;")
+        ramp_header.addWidget(ramp_hdr_lbl)
+        ramp_header.addStretch()
+        swatches_section.add_layout(ramp_header)
+        swatches_section.add_layout(ramp_row)
+        swatches_section.add_layout(ramp_ctrl_row)
+        self.shading_ramp_section = ramp_row
+        # Populate now that the swatches section holds the ramp.
+        self._refresh_shading_ramp()
 
         # ── VALUE SCALE ROW (9 steps, 1=white → 9=black) ─────────────────────
         self.value_scale_btns = [
@@ -1462,6 +1531,42 @@ class ColorManager(QWidget):
         self._debounce_save_settings()
         # Always refresh physical range regardless of color_lock
         self._refresh_physical_range_ao()
+        # Keep the Shading Ramp (R1-R12) in lock-step with AO: it shares the same
+        # light_radiance ground truth, so AO must re-render the ramp too. Bypass
+        # color_lock to match the physical-range refresh above.
+        self._refresh_shading_ramp(force=True)
+
+    def _slot_kl_ao_toggled(self, checked):
+        self.app.kl_mode = "ao" if checked else "local"
+        self.app.mark_dirty()
+        self._debounce_save_settings()
+        # Start/stop the foreground-color monitor that lets K/L→AO undo Krita's
+        # native brush-darken. Only meaningful while the binding is on.
+        try:
+            xh = getattr(self.app, "docker", None)
+            if xh is not None and getattr(xh, "_kl_set_fg_monitor", None) is not None:
+                xh._kl_set_fg_monitor(checked)
+        except Exception:
+            pass
+
+    def nudge_ao(self, step):
+        """Adjust AO by `step` slider units (e.g. ±10) — K/L binding target.
+
+        Moves the AO slider and re-renders the physical range + Shading Ramp,
+        bypassing color_lock (consistent with slot_ao_changed).
+        """
+        try:
+            cur = int(self.app.ao_factor * 100)
+            new = max(0, min(100, cur + step))
+            if new == cur:
+                return
+            if self.ao_slider is not None:
+                self.ao_slider.blockSignals(True)
+                self.ao_slider.setValue(new)
+                self.ao_slider.blockSignals(False)
+            self.slot_ao_changed(new)
+        except Exception:
+            pass
 
     @pyqtSlot(float)
     def slot_hueshift_amt_changed(self, value):
@@ -1528,6 +1633,66 @@ class ColorManager(QWidget):
             self.update_color_row(force=force)
         except Exception:
             pass
+
+    def _on_shading_ramp_click(self, btn):
+        """Apply a ramp swatch as the foreground color."""
+        try:
+            r, g, b, _ = btn.color.getRgbF()
+        except Exception:
+            return
+        if self.app.canvas is not None:
+            mc = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.try_set_foreground_color(mc)
+
+    def _refresh_shading_ramp(self, force=False):
+        """Rebuild the shading ramp swatches from the current light + material.
+
+        Honors color_lock: a non-forced refresh is skipped while swatches are
+        locked (same loop-killing behavior as the 4-color mix), so the ramp does
+        not feed back while the foreground color is changing. Forced refreshes
+        (lighting changes, explicit P3/RIM toggles) always run.
+        """
+        if not getattr(self, "_has_shading_ramp", False):
+            return
+        if not force and getattr(self, "color_lock", False):
+            return
+        try:
+            from .compute.shading_ramp import build_render_ramp
+
+            def _srgb(mc):
+                r, g, b, _ = get_managed_color_comps(mc)
+                return (r, g, b)
+
+            to_p3 = self._ramp_p3_btn.isChecked()
+            rim = 0.6 if self._ramp_rim_btn.isChecked() else 0.0
+            try:
+                anchor = tuple(self.app.active_local_srgb[:3])
+            except Exception:
+                anchor = (0.5, 0.5, 0.5)
+            ramp = build_render_ramp(
+                anchor,
+                key_rgb=_srgb(self.app.main_light.color),
+                key_i=self.app.main_light.intensity,
+                amb_rgb=_srgb(self.app.ambient_light.color),
+                amb_i=self.app.ambient_light.intensity,
+                ground_rgb=_srgb(self.app.ground_color),
+                bounce_intensity=self.app.bounce_intensity,
+                exposure_ev=self.app.exposure_ev,
+                ior=self.app.ior,
+                tonemap_mode=self.app.tonemap_mode,
+                roughness=self.app.surface_roughness,
+                metallic=self.app.metallic,
+                subsurface=self.app.subsurface_scattering,
+                ao_factor=self.app.ao_factor,
+                rim_strength=rim,
+                steps=self._shading_ramp_steps,
+                to_p3=to_p3,
+            )
+            for i, (r, g, b) in enumerate(ramp):
+                if i < len(self.shading_ramp_btns):
+                    self.shading_ramp_btns[i].color = [r, g, b, 1.0]
+        except Exception as _e:
+            debug_log("shading_ramp", "refresh failed:", repr(_e))
 
     def _debounce_save_settings_callback(self):
         """Called when save timer fires (500ms after last change)."""
@@ -2363,6 +2528,11 @@ class ColorManager(QWidget):
             with open(_log, "a") as _f:
                 _f.write(f"[XEN-HUE update_color_row] ERROR: {_err}\n")
                 _f.write(traceback.format_exc() + "\n")
+        # Keep the Shading Ramp in lock-step with the 4-color mix: any render that
+        # updates the local-color chips must also refresh the ramp. This covers the
+        # light-color / material pickers that call update_color_row directly and
+        # would otherwise bypass the debounced callback's _refresh_shading_ramp().
+        self._refresh_shading_ramp(force=force)
         _P.a("update_color_row", _t_ucr)
 
     def update_health_checker(self, lo_hsluv=None, sh_hsluv=None, ill_hsluv=None,

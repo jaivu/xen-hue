@@ -27,6 +27,7 @@ class HueJourneyParams:
     shadow_chroma_compression: float = 1.0
     highlight_expansion: float = 1.0
     hue_shift_amount: float = 0.35
+    rim_strength: float = 0.0
     steps: int = 16
 
 
@@ -269,6 +270,17 @@ def generate_hue_journey(
         (0.9, bounce_h),
         (1.0, deep_h),
     ]
+
+    # RIM / edge light — a secondary highlight near the lit edge (grazing
+    # Fresnel). Disabled unless rim_strength > 0 so existing behaviour and
+    # tests (default 0) are preserved.
+    if params.rim_strength > 0.001:
+        rim_h = h0 + math.radians(light_h_deg * 0.6 * params.rim_strength)
+        rim_L = min(1.0, light_L + 0.04)
+        rim_C = C0 * (1.0 + 0.1 * params.rim_strength)
+        l_keys.insert(1, (0.12, rim_L))
+        c_keys.insert(1, (0.12, max(0.0, rim_C)))
+        h_keys.insert(1, (0.12, rim_h))
 
     L_vals = _interpolate_curve(l_keys, params.steps)
     C_vals = _interpolate_curve(c_keys, params.steps)
