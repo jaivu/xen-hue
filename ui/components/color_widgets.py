@@ -32,6 +32,16 @@ from ...core.models import (
     CATEGORY_LABELS, MATERIAL_LIBRARY,
 )
 
+# Post-render cooldown: a real mouse press PRECEDES any swatch render, but the
+# phantom feedback-loop press arrives *immediately after* a render repaints the
+# button under the cursor. Presses inside this window are treated as phantom
+# and never arm _pressed, so the re-routed press+release can't fire a click.
+_XH_RENDER_COOLDOWN_UNTIL = 0.0
+
+def set_render_cooldown(seconds):
+    global _XH_RENDER_COOLDOWN_UNTIL
+    _XH_RENDER_COOLDOWN_UNTIL = _time.monotonic() + float(seconds)
+
 
 class RippleEffect:
     """Data class for a single ripple animation."""
@@ -1144,6 +1154,7 @@ class ColorBtn(QWidget, RippleMixin):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._hovered = False
         self._pressed = False
+        self._last_click_t = 0.0
         self._corner_inset = 4.0
         self._wipe_t = 0.0
         self._hover_scale = 1.0
@@ -1372,12 +1383,13 @@ class ColorBtn(QWidget, RippleMixin):
     def mousePressEvent(self, event):
         try:
             if event.button() == Qt.MouseButton.LeftButton:
-                # A click is only real when BOTH events are spontaneous (came
-                # from the window system). When a render repaints this button
-                # under a live gesture, Qt re-routes a synthetic press+release
-                # pair to it — spontaneous() is False for those. Arming the
-                # press on a synthetic event would let that pair fire a
-                # phantom "click" (the feedback loop).
+                # Post-render cooldown: a real press precedes any render, but the
+                # phantom loop's synthetic press arrives *right after* a swatch
+                # render repaints the button under the cursor. Swallow presses
+                # inside the window so the re-routed pair can't arm+fire.
+                if _time.monotonic() < _XH_RENDER_COOLDOWN_UNTIL:
+                    super().mousePressEvent(event)
+                    return
                 if not event.spontaneous():
                     super().mousePressEvent(event)
                     return
@@ -1413,6 +1425,15 @@ class ColorBtn(QWidget, RippleMixin):
                 self._pressed = False
                 self.update()
                 self.start_ripple(event.pos().x(), event.pos().y())
+                # Per-button repeat guard: a real click PRECEDES the render that
+                # repaints this button; the phantom loop's click FOLLOWS it,
+                # re-clicking the *same* button (R1 -> R1) within milliseconds.
+                # Block a 2nd click on the same button within 1.5s — the user
+                # already selected that color, so this only swallows phantoms.
+                _now = _time.monotonic()
+                if _now - self._last_click_t < 1.5:
+                    return
+                self._last_click_t = _now
                 if is_ctrl:
                     self.ctrl_clicked.emit()
                 else:

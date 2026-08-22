@@ -419,9 +419,18 @@ class ZenDocker(DockWidget):
                     pre = getattr(self, "_kl_last_fg", None)
                 if pre is not None:
                     try:
-                        self.app.canvas.view().setForeGroundColor(pre)
+                        # Route through try_set_foreground_color so the sync pulse
+                        # treats this as OUR action (opens the 1.5s authoritative
+                        # window). A direct setForeGroundColor here bypassed that
+                        # guard, so fast K/L presses let the idle sync pulse read a
+                        # lagged/darkened FG and drift current_color away from the
+                        # intended brush color — the K/L→AO feedback drift.
+                        self.app.try_set_foreground_color(pre)
                     except Exception:
-                        pass
+                        try:
+                            self.app.canvas.view().setForeGroundColor(pre)
+                        except Exception:
+                            pass
             # else: K/L is not bound to AO — do nothing so the Local Palette chips
             # are left untouched (Krita's native K/L is allowed to run).
 

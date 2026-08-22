@@ -30,6 +30,13 @@ import time as _time
 
 _T0 = _time.perf_counter()
 
+# Window (seconds) after OUR UI sets the brush FG during which sync() and the
+# render's wheel-sync treat the canvas FG as authoritative-by-us. This absorbs
+# Krita's async foregroundColor() read-back lag so a stale FG can never pull
+# current_color (or the wheel) away from the color the user just chose — the
+# click+click chip drift and the fast K/L→AO feedback drift.
+_OWN_FG_WINDOW = 1.5
+
 # Re-export for backward compatibility
 __all__ = ['App', 'SETTINGS_KEY', 'VERSION']
 
@@ -56,6 +63,15 @@ class App:
         # so click+click on chips never drifts the COLOR SWATCHES / HUE SHIFT
         # GRID. Cleared/overwritten on any external FG change.
         self.last_sample_rgb = None
+        # Authoritative own-FG tracking: when OUR UI (chip / swatch / wheel /
+        # picker click) sets the brush FG, we remember the exact ManagedColor
+        # we set. sync() uses this to suppress the async read-back lag window
+        # (see sync()) so a stale foregroundColor() can never pull current_color
+        # away from the color the user just chose — that was the click+click
+        # drift / feedback loop.
+        self._own_fg_rgb = None
+        self._own_fg_managed = None
+        self._last_own_fg_time = 0.0
         # Hysteresis for the [XEN-HUE sync REBASE] debug log: remembers the last
         # RGB that triggered a REBASE entry so a pinned/stale FG no longer spams
         # one entry per 30ms pulse; only a genuine FG transition logs again.
@@ -554,6 +570,12 @@ class App:
             return canvas.view().foregroundColor()
         raise ValueError('no active canvas.')
 
+    @property
+    def own_fg_window_active(self) -> bool:
+        """True while the authoritative own-FG window is open (see sync())."""
+        return bool(self._last_own_fg_time) and \
+            (_time.monotonic() - self._last_own_fg_time) < _OWN_FG_WINDOW
+
     def intent_color(self) -> ManagedColor:
         """Return the artist's intended color, bypassing auto-mix paint contamination.
         
@@ -580,6 +602,21 @@ class App:
         # only live feedback; UI sync resumes once the stroke ends.
         engine = getattr(self, '_auto_mix_engine', None)
         if engine is not None and engine.smudge_mode and engine._stroke_active:
+            return False
+
+        # Authoritative own-FG window: when OUR UI (chip / swatch / wheel /
+        # picker click) just set the brush FG, Krita's foregroundColor() can lag
+        # setForeGroundColor() by a few sync pulses. Without this guard the next
+        # pulse reads the STALE FG, sees it differ from current_color, and
+        # rebases current_color BACK to the stale value — the click+click drift
+        # / feedback loop. While the window is open we treat any FG diff as our
+        # own action and re-assert the exact color we set, never pulling toward
+        # the (lagging) canvas FG.
+        if self.own_fg_window_active:
+            if self._own_fg_managed is not None:
+                self.set_current_color(self._own_fg_managed)
+            self._last_rebase_rgb = None
+            self.last_sample_rgb = None
             return False
 
         old_managed = self._state.current_color()
@@ -757,6 +794,12 @@ class App:
             raise ValueError('No active canvas/view')
         view.setForeGroundColor(color)
         self._last_own_fg_time = _time.monotonic()
+        try:
+            self._own_fg_rgb = tuple(get_managed_color_comps(color)[:3])
+            self._own_fg_managed = color
+        except Exception:
+            self._own_fg_rgb = None
+            self._own_fg_managed = None
     
     def try_update_main_light(self) -> ManagedColor:
         managed_color = self.intent_color()

@@ -99,7 +99,7 @@ from .ui.components.color_widgets import (
     BalanceHint, IconManager, HoverIconBtn,
     CategoryButton, MaterialCycler, CollapsibleSection,
     create_divider, ColorBtn,
-    _qcolor_to_hex,
+    _qcolor_to_hex, set_render_cooldown,
 )
 from .ui.components.color_health_visual import ColorHealthVisual
 
@@ -2464,6 +2464,13 @@ class ColorManager(QWidget):
                         int(round(lo_r * 255)), int(round(lo_g * 255)), int(round(lo_b * 255))),
                     "swatches=OK", "vrange=OK", "grid=OK",
                 )
+                # Open a short click cooldown ONLY for click/FG-initiated renders
+                # (force=True): the phantom loop's press lands immediately after
+                # such a render while the cursor sits over a button. Idle sync
+                # pulse renders (force=False, cursor on canvas) don't set it, so
+                # normal button clicks during painting are never blocked.
+                if force:
+                    set_render_cooldown(1.5)
                 _t1 = time.perf_counter()
                 self.update_value_range(
                     lo_hsluv=lo_hsluv, ill_hsluv=ill_hsluv, sh_hsluv=sh_hsluv,
@@ -2486,7 +2493,9 @@ class ColorManager(QWidget):
 
             # ── Sync color wheel to current foreground ──
             try:
-                if not self._picker_dragging and not self._l_slider_dragging and not self._c_slider_dragging:
+                if (not self._picker_dragging and not self._l_slider_dragging
+                        and not self._c_slider_dragging
+                        and not self.app.own_fg_window_active):
                     try:
                         _fg = self.app.foregroundColor()
                     except Exception:
