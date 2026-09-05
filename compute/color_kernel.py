@@ -262,28 +262,20 @@ def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,
     return _linear_to_srgb(_tone_map(rad, exposure, tone_mode))
 
 
-def atmospheric_perspective(base_rgb, ambient_rgb, depth, distance_factor=1.0) -> Tuple[float, float, float]:
+def atmospheric_perspective(base_rgb, ambient_rgb, depth) -> Tuple[float, float, float]:
     """Apply atmospheric perspective.
     depth 0.0 = identity (close)
-    depth 1.0 = far: chroma reduced, hue lerped toward ambient, L lifted slightly (haze)
-    Use OKLCH for perceptual correctness.
-    Formula suggestion:
-      - Convert base and ambient to OKLCH
-      - Chroma: C_mod = C * lerp(1.0, 0.3, depth)  # far = 30% chroma (Ruan Jia distant desaturation)
-      - Hue: h_mod = hue_lerp(h_base, h_amb, depth * 0.4)  # shift 40% toward ambient hue
-      - Lightness: L_mod = lerp(L, 0.75, depth * 0.2) + ambient influence? Keep simple: L + (0.75-L)*depth*0.15
-      - Return oklch_to_rgb(L_mod, C_mod, h_mod)
-    Must respect gamut projection via oklch_to_rgb.
+    depth 1.0 = far: chroma reduced to 35%, hue shifted 15% toward ambient, L lifted to 0.70
+    Exponential depth falloff for softer transition.
     """
-    effective_depth = depth * distance_factor
-    # Convert base and ambient to OKLCH
-    L_base, C_base, h_base = rgb_to_oklch(*base_rgb)
-    L_amb, C_amb, h_amb = rgb_to_oklch(*ambient_rgb)
-    # Apply atmospheric perspective
-    C_mod = C_base * lerp(1.0, 0.3, effective_depth)
-    h_mod = hue_lerp(h_base, h_amb, effective_depth * 0.4)
-    L_mod = lerp(L_base, 0.75, effective_depth * 0.2)
-    # Return gamut-projected RGB
+    if depth < 0.001:
+        return base_rgb
+    L1, h1, C1 = rgb_to_oklch(*base_rgb)
+    L2, h2, C2 = rgb_to_oklch(*ambient_rgb)
+    depth_e = 1.0 - math.exp(-depth * 1.5)  # exponential falloff
+    C_mod = C1 * lerp(1.0, 0.35, depth_e)   # 35% chroma at far
+    h_mod = hue_lerp(h1, h2, depth_e * 0.15)  # 15% hue shift toward ambient
+    L_mod = lerp(L1, 0.70, depth_e * 0.10)    # lift toward 0.70, only 10%
     return oklch_to_rgb(L_mod, C_mod, h_mod)
 
 

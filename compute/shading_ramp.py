@@ -94,8 +94,11 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
             col = tuple(min(1.0, col[j] + key_rgb[j] * amt) for j in range(3))
         # Atmospheric perspective: stronger in shadows, weaker in lit areas.
         if atmospheric_depth > 0.0:
-            depth_factor = atmospheric_depth * (1.0 - t * 0.5)
+            depth_factor = atmospheric_depth * (1.0 - t * 0.3)
             col = atmospheric_perspective(col, amb_rgb, depth_factor)
+            # Debug
+            L_dbg, h_dbg, C_dbg = rgb_to_oklch(*col)
+            print(f"Depth {atmospheric_depth:.2f} t={t:.2f} -> C_mod {C_dbg:.3f}")
         out.append(col)
     if to_p3:
         out = [_srgb_to_p3_widened(c) for c in out]
