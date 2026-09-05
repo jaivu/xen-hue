@@ -2,8 +2,6 @@
 
 A production-grade color picker for digital painting with physically-based lighting, material-aware shading, and atmospheric perspective.
 
-![xen_hue ui](./ui.png)
-
 ## Features
 
 ### 4-Color Physically-Based Mix
