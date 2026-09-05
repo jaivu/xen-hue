@@ -46,6 +46,7 @@ from .compute.color_kernel import (
     linear_to_srgb as _linear_to_srgb,
     light_radiance,
     kelvin_to_rgb,
+    atmospheric_perspective,
 )
 
 # Below this HSLuv chroma a local color is treated as neutral gray:
@@ -502,6 +503,13 @@ class ColorManager(QWidget):
         self.exposure_slider.valueChanged.connect(self.slot_exposure_changed)
         exp_row.addWidget(self.exposure_slider, 1)
         lighting_section.add_layout(exp_row)
+
+        atm_row = QHBoxLayout()
+        self.atmospheric_slider = ParameterSlider(label="Depth", min=0, max=100, value=int(self.app.atmospheric_depth * 100), decimals=0, suffix="%")
+        self.atmospheric_slider.setToolTip("Atmospheric perspective — distant fade (0=close, 100=far horizon, desaturate + shift to ambient)")
+        self.atmospheric_slider.valueChanged.connect(self.slot_atmospheric_changed)
+        atm_row.addWidget(self.atmospheric_slider, 1)
+        lighting_section.add_layout(atm_row)
 
         tm_row = QHBoxLayout()
         tm_lbl = QLabel("Tonemap")
@@ -1332,6 +1340,13 @@ class ColorManager(QWidget):
         self._debounce_update_colors()
         self._debounce_save_settings()
 
+    def slot_atmospheric_changed(self, value):
+        self.app.atmospheric_depth = value / 100.0
+        self._force_next_color_update = True
+        self._debounce_update_colors()
+        self._debounce_save_settings()
+        print(f"[XEN-HUE] depth={self.app.atmospheric_depth:.3f}")
+
     @pyqtSlot(float)
     def slot_ior_changed(self, value):
         self.app.ior = value
@@ -1684,6 +1699,7 @@ class ColorManager(QWidget):
                 metallic=self.app.metallic,
                 subsurface=self.app.subsurface_scattering,
                 ao_factor=self.app.ao_factor,
+                atmospheric_depth=self.app.atmospheric_depth,
                 rim_strength=rim,
                 steps=self._shading_ramp_steps,
                 to_p3=to_p3,
@@ -2751,6 +2767,7 @@ class ColorManager(QWidget):
             metallic = self.app.metallic
             sss = self.app.subsurface_scattering
             ao = self.app.ao_factor
+            atmospheric_depth = self.app.atmospheric_depth
             key_gain = 2.0 ** self.app.exposure_ev
             ior = self.app.ior
             tone_mode = self.app.tonemap_mode
@@ -2776,6 +2793,11 @@ class ColorManager(QWidget):
                     r = min(1.0, r * boost * (1.0 + sss_curve * 0.15))
                     g = min(1.0, g * boost * (1.0 + sss_curve * 0.05))
                     b = max(0.0, b * boost * (1.0 - sss_curve * 0.10))
+
+                # Apply atmospheric perspective: stronger in shadows (low kf)
+                if atmospheric_depth > 0.0:
+                    depth_factor = atmospheric_depth * (1.0 - kf * 0.5)
+                    r, g, b = atmospheric_perspective((r, g, b), amb_rgb, depth_factor)
 
                 steps.append([r, g, b, 1.0])
 

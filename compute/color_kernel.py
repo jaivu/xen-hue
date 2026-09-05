@@ -262,6 +262,31 @@ def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,
     return _linear_to_srgb(_tone_map(rad, exposure, tone_mode))
 
 
+def atmospheric_perspective(base_rgb, ambient_rgb, depth, distance_factor=1.0) -> Tuple[float, float, float]:
+    """Apply atmospheric perspective.
+    depth 0.0 = identity (close)
+    depth 1.0 = far: chroma reduced, hue lerped toward ambient, L lifted slightly (haze)
+    Use OKLCH for perceptual correctness.
+    Formula suggestion:
+      - Convert base and ambient to OKLCH
+      - Chroma: C_mod = C * lerp(1.0, 0.3, depth)  # far = 30% chroma (Ruan Jia distant desaturation)
+      - Hue: h_mod = hue_lerp(h_base, h_amb, depth * 0.4)  # shift 40% toward ambient hue
+      - Lightness: L_mod = lerp(L, 0.75, depth * 0.2) + ambient influence? Keep simple: L + (0.75-L)*depth*0.15
+      - Return oklch_to_rgb(L_mod, C_mod, h_mod)
+    Must respect gamut projection via oklch_to_rgb.
+    """
+    effective_depth = depth * distance_factor
+    # Convert base and ambient to OKLCH
+    L_base, C_base, h_base = rgb_to_oklch(*base_rgb)
+    L_amb, C_amb, h_amb = rgb_to_oklch(*ambient_rgb)
+    # Apply atmospheric perspective
+    C_mod = C_base * lerp(1.0, 0.3, effective_depth)
+    h_mod = hue_lerp(h_base, h_amb, effective_depth * 0.4)
+    L_mod = lerp(L_base, 0.75, effective_depth * 0.2)
+    # Return gamut-projected RGB
+    return oklch_to_rgb(L_mod, C_mod, h_mod)
+
+
 def hsv_to_oklch(h_deg: float, s: float, v: float) -> Tuple[float, float, float]:
     """HSV (h_deg [0,360], s, v) → OKLCH (L, hue_rad, C)."""
     c = v * s

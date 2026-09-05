@@ -22,6 +22,7 @@ from .color_kernel import (
     rgb_to_oklch,
     oklch_to_rgb,
     gamut_max_chroma,
+    atmospheric_perspective,
 )
 
 # Below this HSLuv chroma a local color is treated as neutral gray: it must
@@ -103,6 +104,7 @@ class ColorEngine:
             self.state.bounce_intensity,
             self.state.shadow_chroma_compression,
             self.state.highlight_expansion,
+            self.state.atmospheric_depth,
         )
         
         cached_result, cached_key = self.state.get_color_mix_cache()
@@ -124,6 +126,7 @@ class ColorEngine:
         roughness = self.state.surface_roughness
         metallic = self.state.metallic
         ao = self.state.ao_factor
+        atmospheric_depth = self.state.atmospheric_depth
         key_gain = 2.0 ** self.state.exposure_ev
         ior = self.state.ior
         tone_mode = self.state.tonemap_mode
@@ -148,6 +151,10 @@ class ColorEngine:
             (r, g, b), ground_rgb, self.state.bounce_intensity,
             exposure=key_gain, tone_mode=tone_mode,
         )
+        # Apply atmospheric perspective to bounce
+        if atmospheric_depth > 0.0:
+            depth_factor = atmospheric_depth * 0.75  # bounce is in shadow zone
+            bo_r, bo_g, bo_b = atmospheric_perspective((bo_r, bo_g, bo_b), amb_rgb, depth_factor)
         bounce_color = self._color_like(managed_color, (bo_r, bo_g, bo_b, a))
 
         # ── Shadow ────────────────────────────────────────────────────────────
@@ -201,6 +208,11 @@ class ColorEngine:
                 sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), sss_shift)
 
         shadow_color = self._color_like(managed_color, (sh_r, sh_g, sh_b, a))
+        # Apply atmospheric perspective to shadow
+        if atmospheric_depth > 0.0:
+            depth_factor = atmospheric_depth * (1.0 - 0.5 * 0.5)  # shadow zone, t=0.5 approx
+            sh_r, sh_g, sh_b = atmospheric_perspective((sh_r, sh_g, sh_b), amb_rgb, depth_factor)
+            shadow_color = self._color_like(managed_color, (sh_r, sh_g, sh_b, a))
 
         base_color = self._color_like(managed_color, (r, g, b, a))
         result = (base_color, illuminated_color, shadow_color, bounce_color)

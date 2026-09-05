@@ -198,6 +198,14 @@ class App:
         self._state.ior = value
 
     @property
+    def atmospheric_depth(self) -> float:
+        return self._state.atmospheric_depth
+
+    @atmospheric_depth.setter
+    def atmospheric_depth(self, value: float):
+        self._state.atmospheric_depth = value
+
+    @property
     def tonemap_mode(self) -> str:
         return self._state.tonemap_mode
 

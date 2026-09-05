@@ -26,6 +26,7 @@ from .color_kernel import (
     oklch_to_p3_array,
     gamut_max_chroma,
     _oklch_to_linear_p3,
+    atmospheric_perspective,
 )
 
 
@@ -36,7 +37,7 @@ def _lerp(a, b, t):
 def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
                       ground_rgb, bounce_intensity, exposure_ev, ior,
                       tonemap_mode, roughness, metallic, subsurface, ao_factor,
-                      rim_strength=0.0, steps=16, to_p3=False):
+                      atmospheric_depth=0.0, rim_strength=0.0, steps=16, to_p3=False):
     """Build a render-style shading ramp from a single local color.
 
     Returns a list of (r, g, b) tuples in [0, 1]. The ramp runs from the shadow
@@ -55,6 +56,7 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
         ior: dielectric specular strength (1.0-2.5).
         tonemap_mode: "reinhard" | "reinhard_lum" | "aces".
         roughness / metallic / subsurface / ao_factor: material params.
+        atmospheric_depth: float [0.0, 1.0] for atmospheric perspective (0=none, 1=far).
         rim_strength: 0 disables the rim; >0 adds an edge-light bump.
         steps: number of swatches in the ramp.
         to_p3: widen gamut via Display P3 (more vibrant, super-sRGB chroma).
@@ -90,6 +92,10 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
             ramp = (t - 0.78) / 0.22
             amt = rim_strength * ramp * ramp * 0.5
             col = tuple(min(1.0, col[j] + key_rgb[j] * amt) for j in range(3))
+        # Atmospheric perspective: stronger in shadows, weaker in lit areas.
+        if atmospheric_depth > 0.0:
+            depth_factor = atmospheric_depth * (1.0 - t * 0.5)
+            col = atmospheric_perspective(col, amb_rgb, depth_factor)
         out.append(col)
     if to_p3:
         out = [_srgb_to_p3_widened(c) for c in out]
@@ -146,6 +152,7 @@ def render_ramp_from_app(app, steps=16, to_p3=False, rim_strength=0.0):
         metallic=app.metallic,
         subsurface=app.subsurface_scattering,
         ao_factor=app.ao_factor,
+        atmospheric_depth=app.atmospheric_depth,
         rim_strength=rim_strength,
         steps=steps,
         to_p3=to_p3,

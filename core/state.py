@@ -108,6 +108,7 @@ class ApplicationState:
         # Advanced material properties
         self.__subsurface_scattering = 0.0
         self.__ao_factor = 1.0
+        self.__atmospheric_depth = 0.0   # [0.0, 1.0] for atmospheric perspective
         self.__kl_mode = "local"
 
         # Physical lighting: exposure in EV stops (2^EV gain), IOR → dielectric
@@ -239,6 +240,14 @@ class ApplicationState:
     @kl_mode.setter
     def kl_mode(self, value: str):
         self.__kl_mode = "ao" if value == "ao" else "local"
+
+    @property
+    def atmospheric_depth(self) -> float:
+        return self.__atmospheric_depth
+
+    @atmospheric_depth.setter
+    def atmospheric_depth(self, value: float):
+        self.__atmospheric_depth = max(0.0, min(1.0, value))
 
     @property
     def ground_color(self) -> ManagedColor:
@@ -837,6 +846,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "hue_shift_warm", str(self.__hue_shift_warmth))
             k.writeSetting(SETTINGS_KEY, "sss", str(self.__subsurface_scattering))
             k.writeSetting(SETTINGS_KEY, "ao", str(self.__ao_factor))
+            k.writeSetting(SETTINGS_KEY, "atmospheric_depth", str(self.__atmospheric_depth))
             k.writeSetting(SETTINGS_KEY, "kl_mode", self.__kl_mode)
             k.writeSetting(SETTINGS_KEY, "shadow_chroma_comp", str(self.__shadow_chroma_compression))
             k.writeSetting(SETTINGS_KEY, "highlight_exp", str(self.__highlight_expansion))
@@ -951,6 +961,7 @@ class ApplicationState:
             self.__hue_shift_warmth = float(k.readSetting(SETTINGS_KEY, "hue_shift_warm", "-0.2"))
             self.__subsurface_scattering = float(k.readSetting(SETTINGS_KEY, "sss", "0.0"))
             self.__ao_factor = float(k.readSetting(SETTINGS_KEY, "ao", "1.0"))
+            self.__atmospheric_depth = max(0.0, min(1.0, float(k.readSetting(SETTINGS_KEY, "atmospheric_depth", "0.0"))))
             self.__kl_mode = k.readSetting(SETTINGS_KEY, "kl_mode", "local")
             self.__shadow_chroma_compression = float(k.readSetting(SETTINGS_KEY, "shadow_chroma_comp", "1.0"))
             self.__highlight_expansion = float(k.readSetting(SETTINGS_KEY, "highlight_exp", "1.0"))
