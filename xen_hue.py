@@ -410,10 +410,7 @@ class ZenDocker(DockWidget):
                 kl_ao = getattr(self.color_manager.app, "kl_mode", "local") == "ao"
             if kl_ao:
                 step = 10 if delta > 0 else -10
-                self.color_manager.nudge_ao(step)
-                # Suppress Krita's native brush-darken side effect: K/L also
-                # triggers make_brush_color_darker/lighter. Restore the brush
-                # color we captured (pre-press) so only the AO slider moves.
+                # Restore the brush color we captured (pre-press) so only the AO slider moves.
                 pre = getattr(self, "_kl_pre_fg", None)
                 if pre is None:
                     pre = getattr(self, "_kl_last_fg", None)
@@ -431,6 +428,7 @@ class ZenDocker(DockWidget):
                             self.app.canvas.view().setForeGroundColor(pre)
                         except Exception:
                             pass
+                self.color_manager.nudge_ao(step)
             # else: K/L is not bound to AO — do nothing so the Local Palette chips
             # are left untouched (Krita's native K/L is allowed to run).
 

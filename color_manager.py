@@ -506,7 +506,14 @@ class ColorManager(QWidget):
 
         atm_row = QHBoxLayout()
         self.atmospheric_slider = ParameterSlider(label="Depth", min=0, max=100, value=int(self.app.atmospheric_depth * 100), decimals=0, suffix="%")
-        self.atmospheric_slider.setToolTip("Atmospheric perspective — distant fade (0=close, 100=far horizon, desaturate + shift to ambient)")
+        self.atmospheric_slider.setToolTip(
+            "Atmospheric perspective — distant fade\n"
+            "0–15% = close character\n"
+            "15–40% = mid-ground (recommended)\n"
+            "40–70% = far hills\n"
+            "70–100% = horizon/sky\n"
+            "Chroma floor 45%, hue shift 15%, R1 haze capped at 85%"
+        )
         self.atmospheric_slider.valueChanged.connect(self.slot_atmospheric_changed)
         atm_row.addWidget(self.atmospheric_slider, 1)
         lighting_section.add_layout(atm_row)
@@ -778,6 +785,27 @@ class ColorManager(QWidget):
         swatches_section.add_layout(ramp_row)
         swatches_section.add_layout(ramp_ctrl_row)
         self.shading_ramp_section = ramp_row
+
+        # ── Atmospheric Depth Falloff Indicator ───────────────────────────────
+        self.depth_falloff_container = QWidget()
+        self.depth_falloff_container.setFixedHeight(14)
+        self.depth_falloff_container.setVisible(False)
+        falloff_layout = QHBoxLayout(self.depth_falloff_container)
+        falloff_layout.setContentsMargins(2, 0, 2, 0)
+        falloff_layout.setSpacing(8)
+
+        self.depth_falloff_label = QLabel("")
+        self.depth_falloff_label.setStyleSheet("font-size: 8px; color: #6A6A6A;")
+        falloff_layout.addWidget(self.depth_falloff_label)
+
+        self.depth_falloff_bar = QWidget()
+        self.depth_falloff_bar.setFixedHeight(4)
+        self.depth_falloff_bar.setFixedWidth(120)
+        falloff_layout.addWidget(self.depth_falloff_bar)
+
+        falloff_layout.addStretch()
+        swatches_section.add_widget(self.depth_falloff_container)
+
         # Populate now that the swatches section holds the ramp.
         self._refresh_shading_ramp()
 
@@ -1345,7 +1373,38 @@ class ColorManager(QWidget):
         self._force_next_color_update = True
         self._debounce_update_colors()
         self._debounce_save_settings()
+        self._update_depth_falloff_bar()
         print(f"[XEN-HUE] depth={self.app.atmospheric_depth:.3f}")
+
+    def _update_depth_falloff_bar(self):
+        d = getattr(self.app, 'atmospheric_depth', 0.0)
+        if d < 0.01:
+            self.depth_falloff_container.setVisible(False)
+            return
+        self.depth_falloff_container.setVisible(True)
+        # Warning colors and zones
+        if d <= 0.4:
+            color = "#6A6A6A"  # gray = safe for characters
+            zone = "Mid"
+        elif d <= 0.7:
+            color = "#FFAA33"  # orange = far BG
+            zone = "Far BG"
+        else:
+            color = "#FF6644"  # red = horizon/sky
+            zone = "Horizon"
+        self.depth_falloff_label.setStyleSheet(f"font-size: 8px; color: {color};")
+        r1_haze = min(d, 0.85)
+        r12_haze = min(d * 0.5, 0.425)
+        self.depth_falloff_label.setText(
+            f"Depth {int(d*100)}% ({zone}) → R1 {int(r1_haze*100)}% haze, R12 {int(r12_haze*100)}% haze"
+        )
+        alpha_left = int(150 * min(d, 0.85))
+        alpha_right = int(20 * min(d, 0.85))
+        self.depth_falloff_bar.setStyleSheet(
+            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, "
+            f"stop:0 rgba(120,170,255,{alpha_left}), stop:1 rgba(120,170,255,{alpha_right})); "
+            f"border-radius: 2px;"
+        )
 
     @pyqtSlot(float)
     def slot_ior_changed(self, value):
@@ -1707,6 +1766,7 @@ class ColorManager(QWidget):
             for i, (r, g, b) in enumerate(ramp):
                 if i < len(self.shading_ramp_btns):
                     self.shading_ramp_btns[i].color = [r, g, b, 1.0]
+            self._update_depth_falloff_bar()
         except Exception as _e:
             debug_log("shading_ramp", "refresh failed:", repr(_e))
 

@@ -95,6 +95,7 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
         # Atmospheric perspective: stronger in shadows, weaker in lit areas.
         if atmospheric_depth > 0.0:
             depth_factor = atmospheric_depth * (1.0 - t * 0.3)
+            depth_factor = min(depth_factor, 0.85)  # clamp R1 haze at 85%
             col = atmospheric_perspective(col, amb_rgb, depth_factor)
             # Debug
             L_dbg, h_dbg, C_dbg = rgb_to_oklch(*col)

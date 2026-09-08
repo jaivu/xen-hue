@@ -265,15 +265,15 @@ def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,
 def atmospheric_perspective(base_rgb, ambient_rgb, depth) -> Tuple[float, float, float]:
     """Apply atmospheric perspective.
     depth 0.0 = identity (close)
-    depth 1.0 = far: chroma reduced to 35%, hue shifted 15% toward ambient, L lifted to 0.70
-    Exponential depth falloff for softer transition.
+    depth 1.0 = far: chroma reduced to 45%, hue shifted 15% toward ambient, L lifted to 0.70
+    Exponential depth falloff for softer transition. 45% chroma floor ensures readability.
     """
     if depth < 0.001:
         return base_rgb
     L1, h1, C1 = rgb_to_oklch(*base_rgb)
     L2, h2, C2 = rgb_to_oklch(*ambient_rgb)
     depth_e = 1.0 - math.exp(-depth * 1.5)  # exponential falloff
-    C_mod = C1 * lerp(1.0, 0.35, depth_e)   # 35% chroma at far
+    C_mod = C1 * lerp(1.0, 0.45, depth_e)   # 45% chroma at far (was 35%)
     h_mod = hue_lerp(h1, h2, depth_e * 0.15)  # 15% hue shift toward ambient
     L_mod = lerp(L1, 0.70, depth_e * 0.10)    # lift toward 0.70, only 10%
     return oklch_to_rgb(L_mod, C_mod, h_mod)
