@@ -1068,6 +1068,16 @@ class CollapsibleSection(QWidget):
         self.content_area.setVisible(self._checked)
         self.header.update()
 
+    def set_expanded(self, expanded: bool):
+        """Set the expanded/collapsed state."""
+        self._checked = expanded
+        self.content_area.setVisible(self._checked)
+        self.header.update()
+
+    def is_expanded(self) -> bool:
+        """Return whether the section is expanded."""
+        return self._checked
+
     def _paint_header(self, event):
         _pt0 = _time.perf_counter()
         p = QPainter(self.header)

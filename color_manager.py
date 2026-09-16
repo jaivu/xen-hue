@@ -846,6 +846,43 @@ class ColorManager(QWidget):
         grid_header.addWidget(help_btn)
         grid_header.addStretch()
         self.grid_section.add_layout(grid_header)
+        
+        # Grid mode selector: ☀️ Warm light→cool shadows, ● Neutral, 🌙 Cool light→warm shadows
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(4)
+        self._grid_mode_btns = []
+        for mode_idx, (mode_val, emoji, label, color) in enumerate([
+            (1, "☀️", "Warm Light → Cool Shadows", "#DBBC7F"),
+            (2, "●", "Neutral", "#9DA9A0"),
+            (3, "🌙", "Cool Light → Warm Shadows", "#7FBBB3"),
+        ]):
+            btn = QPushButton(f"{label}")
+            btn.setCheckable(True)
+            btn.setFixedHeight(24)
+            btn.setStyleSheet(f"""
+                QPushButton {{ 
+                    font-size: 10px; color: #888; background: #181818; 
+                    border: 1px solid #252525; border-radius: 6px; padding: 0 10px; 
+                }}
+                QPushButton:checked {{ 
+                    background: #2a2218; border-color: #ff8c42; color: #ff8c42; 
+                }}
+                QPushButton:hover {{ border-color: #333; color: #aaa; }}
+            """)
+            btn.setToolTip(f"{emoji} {label}")
+            btn.clicked.connect(lambda checked, m=mode_val: self._set_grid_mode(m))
+            mode_row.addWidget(btn)
+            self._grid_mode_btns.append(btn)
+        mode_row.addStretch()
+        self.grid_section.add_layout(mode_row)
+        
+        # Set initial checked state
+        # Buttons at indices 0,1,2 correspond to modes 1,2,3 (0=auto has no button)
+        initial_mode = self.app.hue_shift_grid_mode
+        btn_idx = initial_mode - 1  # mode 1->idx 0, mode 2->idx 1, mode 3->idx 2
+        if 0 <= btn_idx < len(self._grid_mode_btns):
+            self._grid_mode_btns[btn_idx].setChecked(True)
+        
         GRID_COLS, GRID_ROWS = 7, 3
         self.grid_btns = []
         grid_container = QHBoxLayout()
@@ -1354,6 +1391,8 @@ class ColorManager(QWidget):
         r, g, b = kelvin_to_rgb(self.app.light_temp_k, self.app.light_tint)
         self._apply_key_rgb(r, g, b)
         self._update_temp_qualifier()
+        # Refresh shading ramp with temperature bias
+        self._refresh_shading_ramp(force=True)
 
     @pyqtSlot(float)
     def slot_light_tint_changed(self, value):
@@ -1649,6 +1688,7 @@ class ColorManager(QWidget):
         self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
+        self._refresh_shading_ramp(force=True)
 
     @pyqtSlot(float)
     def slot_hueshift_warm_changed(self, value):
@@ -1657,6 +1697,19 @@ class ColorManager(QWidget):
         self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
+        self._refresh_shading_ramp(force=True)
+
+    @pyqtSlot(int)
+    def _set_grid_mode(self, mode):
+        """Set the hue shift grid mode: 0=auto, 1=☀️, 2=●, 3=🌙"""
+        self.app.hue_shift_grid_mode = mode
+        self._debounce_save_settings()
+        self._refresh_shading_ramp(force=True)
+        # Update button checked states
+        for i, btn in enumerate(getattr(self, '_grid_mode_btns', [])):
+            btn.blockSignals(True)
+            btn.setChecked(i == mode - 1)  # buttons 0,1,2 correspond to modes 1,2,3
+            btn.blockSignals(False)
 
     @pyqtSlot()
     def slot_reset_defaults(self):
@@ -1762,6 +1815,9 @@ class ColorManager(QWidget):
                 rim_strength=rim,
                 steps=self._shading_ramp_steps,
                 to_p3=to_p3,
+                temp_k=self.app.light_temp_k,
+                hue_shift_amount=self.app.hue_shift_amount,
+                hue_shift_grid_mode=self.app.hue_shift_grid_mode,
             )
             for i, (r, g, b) in enumerate(ramp):
                 if i < len(self.shading_ramp_btns):

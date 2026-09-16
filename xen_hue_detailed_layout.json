@@ -1,0 +1,1378 @@
+{
+  "window": {
+    "id": "xen_hue_docker",
+    "title": "Xen-Hue by Jaivu Gee",
+    "width": 720,
+    "height": 900,
+    "bg": "#1E2326",
+    "minimum_width": 350,
+    "maximum_width": 650
+  },
+  "toolbar": {
+    "id": "toolbar_layout",
+    "type": "QVBoxLayout",
+    "spacing": 2,
+    "alignment": "AlignTop",
+    "children": [
+      {
+        "id": "toolbar_row",
+        "type": "QHBoxLayout",
+        "spacing": 4,
+        "children": [
+          {
+            "id": "settings_button",
+            "type": "QPushButton",
+            "icon": "settings",
+            "size": "20x20",
+            "tooltip": "Settings",
+            "style": "background: #2D353B; border: none; border-radius: 3px;"
+          },
+          {
+            "id": "right_toggle_btn",
+            "type": "QPushButton",
+            "text": "◀ when expanded, ▶ when collapsed",
+            "size": "24x22",
+            "tooltip": "Toggle right panel",
+            "style": "background: #2D353B; border: none; border-radius: 3px; font-size: 10px; color: #859289;"
+          },
+          {
+            "id": "toolbar_stretch",
+            "type": "QSpacerItem",
+            "policy": ["Expanding", "Minimum"]
+          }
+        ]
+      },
+      {
+        "id": "local_palette_section",
+        "type": "CollapsibleSection",
+        "title": "LOCAL PALETTE",
+        "content_layout": {
+          "type": "QVBoxLayout",
+          "spacing": 2,
+          "contents_margins": [0, 6, 0, 6],
+          "children": [
+            {
+              "id": "locals_outer_layout",
+              "type": "QVBoxLayout",
+              "spacing": 2,
+              "contents_margins": [0, 0, 0, 0],
+              "children": [
+                {
+                  "id": "locals_row_layout",
+                  "type": "QHBoxLayout",
+                  "spacing": 4,
+                  "children": [
+                    {
+                      "id": "locals_label",
+                      "type": "QLabel",
+                      "text": "Locals:",
+                      "style": "font-size: 9px; color: #9DA9A0;",
+                      "fixed_width": 45
+                    },
+                    {
+                      "id": "add_local_btn",
+                      "type": "HoverIconBtn",
+                      "icon": "brush",
+                      "size": "23x23",
+                      "tooltip": "Add current foreground to local palette",
+                      "shortcut": "Ctrl+P"
+                    },
+                    {
+                      "id": "locals_chips_container",
+                      "type": "QWidget",
+                      "layout": {
+                        "type": "QVBoxLayout",
+                        "id": "locals_chips_main_layout",
+                        "spacing": 2,
+                        "contents_margins": [0, 0, 0, 0],
+                        "description": "Holds chip rows (8 per row) + optional 60-30-10 bar"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "cluster_legend_row",
+                  "type": "QHBoxLayout",
+                  "spacing": 4,
+                  "contents_margins": [45, 0, 0, 0],
+                  "children": [
+                    {
+                      "id": "balance_hint",
+                      "type": "BalanceHint",
+                      "visible": true
+                    }
+                  ]
+                },
+                {
+                  "id": "binding_row",
+                  "type": "QHBoxLayout",
+                  "spacing": 4,
+                  "children": [
+                    {
+                      "id": "bind_status_lbl",
+                      "type": "QLabel",
+                      "text": "○ Global",
+                      "style": "QLabel { font-size: 10px; font-weight: bold; color: #9DA9A0; padding: 2px 6px; background: #343F44; border-radius: 3px; border: 1px solid #475258; }",
+                      "fixed_width": 80,
+                      "alignment": "AlignCenter"
+                    },
+                    {
+                      "id": "bind_capture_btn",
+                      "type": "HoverIconBtn",
+                      "icon": "capture",
+                      "size": "23x23",
+                      "tooltip": "Capture material binding",
+                      "shortcut": "Ctrl+B",
+                      "checkable": true
+                    },
+                    {
+                      "id": "bind_clear_btn",
+                      "type": "HoverIconBtn",
+                      "icon": "capture-off",
+                      "size": "23x23",
+                      "tooltip": "Clear binding",
+                      "shortcut": "Ctrl+Shift+B"
+                    },
+                    {
+                      "id": "clear_all_locals_btn",
+                      "type": "HoverIconBtn",
+                      "icon": "brush-off",
+                      "size": "23x23",
+                      "tooltip": "Clear all local colors"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "color_swatches_section",
+        "type": "CollapsibleSection",
+        "title": "COLOR SWATCHES",
+        "content_layout": {
+          "type": "QVBoxLayout",
+          "spacing": 0,
+          "contents_margins": [0, 6, 0, 6],
+          "children": [
+            {
+              "id": "swatches_row",
+              "type": "QHBoxLayout",
+              "spacing": 0,
+              "children": [
+                {
+                  "id": "color_btns_container",
+                  "type": "QVBoxLayout",
+                  "spacing": 0,
+                  "children": [
+                    {
+                      "id": "local_swatch",
+                      "type": "QVBoxLayout",
+                      "spacing": 2,
+                      "children": [
+                        {
+                          "id": "local_label",
+                          "type": "QLabel",
+                          "text": "Local",
+                          "style": "font-size: 9px; color: #9DA9A0; font-weight: bold;",
+                          "alignment": "AlignCenter"
+                        },
+                        {
+                          "id": "local_color_btn",
+                          "type": "ColorBtn",
+                          "color": [1.0, 1.0, 1.0, 1.0],
+                          "label": "Local",
+                          "size": "20x20"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "key_swatch",
+                      "type": "QVBoxLayout",
+                      "spacing": 2,
+                      "children": [
+                        {
+                          "id": "key_label",
+                          "type": "QLabel",
+                          "text": "Key",
+                          "style": "font-size: 9px; color: #9DA9A0; font-weight: bold;",
+                          "alignment": "AlignCenter"
+                        },
+                        {
+                          "id": "key_color_btn",
+                          "type": "ColorBtn",
+                          "color": [1.000, 0.953, 0.881, 1.0],
+                          "label": "Key Light",
+                          "size": "20x20"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "shadow_swatch",
+                      "type": "QVBoxLayout",
+                      "spacing": 2,
+                      "children": [
+                        {
+                          "id": "shadow_label",
+                          "type": "QLabel",
+                          "text": "Shadow",
+                          "style": "font-size: 9px; color: #9DA9A0; font-weight: bold;",
+                          "alignment": "AlignCenter"
+                        },
+                        {
+                          "id": "shadow_color_btn",
+                          "type": "ColorBtn",
+                          "color": [0.149, 0.471, 1.0, 1.0],
+                          "label": "Ambient Light",
+                          "size": "20x20"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "bounce_swatch",
+                      "type": "QVBoxLayout",
+                      "spacing": 2,
+                      "children": [
+                        {
+                          "id": "bounce_label",
+                          "type": "QLabel",
+                          "text": "Bounce",
+                          "style": "font-size: 9px; color: #9DA9A0; font-weight: bold;",
+                          "alignment": "AlignCenter"
+                        },
+                        {
+                          "id": "bounce_color_btn",
+                          "type": "ColorBtn",
+                          "color": [1.0, 0.92, 0.82, 1.0],
+                          "label": "Ground",
+                          "size": "20x20"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "vrange_header",
+              "type": "QHBoxLayout",
+              "spacing": 4,
+              "children": [
+                {
+                  "id": "vrange_label",
+                  "type": "QLabel",
+                  "text": "Value Range (7 steps)",
+                  "style": "font-size: 9px; color: #9DA9A0; margin-top: 6px;"
+                },
+                {
+                  "id": "vr_off_btn",
+                  "type": "QPushButton",
+                  "text": "OFF",
+                  "checkable": true,
+                  "checked": false,
+                  "style": "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #859289; } QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }",
+                  "fixed_height": 18,
+                  "on_click": "_set_value_range_mode(\"off\")"
+                },
+                {
+                  "id": "vr_auto_btn",
+                  "type": "QPushButton",
+                  "text": "AUTO",
+                  "checkable": true,
+                  "checked": true,
+                  "style": "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #859289; } QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }",
+                  "fixed_height": 18,
+                  "on_click": "_set_value_range_mode(\"auto\")"
+                }
+              ]
+            },
+            {
+              "id": "vrange_row",
+              "type": "QHBoxLayout",
+              "spacing": 0,
+              "children": [
+                {
+                  "id": "vrange_step_1",
+                  "type": "ColorBtn",
+                  "color": [0.0, 0.0, 0.0, 1.0],
+                  "label": "Step 1",
+                  "size": "20x20"
+                },
+                {
+                  "id": "vrange_step_2",
+                  "type": "ColorBtn",
+                  "color": [0.1, 0.1, 0.1, 1.0],
+                  "label": "Step 2",
+                  "size": "20x20"
+                },
+                {
+                  "id": "vrange_step_3",
+                  "type": "ColorBtn",
+                  "color": [0.2, 0.2, 0.2, 1.0],
+                  "label": "Step 3",
+                  "size": "20x20"
+                },
+                {
+                  "id": "vrange_step_4",
+                  "type": "ColorBtn",
+                  "color": [0.3, 0.3, 0.3, 1.0],
+                  "label": "Step 4",
+                  "size": "20x20"
+                },
+                {
+                  "id": "vrange_step_5",
+                  "type": "ColorBtn",
+                  "color": [0.4, 0.4, 0.4, 1.0],
+                  "label": "Step 5",
+                  "size": "20x20"
+                },
+                {
+                  "id": "vrange_step_6",
+                  "type": "ColorBtn",
+                  "color": [0.5, 0.5, 0.5, 1.0],
+                  "label": "Step 6",
+                  "size": "20x20"
+                },
+                {
+                  "id": "vrange_step_7",
+                  "type": "ColorBtn",
+                  "color": [0.6, 0.6, 0.6, 1.0],
+                  "label": "Step 7",
+                  "size": "20x20"
+                }
+              ]
+            },
+            {
+              "id": "phys_header",
+              "type": "QHBoxLayout",
+              "spacing": 4,
+              "children": [
+                {
+                  "id": "phys_label",
+                  "type": "QLabel",
+                  "text": "Physical Shading (7 steps)",
+                  "style": "font-size: 9px; color: #9DA9A0; margin-top: 6px;"
+                }
+              ]
+            },
+            {
+              "id": "phys_row",
+              "type": "QHBoxLayout",
+              "spacing": 0,
+              "children": [
+                {
+                  "id": "phys_step_1",
+                  "type": "ColorBtn",
+                  "color": [0.0, 0.0, 0.0, 1.0],
+                  "label": "P1",
+                  "size": "20x20"
+                },
+                {
+                  "id": "phys_step_2",
+                  "type": "ColorBtn",
+                  "color": [0.1, 0.1, 0.1, 1.0],
+                  "label": "P2",
+                  "size": "20x20"
+                },
+                {
+                  "id": "phys_step_3",
+                  "type": "ColorBtn",
+                  "color": [0.2, 0.2, 0.2, 1.0],
+                  "label": "P3",
+                  "size": "20x20"
+                },
+                {
+                  "id": "phys_step_4",
+                  "type": "ColorBtn",
+                  "color": [0.3, 0.3, 0.3, 1.0],
+                  "label": "P4",
+                  "size": "20x20"
+                },
+                {
+                  "id": "phys_step_5",
+                  "type": "ColorBtn",
+                  "color": [0.4, 0.4, 0.4, 1.0],
+                  "label": "P5",
+                  "size": "20x20"
+                },
+                {
+                  "id": "phys_step_6",
+                  "type": "ColorBtn",
+                  "color": [0.5, 0.5, 0.5, 1.0],
+                  "label": "P6",
+                  "size": "20x20"
+                },
+                {
+                  "id": "phys_step_7",
+                  "type": "ColorBtn",
+                  "color": [0.6, 0.6, 0.6, 1.0],
+                  "label": "P7",
+                  "size": "20x20"
+                }
+              ]
+            },
+            {
+              "id": "ramp_header",
+              "type": "QHBoxLayout",
+              "spacing": 4,
+              "children": [
+                {
+                  "id": "ramp_label",
+                  "type": "QLabel",
+                  "text": "Shading Ramp (12 steps · R1–R12)",
+                  "style": "font-size: 9px; color: #D699B6; margin-top: 6px;"
+                }
+              ]
+            },
+            {
+              "id": "ramp_row",
+              "type": "QHBoxLayout",
+              "spacing": 0,
+              "children": [
+                {
+                  "id": "ramp_R1",
+                  "type": "ColorBtn",
+                  "color": [0.227, 0.165, 0.290, 1.0],
+                  "label": "R1",
+                  "size": "20x20",
+                  "tooltip": "R1=#3A2A4A CHROMATIC DARK NOT BLACK! - Jeremy Vickery physical shading"
+                },
+                {
+                  "id": "ramp_R2",
+                  "type": "ColorBtn",
+                  "color": [0.353, 0.290, 0.420, 1.0],
+                  "label": "R2",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R3",
+                  "type": "ColorBtn",
+                  "color": [0.420, 0.353, 0.490, 1.0],
+                  "label": "R3",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R4",
+                  "type": "ColorBtn",
+                  "color": [0.541, 0.475, 0.541, 1.0],
+                  "label": "R4",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R5",
+                  "type": "ColorBtn",
+                  "color": [0.725, 0.624, 0.702, 1.0],
+                  "label": "R5",
+                  "size": "20x20",
+                  "tooltip": "R5=#B99FB2 realistic purple-gray shadow"
+                },
+                {
+                  "id": "ramp_R6",
+                  "type": "ColorBtn",
+                  "color": [0.965, 0.550, 0.314, 1.0],
+                  "label": "R6",
+                  "size": "20x20",
+                  "tooltip": "R6=#F68C50 local"
+                },
+                {
+                  "id": "ramp_R7",
+                  "type": "ColorBtn",
+                  "color": [0.980, 0.835, 0.714, 1.0],
+                  "label": "R7",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R8",
+                  "type": "ColorBtn",
+                  "color": [0.988, 0.941, 0.882, 1.0],
+                  "label": "R8",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R9",
+                  "type": "ColorBtn",
+                  "color": [0.992, 0.980, 0.961, 1.0],
+                  "label": "R9",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R10",
+                  "type": "ColorBtn",
+                  "color": [0.996, 0.990, 0.980, 1.0],
+                  "label": "R10",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R11",
+                  "type": "ColorBtn",
+                  "color": [0.998, 0.995, 0.990, 1.0],
+                  "label": "R11",
+                  "size": "20x20"
+                },
+                {
+                  "id": "ramp_R12",
+                  "type": "ColorBtn",
+                  "color": [1.0, 1.0, 1.0, 1.0],
+                  "label": "R12",
+                  "size": "20x20"
+                }
+              ]
+            },
+            {
+              "id": "ramp_ctrl_row",
+              "type": "QHBoxLayout",
+              "spacing": 4,
+              "children": [
+                {
+                  "id": "ramp_p3_btn",
+                  "type": "QPushButton",
+                  "text": "P3",
+                  "size": "34x22",
+                  "checkable": true,
+                  "tooltip": "Widen gamut to Display P3 (more vibrant)",
+                  "style": "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #859289; } QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
+                },
+                {
+                  "id": "ramp_rim_btn",
+                  "type": "QPushButton",
+                  "text": "RIM",
+                  "size": "40x22",
+                  "checkable": true,
+                  "tooltip": "Add a rim/edge light to the ramp",
+                  "style": "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #859289; } QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
+                }
+              ]
+            },
+            {
+              "id": "depth_falloff_container",
+              "type": "QWidget",
+              "fixed_height": 14,
+              "visible": false,
+              "layout": {
+                "type": "QHBoxLayout",
+                "id": "falloff_layout",
+                "contents_margins": [2, 0, 2, 0],
+                "spacing": 8,
+                "children": [
+                  {
+                    "id": "depth_falloff_label",
+                    "type": "QLabel",
+                    "text": "",
+                    "style": "font-size: 8px; color: #6A6A6A;"
+                  },
+                  {
+                    "id": "depth_falloff_bar",
+                    "type": "QWidget",
+                    "fixed_height": 4,
+                    "fixed_width": 120
+                  }
+                ]
+              }
+            },
+            {
+              "id": "value_scale_header",
+              "type": "QHBoxLayout",
+              "spacing": 4,
+              "children": [
+                {
+                  "id": "value_scale_label",
+                  "type": "QLabel",
+                  "text": "Value Scale (9 steps · 1=white 9=black)",
+                  "style": "font-size: 9px; color: #9DA9A0; margin-top: 6px;"
+                }
+              ]
+            },
+            {
+              "id": "value_scale_row",
+              "type": "QHBoxLayout",
+              "spacing": 0,
+              "children": [
+                {
+                  "id": "value_scale_V1",
+                  "type": "ColorBtn",
+                  "color": [1.0, 1.0, 1.0, 1.0],
+                  "label": "V1",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V2",
+                  "type": "ColorBtn",
+                  "color": [0.875, 0.875, 0.875, 1.0],
+                  "label": "V2",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V3",
+                  "type": "ColorBtn",
+                  "color": [0.750, 0.750, 0.750, 1.0],
+                  "label": "V3",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V4",
+                  "type": "ColorBtn",
+                  "color": [0.625, 0.625, 0.625, 1.0],
+                  "label": "V4",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V5",
+                  "type": "ColorBtn",
+                  "color": [0.500, 0.500, 0.500, 1.0],
+                  "label": "V5",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V6",
+                  "type": "ColorBtn",
+                  "color": [0.375, 0.375, 0.375, 1.0],
+                  "label": "V6",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V7",
+                  "type": "ColorBtn",
+                  "color": [0.250, 0.250, 0.250, 1.0],
+                  "label": "V7",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V8",
+                  "type": "ColorBtn",
+                  "color": [0.125, 0.125, 0.125, 1.0],
+                  "label": "V8",
+                  "size": "20x20"
+                },
+                {
+                  "id": "value_scale_V9",
+                  "type": "ColorBtn",
+                  "color": [0.0, 0.0, 0.0, 1.0],
+                  "label": "V9",
+                  "size": "20x20"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "grid_section",
+        "type": "CollapsibleSection",
+        "title": "HUE SHIFT GRID",
+        "content_layout": {
+          "type": "QVBoxLayout",
+          "spacing": 0,
+          "contents_margins": [0, 6, 0, 6],
+          "children": [
+            {
+              "id": "grid_header",
+              "type": "QHBoxLayout",
+              "spacing": 4,
+              "children": [
+                {
+                  "id": "grid_label",
+                  "type": "QLabel",
+                  "text": "Marco Bucci Style",
+                  "style": "font-size: 9px; color: #9DA9A0;"
+                },
+                {
+                  "id": "help_btn",
+                  "type": "HoverIconBtn",
+                  "icon": "help",
+                  "size": "16x16",
+                  "tooltip": "<b>Marco Bucci Hue Shifting</b><br><br>☀️ <b>Warm Light</b> → Shadows shift COOL<br>● <b>Neutral</b> → Pure value gradient<br>🌙 <b>Cool Light</b> → Shadows shift WARM"
+                }
+              ]
+            },
+            {
+              "id": "grid_container",
+              "type": "QHBoxLayout",
+              "spacing": 0,
+              "contents_margins": [0, 0, 0, 0],
+              "children": [
+                {
+                  "id": "labels_layout",
+                  "type": "QVBoxLayout",
+                  "spacing": 3,
+                  "contents_margins": [0, 0, 0, 0],
+                  "children": [
+                    {
+                      "id": "sun_label",
+                      "type": "QLabel",
+                      "text": "☀️",
+                      "style": "font-size: 15px; color: #DBBC7F;",
+                      "fixed_size": "28x18",
+                      "alignment": "AlignCenter"
+                    },
+                    {
+                      "id": "neutral_label",
+                      "type": "QLabel",
+                      "text": "●",
+                      "style": "font-size: 15px; color: #9DA9A0;",
+                      "fixed_size": "28x18",
+                      "alignment": "AlignCenter"
+                    },
+                    {
+                      "id": "moon_label",
+                      "type": "QLabel",
+                      "text": "🌙",
+                      "style": "font-size: 15px; color: #7FBBB3;",
+                      "fixed_size": "28x18",
+                      "alignment": "AlignCenter"
+                    }
+                  ]
+                },
+                {
+                  "id": "grid_layout",
+                  "type": "QVBoxLayout",
+                  "spacing": 0,
+                  "contents_margins": [0, 0, 0, 0],
+                  "children": [
+                    {
+                      "id": "grid_row_1",
+                      "type": "QHBoxLayout",
+                      "spacing": 0,
+                      "contents_margins": [0, 0, 0, 0],
+                      "children": [
+                        {
+                          "id": "grid_R1C1",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R1C1",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R1C2",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R1C2",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R1C3",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R1C3",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R1C4",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R1C4",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R1C5",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R1C5",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R1C6",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R1C6",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R1C7",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R1C7",
+                          "size": "18x18"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "grid_row_2",
+                      "type": "QHBoxLayout",
+                      "spacing": 0,
+                      "contents_margins": [0, 0, 0, 0],
+                      "children": [
+                        {
+                          "id": "grid_R2C1",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R2C1",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R2C2",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R2C2",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R2C3",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R2C3",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R2C4",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R2C4",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R2C5",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R2C5",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R2C6",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R2C6",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R2C7",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R2C7",
+                          "size": "18x18"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "grid_row_3",
+                      "type": "QHBoxLayout",
+                      "spacing": 0,
+                      "contents_margins": [0, 0, 0, 0],
+                      "children": [
+                        {
+                          "id": "grid_R3C1",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R3C1",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R3C2",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R3C2",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R3C3",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R3C3",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R3C4",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R3C4",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R3C5",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R3C5",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R3C6",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R3C6",
+                          "size": "18x18"
+                        },
+                        {
+                          "id": "grid_R3C7",
+                          "type": "ColorBtn",
+                          "color": [0.5, 0.5, 0.5, 1.0],
+                          "label": "R3C7",
+                          "size": "18x18"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "main_content": {
+    "id": "split_widget",
+    "type": "QWidget",
+    "layout": {
+      "type": "QHBoxLayout",
+      "id": "main_split_layout",
+      "spacing": 8,
+      "children": [
+        {
+          "id": "left_side",
+          "type": "QWidget",
+          "width_percent": 60,
+          "layout": {
+            "type": "QVBoxLayout",
+            "id": "left_side_layout",
+            "spacing": 0,
+            "alignment": "AlignTop",
+            "children": [
+              {
+                "id": "color_atlas_section",
+                "type": "CollapsibleSection",
+                "title": "COLOR ATLAS",
+                "content_layout": {
+                  "type": "QVBoxLayout",
+                  "spacing": 0,
+                  "contents_margins": [0, 0, 0, 0],
+                  "children": [
+                    {
+                      "id": "color_atlas_widget",
+                      "type": "ColorAtlasWidget",
+                      "fixed_height": 350
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "material_section",
+                "type": "CollapsibleSection",
+                "title": "MATERIAL PROPERTIES",
+                "content_layout": {
+                  "type": "QVBoxLayout",
+                  "spacing": 0,
+                  "contents_margins": [0, 0, 0, 0],
+                  "children": [
+                    {
+                      "id": "material_header_row",
+                      "type": "QHBoxLayout",
+                      "spacing": 4,
+                      "children": [
+                        {
+                          "id": "category_btn",
+                          "type": "CategoryButton"
+                        },
+                        {
+                          "id": "material_cycler",
+                          "type": "MaterialCycler"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "roughness_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "roughness_label",
+                          "type": "QLabel",
+                          "text": "Roughness"
+                        },
+                        {
+                          "id": "roughness_slider",
+                          "type": "ParameterSlider",
+                          "label": "Roughness",
+                          "min": 0,
+                          "max": 100,
+                          "value": 15,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "metallic_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "metallic_label",
+                          "type": "QLabel",
+                          "text": "Metallic"
+                        },
+                        {
+                          "id": "metallic_slider",
+                          "type": "ParameterSlider",
+                          "label": "Metallic",
+                          "min": 0,
+                          "max": 100,
+                          "value": 0,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "sss_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "sss_label",
+                          "type": "QLabel",
+                          "text": "SSS"
+                        },
+                        {
+                          "id": "sss_slider",
+                          "type": "ParameterSlider",
+                          "label": "SSS",
+                          "min": 0,
+                          "max": 100,
+                          "value": 60,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ao_row",
+                      "type": "QHBoxLayout",
+                      "spacing": 4,
+                      "children": [
+                        {
+                          "id": "kl_ao_btn",
+                          "type": "QPushButton",
+                          "text": "K/L→AO",
+                          "checkable": true,
+                          "fixed_size": "56x22",
+                          "tooltip": "Bind K/L keys to the AO slider (±10 steps) instead of nudging the local color",
+                          "style": "QPushButton { background: #252529; border: none; border-left: 1px solid #2A2A2E; color: #888; } QPushButton:hover { background: #2A2A2E; }"
+                        },
+                        {
+                          "id": "ao_slider",
+                          "type": "ParameterSlider",
+                          "label": "AO",
+                          "min": 0,
+                          "max": 100,
+                          "value": 100,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ior_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "ior_label",
+                          "type": "QLabel",
+                          "text": "IOR"
+                        },
+                        {
+                          "id": "ior_slider",
+                          "type": "ParameterSlider",
+                          "label": "IOR",
+                          "min": 100,
+                          "max": 250,
+                          "value": 150,
+                          "decimals": 2
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "right_side",
+          "type": "QWidget",
+          "width_percent": 40,
+          "layout": {
+            "type": "QVBoxLayout",
+            "id": "right_side_layout",
+            "spacing": 0,
+            "alignment": "AlignTop",
+            "children": [
+              {
+                "id": "lighting_section",
+                "type": "CollapsibleSection",
+                "title": "LIGHTING",
+                "content_layout": {
+                  "type": "QVBoxLayout",
+                  "spacing": 0,
+                  "contents_margins": [0, 0, 0, 0],
+                  "children": [
+                    {
+                      "id": "lighting_top_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "color_lock_btn",
+                          "type": "ToggleSwitch",
+                          "tooltip": "Lock swatches [Ctrl+L]\n\nPrevent swatches from updating when changing foreground color"
+                        },
+                        {
+                          "id": "main_light_color_btn",
+                          "type": "ColorBtn",
+                          "color": [1.000, 0.953, 0.881, 1.0],
+                          "label": "Key Light",
+                          "min_width": 60,
+                          "on_click": "app.try_set_foreground_color(app.main_light.color)",
+                          "ctrl_click": "slot_set_key_light"
+                        },
+                        {
+                          "id": "ambient_light_color_btn",
+                          "type": "ColorBtn",
+                          "color": [0.149, 0.471, 1.0, 1.0],
+                          "label": "Ambient Light",
+                          "min_width": 60,
+                          "on_click": "app.try_set_foreground_color(app.ambient_light.color)",
+                          "ctrl_click": "slot_set_ambient_light"
+                        },
+                        {
+                          "id": "ground_color_btn",
+                          "type": "ColorBtn",
+                          "color": [1.0, 0.92, 0.82, 1.0],
+                          "label": "Ground",
+                          "min_width": 60,
+                          "tooltip": "Ground/Bounce color — the surface the key light reflects off into the shadow (Ctrl+Click to capture foreground)",
+                          "on_click": "app.try_set_foreground_color(app.ground_color)",
+                          "ctrl_click": "slot_set_ground_light"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "preset_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "preset_label",
+                          "type": "QLabel",
+                          "text": "Preset:",
+                          "style": "font-size: 9px; color: #9DA9A0;"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "studio_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "studio_label",
+                          "type": "QLabel",
+                          "text": "Studio:",
+                          "style": "font-size: 9px; color: #7FBBB3;"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "key_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "key_intensity_label",
+                          "type": "QLabel",
+                          "text": "Key"
+                        },
+                        {
+                          "id": "key_intensity_slider",
+                          "type": "ParameterSlider",
+                          "label": "Key light intensity",
+                          "min": 0,
+                          "max": 100,
+                          "value": 70,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ambient_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "ambient_intensity_label",
+                          "type": "QLabel",
+                          "text": "Ambient"
+                        },
+                        {
+                          "id": "ambient_intensity_slider",
+                          "type": "ParameterSlider",
+                          "label": "Ambient light intensity",
+                          "min": 0,
+                          "max": 100,
+                          "value": 20,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "bounce_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "bounce_intensity_label",
+                          "type": "QLabel",
+                          "text": "Bounce"
+                        },
+                        {
+                          "id": "bounce_intensity_slider",
+                          "type": "ParameterSlider",
+                          "label": "Bounce light intensity",
+                          "min": 0,
+                          "max": 100,
+                          "value": 20,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "temp_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "light_temp_slider",
+                          "type": "ParameterSlider",
+                          "label": "Temp",
+                          "min": 2000,
+                          "max": 10000,
+                          "value": 5500,
+                          "decimals": 0,
+                          "suffix": "K"
+                        },
+                        {
+                          "id": "temp_qualifier_label",
+                          "type": "QLabel",
+                          "text": "",
+                          "style": "font-size: 9px; color: #9DA9A0; background: transparent;",
+                          "min_width": 64
+                        }
+                      ]
+                    },
+                    {
+                      "id": "tint_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "light_tint_slider",
+                          "type": "ParameterSlider",
+                          "label": "Tint",
+                          "min": -100,
+                          "max": 100,
+                          "value": 0,
+                          "decimals": 0,
+                          "suffix": "%",
+                          "signed": true
+                        }
+                      ]
+                    },
+                    {
+                      "id": "exposure_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "exposure_slider",
+                          "type": "ParameterSlider",
+                          "label": "Exposure",
+                          "min": 0,
+                          "max": 600,
+                          "value": 232,
+                          "decimals": 2,
+                          "suffix": " EV"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "atmospheric_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "atmospheric_slider",
+                          "type": "ParameterSlider",
+                          "label": "Depth",
+                          "min": 0,
+                          "max": 100,
+                          "value": 0,
+                          "decimals": 0,
+                          "suffix": "%",
+                          "tooltip": "Atmospheric perspective — distant fade\n0–15% = close character\n15–40% = mid-ground (recommended)\n40–70% = far hills\n70–100% = horizon/sky\nChroma floor 45%, hue shift 15%, R1 haze capped at 85%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "tonemap_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "tonemap_label",
+                          "type": "QLabel",
+                          "text": "Tonemap",
+                          "style": "font-size: 9px; color: #9DA9A0;"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "hueshift_section",
+                "type": "CollapsibleSection",
+                "title": "HUE SHIFT",
+                "visible": false,
+                "content_layout": {
+                  "type": "QVBoxLayout",
+                  "spacing": 0,
+                  "contents_margins": [0, 0, 0, 0],
+                  "children": [
+                    {
+                      "id": "hueshift_amt_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "hueshift_amt_label",
+                          "type": "QLabel",
+                          "text": "Shift"
+                        },
+                        {
+                          "id": "hueshift_amt_slider",
+                          "type": "ParameterSlider",
+                          "label": "Hue shift strength",
+                          "min": 0,
+                          "max": 100,
+                          "value": 0,
+                          "decimals": 0,
+                          "suffix": "%"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "hueshift_warm_row",
+                      "type": "QHBoxLayout",
+                      "children": [
+                        {
+                          "id": "hueshift_warm_label",
+                          "type": "QLabel",
+                          "text": "Warm/Cool"
+                        },
+                        {
+                          "id": "hueshift_warm_slider",
+                          "type": "ParameterSlider",
+                          "label": "Warm/Cool",
+                          "min": -100,
+                          "max": 100,
+                          "value": 0,
+                          "decimals": 0,
+                          "suffix": "%",
+                          "signed": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "health_visual",
+                "type": "ColorHealthVisual"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

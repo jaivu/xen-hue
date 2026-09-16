@@ -34,10 +34,53 @@ def _lerp(a, b, t):
     return a + (b - a) * t
 
 
+def _hue_shift_rgb(rgb, shift_degrees):
+    """Apply hue shift in OKLCH space."""
+    L, C, h = rgb_to_oklch(*rgb)
+    h = (h + shift_degrees) % 360.0
+    return oklch_to_rgb(L, C, h)
+
+
+def _compute_temp_bias(temp_k, hue_shift_amount):
+    """
+    Compute temperature bias for shadows based on light temperature.
+    
+    Video theory: Warm Light (low K) → Cool Shadows, Cool Light (high K) → Warm Shadows
+    
+    Args:
+        temp_k: Light temperature in Kelvin (2000-10000)
+        hue_shift_amount: Strength of bias (0.0-1.0)
+    
+    Returns:
+        hue_shift_degrees: Positive = warm shift, Negative = cool shift
+    """
+    if hue_shift_amount <= 0.0:
+        return 0.0
+    
+    max_shift = 15.0  # degrees, per spec
+    
+    if temp_k < 4500:  # Warm light → cool shadows (negative hue shift toward blue)
+        # Map 2000K→4500K to +15°→0° cool shift (negative)
+        t = (temp_k - 2000.0) / (4500.0 - 2000.0)
+        t = max(0.0, min(1.0, t))
+        shift = -max_shift * (1.0 - t)  # -15° at 2000K, 0° at 4500K
+    elif temp_k > 6500:  # Cool light → warm shadows (positive hue shift toward orange)
+        # Map 6500K→10000K to 0°→+15° warm shift
+        t = (temp_k - 6500.0) / (10000.0 - 6500.0)
+        t = max(0.0, min(1.0, t))
+        shift = max_shift * t  # 0° at 6500K, +15° at 10000K
+    else:
+        # Neutral zone 4500-6500K: no shift
+        shift = 0.0
+    
+    return shift * hue_shift_amount
+
+
 def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
                       ground_rgb, bounce_intensity, exposure_ev, ior,
                       tonemap_mode, roughness, metallic, subsurface, ao_factor,
-                      atmospheric_depth=0.0, rim_strength=0.0, steps=16, to_p3=False):
+                      atmospheric_depth=0.0, rim_strength=0.0, steps=16, to_p3=False,
+                      temp_k=5500.0, hue_shift_amount=0.0, hue_shift_grid_mode=0):
     """Build a render-style shading ramp from a single local color.
 
     Returns a list of (r, g, b) tuples in [0, 1]. The ramp runs from the shadow
@@ -60,9 +103,25 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
         rim_strength: 0 disables the rim; >0 adds an edge-light bump.
         steps: number of swatches in the ramp.
         to_p3: widen gamut via Display P3 (more vibrant, super-sRGB chroma).
+        temp_k: light temperature in Kelvin (2000-10000) for temperature bias.
+        hue_shift_amount: strength of hue shift bias (0.0-1.0).
+        hue_shift_grid_mode: 0=auto (from temp), 1=☀️ warm light→cool shadows, 
+                             2=● neutral, 3=🌙 cool light→warm shadows.
     """
     if steps < 2:
         steps = 2
+
+    # Compute temperature bias for shadows
+    # hue_shift_grid_mode overrides temp-based calculation:
+    # 0 = auto from temp_k, 1 = force cool shadows (☀️), 2 = neutral, 3 = force warm shadows (🌙)
+    if hue_shift_grid_mode == 1:  # ☀️ Warm light → Cool shadows
+        temp_bias = -15.0 * hue_shift_amount
+    elif hue_shift_grid_mode == 3:  # 🌙 Cool light → Warm shadows
+        temp_bias = 15.0 * hue_shift_amount
+    elif hue_shift_grid_mode == 2:  # ● Neutral
+        temp_bias = 0.0
+    else:  # 0 = auto from temperature
+        temp_bias = _compute_temp_bias(temp_k, hue_shift_amount)
 
     key_gain = 2.0 ** exposure_ev
     spec_extra = 0.0
@@ -76,6 +135,11 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
             key_gain=key_gain, ior=ior, tone_mode=tonemap_mode,
             spec_extra=spec_extra,
         )
+        # Apply temperature bias to shadows (t < 0.5, approximately R1-R6)
+        # Bias is strongest at deepest shadow (t=0) and fades to 0 at t=0.5
+        if temp_bias != 0.0 and t < 0.5:
+            bias_strength = 1.0 - (t / 0.5)  # 1.0 at t=0, 0.0 at t=0.5
+            col = _hue_shift_rgb(col, temp_bias * bias_strength)
         # Ground bounce fills the penumbra (where the key is weak but the
         # surface still catches ground-reflected light). It must stay subtle
         # and vanish at the deepest contact (t->0) so shadows read dark
@@ -160,4 +224,7 @@ def render_ramp_from_app(app, steps=16, to_p3=False, rim_strength=0.0):
         rim_strength=rim_strength,
         steps=steps,
         to_p3=to_p3,
+        temp_k=getattr(app, 'light_temp_k', 5500.0),
+        hue_shift_amount=getattr(app, 'hue_shift_amount', 0.0),
+        hue_shift_grid_mode=getattr(app, 'hue_shift_grid_mode', 0),
     )

@@ -104,6 +104,7 @@ class ApplicationState:
         self.__metallic = 0.0
         self.__hue_shift_amount = 0.35
         self.__hue_shift_warmth = -0.2
+        self.__hue_shift_grid_mode = 0  # 0=auto, 1=☀️, 2=●, 3=🌙
 
         # Advanced material properties
         self.__subsurface_scattering = 0.0
@@ -156,6 +157,7 @@ class ApplicationState:
         self.__shortcut_automix = "Ctrl+M"
         self.__shortcut_automix_smudge = "Ctrl+Shift+M"
         self.__shortcut_value_colorize = "Ctrl+Shift+V"
+        self.__shortcut_hud = "Ctrl+Shift+H"
 
         self.load_settings()
 
@@ -216,6 +218,15 @@ class ApplicationState:
     @hue_shift_warmth.setter
     def hue_shift_warmth(self, value: float):
         self.__hue_shift_warmth = max(-1.0, min(1.0, value))
+
+    @property
+    def hue_shift_grid_mode(self) -> int:
+        """Hue shift grid mode: 0=auto, 1=☀️ warm→cool, 2=● neutral, 3=🌙 cool→warm"""
+        return self.__hue_shift_grid_mode
+
+    @hue_shift_grid_mode.setter
+    def hue_shift_grid_mode(self, value: int):
+        self.__hue_shift_grid_mode = max(0, min(3, int(value)))
 
     @property
     def subsurface_scattering(self) -> float:
@@ -604,6 +615,14 @@ class ApplicationState:
     def shortcut_value_colorize(self, value: str):
         self.__shortcut_value_colorize = value
 
+    @property
+    def shortcut_hud(self) -> str:
+        return self.__shortcut_hud
+
+    @shortcut_hud.setter
+    def shortcut_hud(self, value: str):
+        self.__shortcut_hud = value
+
     # ── Auto-mix properties ────────────────────────────────────────────────────
 
     @property
@@ -674,7 +693,19 @@ class ApplicationState:
                     profile_str = doc.colorProfile() or ""
             except Exception:
                 pass
-        slot = LocalColorSlot(color, binding, raw_rgba=raw_rgba, oklch=oklch)
+        
+        # Generate warm/cool variants for temperature bias
+        warm_variant = None
+        cool_variant = None
+        if raw_rgba is not None:
+            try:
+                from .models import generate_warm_cool_variants
+                warm_variant, cool_variant = generate_warm_cool_variants(raw_rgba)
+            except Exception:
+                pass
+        
+        slot = LocalColorSlot(color, binding, raw_rgba=raw_rgba, oklch=oklch,
+                             warm_variant=warm_variant, cool_variant=cool_variant)
         self.__local_colors.append(slot)
         new_idx = len(self.__local_colors) - 1
         self.__slot_profiles[new_idx] = profile_str
@@ -685,6 +716,7 @@ class ApplicationState:
                 "[STATE ADD]", new_idx, "raw=", slot._raw_rgba is not None,
                 "rgba=", tuple(round(x, 4) for x in slot._raw_rgba) if slot._raw_rgba else None,
                 "oklch=", slot.oklch is not None,
+                "warm=", warm_variant is not None, "cool=", cool_variant is not None,
             )
         except Exception:
             pass
@@ -844,6 +876,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "metallic", str(self.__metallic))
             k.writeSetting(SETTINGS_KEY, "hue_shift_amt", str(self.__hue_shift_amount))
             k.writeSetting(SETTINGS_KEY, "hue_shift_warm", str(self.__hue_shift_warmth))
+            k.writeSetting(SETTINGS_KEY, "hue_shift_grid_mode", str(self.__hue_shift_grid_mode))
             k.writeSetting(SETTINGS_KEY, "sss", str(self.__subsurface_scattering))
             k.writeSetting(SETTINGS_KEY, "ao", str(self.__ao_factor))
             k.writeSetting(SETTINGS_KEY, "atmospheric_depth", str(self.__atmospheric_depth))
@@ -870,6 +903,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "shortcut_automix", self.__shortcut_automix)
             k.writeSetting(SETTINGS_KEY, "shortcut_automix_smudge", self.__shortcut_automix_smudge)
             k.writeSetting(SETTINGS_KEY, "shortcut_value_colorize", self.__shortcut_value_colorize)
+            k.writeSetting(SETTINGS_KEY, "shortcut_hud", self.__shortcut_hud)
 
             # Save UI state
             k.writeSetting(SETTINGS_KEY, "contrast", str(self.__contrast))
@@ -959,6 +993,7 @@ class ApplicationState:
             self.__metallic = float(k.readSetting(SETTINGS_KEY, "metallic", "0.0"))
             self.__hue_shift_amount = float(k.readSetting(SETTINGS_KEY, "hue_shift_amt", "0.35"))
             self.__hue_shift_warmth = float(k.readSetting(SETTINGS_KEY, "hue_shift_warm", "-0.2"))
+            self.__hue_shift_grid_mode = int(k.readSetting(SETTINGS_KEY, "hue_shift_grid_mode", "0"))
             self.__subsurface_scattering = float(k.readSetting(SETTINGS_KEY, "sss", "0.0"))
             self.__ao_factor = float(k.readSetting(SETTINGS_KEY, "ao", "1.0"))
             self.__atmospheric_depth = max(0.0, min(1.0, float(k.readSetting(SETTINGS_KEY, "atmospheric_depth", "0.0"))))
@@ -1035,6 +1070,9 @@ class ApplicationState:
             loaded_vc = k.readSetting(SETTINGS_KEY, "shortcut_value_colorize", "Ctrl+Shift+V")
             if loaded_vc and loaded_vc.strip():
                 self.__shortcut_value_colorize = loaded_vc
+            loaded_hud = k.readSetting(SETTINGS_KEY, "shortcut_hud", "Ctrl+Shift+H")
+            if loaded_hud and loaded_hud.strip():
+                self.__shortcut_hud = loaded_hud
 
             # Load UI state
             self.__contrast = float(k.readSetting(SETTINGS_KEY, "contrast", "1.0"))

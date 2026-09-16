@@ -67,6 +67,7 @@ class ShortcutEditor(QWidget):
             ("shortcut_automix", "Auto-Mix Toggle", "Ctrl+M"),
             ("shortcut_automix_smudge", "Smudge Toggle", "Ctrl+Shift+M"),
             ("shortcut_value_colorize", "Value Colorize", "Ctrl+Shift+V"),
+            ("shortcut_hud", "HUD Toggle", "Ctrl+Shift+H"),
         ]
 
         for setting_key, label, default in shortcuts:
@@ -242,6 +243,8 @@ class ShortcutEditor(QWidget):
             self.app.shortcut_automix_smudge = shortcut
         elif setting_key == "shortcut_value_colorize":
             self.app.shortcut_value_colorize = shortcut
+        elif setting_key == "shortcut_hud":
+            self.app.shortcut_hud = shortcut
 
         docker = self.app.dock_widget
         shortcut_map = {
@@ -252,6 +255,7 @@ class ShortcutEditor(QWidget):
             "shortcut_automix": "shortcut_automix",
             "shortcut_automix_smudge": "shortcut_automix_smudge",
             "shortcut_value_colorize": "shortcut_value_colorize",
+            "shortcut_hud": "shortcut_hud",
         }
         attr = shortcut_map.get(setting_key)
         if attr and hasattr(docker, attr):
@@ -579,6 +583,7 @@ class AppSettingsUI(object):
                 "shortcut_automix": "Ctrl+M",
                 "shortcut_automix_smudge": "Ctrl+Shift+M",
                 "shortcut_value_colorize": "Ctrl+Shift+V",
+                "shortcut_hud": "Ctrl+Shift+H",
             }
             for key, value in defaults.items():
                 k.writeSetting(SETTINGS_KEY, key, value)

@@ -132,6 +132,14 @@ class App:
         self._state.hue_shift_warmth = value
     
     @property
+    def hue_shift_grid_mode(self) -> int:
+        return self._state.hue_shift_grid_mode
+    
+    @hue_shift_grid_mode.setter
+    def hue_shift_grid_mode(self, value: int):
+        self._state.hue_shift_grid_mode = value
+    
+    @property
     def subsurface_scattering(self) -> float:
         return self._state.subsurface_scattering
     
@@ -447,6 +455,14 @@ class App:
     @shortcut_value_colorize.setter
     def shortcut_value_colorize(self, value: str):
         self._state.shortcut_value_colorize = value
+
+    @property
+    def shortcut_hud(self) -> str:
+        return self._state.shortcut_hud
+
+    @shortcut_hud.setter
+    def shortcut_hud(self, value: str):
+        self._state.shortcut_hud = value
 
     # ── Auto-Mix Properties (delegated) ────────────────────────────────────
 

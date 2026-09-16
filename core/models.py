@@ -102,7 +102,8 @@ class LocalColorSlot:
     - Clearer code: slot.color, slot.material (vs tuple[0], tuple[1])
     """
 
-    __slots__ = ('color', 'material', 'role', 'name', '_raw_rgba', 'oklch')
+    __slots__ = ('color', 'material', 'role', 'name', '_raw_rgba', 'oklch', 
+                 'warm_variant', 'cool_variant')
 
     def __init__(
         self,
@@ -112,6 +113,8 @@ class LocalColorSlot:
         name: str = "",
         raw_rgba: Optional[tuple] = None,
         oklch: Optional[tuple] = None,
+        warm_variant: Optional[tuple] = None,
+        cool_variant: Optional[tuple] = None,
     ):
         """
         Args:
@@ -123,6 +126,8 @@ class LocalColorSlot:
             oklch: Canonical (L, hue, C) from the Wada Sanzo atlas, when the
                    color was sourced from the atlas (preserves the atlas
                    identity through canvas-space drift)
+            warm_variant: Optional warm variant (r,g,b,a) - hue shifted toward orange
+            cool_variant: Optional cool variant (r,g,b,a) - hue shifted toward blue/violet
         """
         self.color = color
         self.material = material
@@ -130,6 +135,8 @@ class LocalColorSlot:
         self.name = name
         self._raw_rgba = raw_rgba
         self.oklch = oklch
+        self.warm_variant = warm_variant
+        self.cool_variant = cool_variant
 
     def has_binding(self) -> bool:
         """True if this local has a material binding attached."""
@@ -291,3 +298,72 @@ def get_material_name(key: str) -> str:
             if k == key:
                 return name
     return key
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# WARM/COOL VARIANT GENERATION
+# ═════════════════════════════════════════════════════════════════════════════
+
+def generate_warm_cool_variants(base_rgba: tuple) -> tuple:
+    """
+    Generate warm and cool variants of a base color.
+    
+    Video theory: Temperature is relative - warm variant shifts toward orange/red,
+    cool variant shifts toward blue/violet. Preserves relative idea from video.
+    
+    Args:
+        base_rgba: (r, g, b, a) tuple in [0, 1]
+    
+    Returns:
+        (warm_rgba, cool_rgba) - each is (r, g, b, a) tuple
+    """
+    try:
+        from .utils import get_managed_color_comps
+        from ..compute.color_kernel import rgb_to_oklch, oklch_to_rgb
+    except ImportError:
+        # Fallback if imports fail
+        return base_rgba, base_rgba
+    
+    r, g, b, a = base_rgba
+    L, C, h = rgb_to_oklch(r, g, b)
+    
+    # Warm: shift hue toward orange (+10°), increase saturation slightly
+    warm_h = (h + 10.0) % 360.0
+    warm_C = min(C * 1.05, 0.4)  # slight saturation boost, capped
+    warm_r, warm_g, warm_b = oklch_to_rgb(L, warm_C, warm_h)
+    warm_rgba = (max(0.0, min(1.0, warm_r)), max(0.0, min(1.0, warm_g)), 
+                 max(0.0, min(1.0, warm_b)), a)
+    
+    # Cool: shift hue toward blue/violet (-10°), decrease saturation slightly
+    cool_h = (h - 10.0) % 360.0
+    cool_C = C * 0.95  # slight saturation reduction
+    cool_r, cool_g, cool_b = oklch_to_rgb(L, cool_C, cool_h)
+    cool_rgba = (max(0.0, min(1.0, cool_r)), max(0.0, min(1.0, cool_g)), 
+                 max(0.0, min(1.0, cool_b)), a)
+    
+    return warm_rgba, cool_rgba
+
+
+def apply_temp_variant_to_slot(slot: 'LocalColorSlot', temp_k: float, 
+                                hue_shift_amount: float, grid_mode: int = 0) -> tuple:
+    """
+    Determine which variant to use based on temperature and grid mode.
+    
+    Returns:
+        (r, g, b, a) tuple for the appropriate variant
+    """
+    if grid_mode == 1:  # ☀️ Warm light → use cool variant for shadows
+        if slot.cool_variant:
+            return slot.cool_variant
+    elif grid_mode == 3:  # 🌙 Cool light → use warm variant for shadows
+        if slot.warm_variant:
+            return slot.warm_variant
+    elif grid_mode == 0:  # Auto from temperature
+        if temp_k < 4500:  # Warm light → cool shadows
+            if slot.cool_variant:
+                return slot.cool_variant
+        elif temp_k > 6500:  # Cool light → warm shadows
+            if slot.warm_variant:
+                return slot.warm_variant
+    # Neutral or no variant available - return base
+    return slot._raw_rgba if slot._raw_rgba else (0.5, 0.5, 0.5, 1.0)
