@@ -58,6 +58,7 @@ class _SliderArea(QWidget):
         self.setFixedHeight(24)
         self.setMinimumWidth(40)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # Enable keyboard focus
         self._font = QFont()
         self._font.setPointSize(8)
 
@@ -178,6 +179,41 @@ class _SliderArea(QWidget):
         except Exception:
             import traceback as _tbXHP
             _tbXHP.print_exc()
+    def leaveEvent(self, event):
+        try:
+            self._hovered = False
+            if not self._drag:
+                self._start_anim(self._label_alpha, 0.0, 180)
+            super().leaveEvent(event)
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+    
+    def keyPressEvent(self, event):
+        """Handle arrow keys for precise value adjustment."""
+        try:
+            step = (self._max - self._min) / 100.0  # 1% per key press
+            if event.key() == Qt.Key.Key_Right or event.key() == Qt.Key.Key_Up:
+                new_val = min(self._max, self._val + step)
+                if abs(new_val - self._val) > 0.0001:
+                    self._val = new_val
+                    self._ratio = (new_val - self._min) / (self._max - self._min)
+                    self.valueChanged.emit(new_val)
+                    self.update()
+            elif event.key() == Qt.Key.Key_Left or event.key() == Qt.Key.Key_Down:
+                new_val = max(self._min, self._val - step)
+                if abs(new_val - self._val) > 0.0001:
+                    self._val = new_val
+                    self._ratio = (new_val - self._min) / (self._max - self._min)
+                    self.valueChanged.emit(new_val)
+                    self.update()
+            else:
+                super().keyPressEvent(event)
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
     def paintEvent(self, event):
         try:
             p = QPainter(self)
@@ -223,6 +259,7 @@ class ParameterSlider(QWidget):
         self._suffix = suffix
         self._signed = signed
         self.setFixedHeight(24)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # Enable focus for keyboard nav
 
         self._slider = _SliderArea(label=label)
         self._slider.setRange(min, max)
@@ -242,6 +279,9 @@ class ParameterSlider(QWidget):
         self._slider.valueChanged.connect(self._on_slider_changed)
         self._slider.pressed.connect(self.pressed)
         self._update_value_text(value)
+
+        # Forward focus to inner slider
+        self.setFocusProxy(self._slider)
 
     @property
     def label_widget(self):
@@ -296,6 +336,11 @@ class ParameterSlider(QWidget):
     def setToolTip(self, tip):
         super().setToolTip(tip)
         self._slider.setToolTip(tip)
+
+    def keyPressEvent(self, event):
+        """Forward key events to inner slider for keyboard navigation."""
+        self._slider.keyPressEvent(event)
+        super().keyPressEvent(event)
 
 
 ##XHANDLEDBRAND##

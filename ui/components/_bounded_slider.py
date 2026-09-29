@@ -77,6 +77,7 @@ class _BoundedSliderBase(QWidget):
         self.setFixedHeight(26)
         self.setMinimumWidth(100)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # Enable keyboard focus
 
     # ── Qt properties for QPropertyAnimation ────────────────────────────
 
@@ -297,6 +298,27 @@ class _BoundedSliderBase(QWidget):
         except Exception:
             import traceback as _tbXHP
             _tbXHP.print_exc()
+
+    def keyPressEvent(self, event):
+        """Handle arrow keys for precise value adjustment."""
+        try:
+            step = (self._valid_hi - self._valid_lo) / 100.0  # 1% of valid range
+            if event.key() == Qt.Key.Key_Right or event.key() == Qt.Key.Key_Up:
+                new_val = min(self._valid_hi, self._get_value() + step)
+                if abs(new_val - self._get_value()) > 0.0001:
+                    self._set_value(new_val)
+                    self.update()
+            elif event.key() == Qt.Key.Key_Left or event.key() == Qt.Key.Key_Down:
+                new_val = max(self._valid_lo, self._get_value() - step)
+                if abs(new_val - self._get_value()) > 0.0001:
+                    self._set_value(new_val)
+                    self.update()
+            else:
+                super().keyPressEvent(event)
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
+
     # ── Mouse interaction ───────────────────────────────────────────────
 
     def mousePressEvent(self, event):
