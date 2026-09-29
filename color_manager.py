@@ -367,14 +367,140 @@ class ColorManager(QWidget):
             timer.timeout.disconnect()
         for sec in getattr(self, '_right_sections', []):
             w = getattr(sec, '_section_watcher', None)
-            if w is not None:
-                w._debounce_timer.stop()
-        sf = getattr(self, '_split_filter', None)
-        if sf is not None:
-            sf._timer.stop()
+
+    def _add_shortcut_hint(self, widget, shortcut_key: str):
+        """Append shortcut hint to widget's tooltip."""
+        if widget.toolTip():
+            widget.setToolTip(f"{widget.toolTip()}  [{shortcut_key}]")
+        else:
+            widget.setToolTip(f"[{shortcut_key}]")
+
+    def _add_shortcut_hint_to_slider(self, slider: ParameterSlider, shortcut_key: str):
+        """Add shortcut hint to both slider and its value label."""
+        self._add_shortcut_hint(slider, shortcut_key)
+        self._add_shortcut_hint(slider._slider, shortcut_key)
+        self._add_shortcut_hint(slider.value_widget, shortcut_key)
+
+    def _add_shortcut_hint_to_bounded_slider(self, slider, shortcut_key: str):
+        """Add shortcut hint to bounded slider."""
+        self._add_shortcut_hint(slider, shortcut_key)
+
+    def _show_shortcuts_help(self):
+        """Show a popup with all keyboard shortcuts."""
+        try:
+            from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QScrollArea, QWidget
+            from PyQt6.QtCore import Qt
+        except ImportError:
+            from PyQt5.QtWidgets import QDialog, QVBoxLayout, QLabel, QScrollArea, QWidget
+            from PyQt5.QtCore import Qt
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Xen-Hue Keyboard Shortcuts")
+        dialog.setMinimumWidth(400)
+        dialog.setMinimumHeight(450)
+        dialog.setStyleSheet("""
+            QDialog { background: #1E2326; }
+            QLabel { color: #D3C6AA; font-size: 11px; background: transparent; }
+            QScrollArea { border: none; background: transparent; }
+            QScrollBar:vertical { width: 6px; background: #343F44; border-radius: 3px; }
+            QScrollBar::handle:vertical { background: #475258; border-radius: 3px; }
+        """)
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        title = QLabel("⌨️ Xen-Hue Keyboard Shortcuts")
+        title.setStyleSheet("font-size: 14px; font-weight: bold; color: #A7C080;")
+        layout.addWidget(title)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setSpacing(8)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+
+        shortcuts = [
+            ("🔒 General", [
+                ("Ctrl+L", "Lock/Unlock swatches"),
+                ("Ctrl+P", "Add current foreground to local palette"),
+                ("Ctrl+Shift+H", "Toggle HUD"),
+            ]),
+            ("🎨 Material Binding", [
+                ("Ctrl+B", "Capture material binding"),
+                ("Ctrl+Shift+B", "Clear binding"),
+            ]),
+            ("🔄 Auto-Mix (legacy, XENHUE_AUTOMIX=1)", [
+                ("Ctrl+M", "Toggle Auto-Mix (off ↔ dab)"),
+                ("Ctrl+Shift+M", "Toggle Auto-Mix Smudge"),
+            ]),
+            ("🎯 Value Colorize", [
+                ("Ctrl+Shift+V", "Toggle Value Colorize"),
+            ]),
+            ("⌨️ K/L Keys (mode-dependent)", [
+                ("K / L", "Nudge AO (when K/L→AO active)"),
+                ("K / L", "Nudge local color value (default)"),
+            ]),
+            ("🖱️ Mouse", [
+                ("Ctrl+Click (ColorBtn)", "Capture foreground to light/ground"),
+                ("Right-click (ColorBtn)", "Context menu"),
+                ("Wheel on slider", "Adjust value"),
+                ("Ctrl+Wheel on slider", "Fine adjust (10x)"),
+                ("Arrow Keys on slider", "Step by 1%"),
+            ]),
+        ]
+
+        for category, items in shortcuts:
+            cat_label = QLabel(category)
+            cat_label.setStyleSheet("font-size: 11px; font-weight: bold; color: #A7C080; margin-top: 8px;")
+            content_layout.addWidget(cat_label)
+
+            for key, desc in items:
+                row = QHBoxLayout()
+                row.setSpacing(12)
+
+                key_label = QLabel(key)
+                key_label.setStyleSheet("""
+                    background: #343F44; color: #D699B6;
+                    font-family: monospace; font-size: 10px; font-weight: bold;
+                    padding: 2px 8px; border-radius: 3px;
+                    border: 1px solid #475258;
+                """)
+                key_label.setFixedWidth(130)
+                key_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                row.addWidget(key_label)
+
+                desc_label = QLabel(desc)
+                desc_label.setStyleSheet("color: #D3C6AA; font-size: 10px;")
+                desc_label.setWordWrap(True)
+                row.addWidget(desc_label, 1)
+
+                content_layout.addLayout(row)
+
+        content_layout.addStretch()
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
+
+        # Close button
+        close_btn = QPushButton("Close")
+        close_btn.setFixedHeight(30)
+        close_btn.setStyleSheet("""
+            QPushButton {
+                background: #343F44; color: #D3C6AA;
+                border: 1px solid #475258; border-radius: 4px;
+                font-size: 11px; font-weight: bold;
+            }
+            QPushButton:hover { background: #3D484D; border-color: #A7C080; }
+            QPushButton:pressed { background: #A7C080; color: #1E2326; }
+        """)
+        close_btn.clicked.connect(dialog.accept)
+        layout.addWidget(close_btn)
+
+        dialog.exec()
 
     def setup_ui(self):
-        main_layout = QVBoxLayout()
         main_layout.setSpacing(8)
         main_layout.setContentsMargins(0, 6, 0, 6)
         main_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -419,6 +545,15 @@ class ColorManager(QWidget):
         top_row.addWidget(self.ambient_light_color_btn)
         top_row.addWidget(self.ground_color_btn)
         top_row.addStretch()
+
+        # Shortcuts help button
+        shortcuts_help_btn = HoverIconBtn(self.icons, "help", 16)
+        shortcuts_help_btn.setFixedSize(23, 23)
+        shortcuts_help_btn.setToolTip("Show all keyboard shortcuts")
+        shortcuts_help_btn.clicked.connect(self._show_shortcuts_help)
+        self._chip_effect.apply(shortcuts_help_btn)
+        top_row.addWidget(shortcuts_help_btn)
+
         lighting_section.add_layout(top_row)
 
         preset_row = QHBoxLayout()
