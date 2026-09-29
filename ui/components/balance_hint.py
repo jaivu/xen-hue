@@ -5,7 +5,7 @@ from ...frame_prof import fprof as _fprof, _widget_id
 try:
     from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
     from PyQt6.QtGui import QPainter, QColor
-except:
+except ImportError:
     from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
     from PyQt5.QtGui import QPainter, QColor
 

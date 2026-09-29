@@ -5,7 +5,7 @@ Handles properties, local colors, settings persistence, and import/export.
 
 try:
     from PyQt6.QtGui import QColor
-except:
+except ImportError:
     from PyQt5.QtGui import QColor
 
 from krita import Krita, DockWidget, ManagedColor, Canvas

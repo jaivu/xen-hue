@@ -11,7 +11,7 @@ try:
         QScrollArea
     )
     from PyQt6.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve
-except:
+except ImportError:
     from PyQt5.QtGui import QKeySequence, QAction
     from PyQt5.QtWidgets import (
         QWidget,
@@ -528,7 +528,7 @@ class ZenDocker(DockWidget):
             from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
             from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QRect
             from PyQt6.QtGui import QCursor
-        except:
+        except ImportError:
             from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
             from PyQt5.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QRect
             from PyQt5.QtGui import QCursor
@@ -590,7 +590,7 @@ class ZenDocker(DockWidget):
         else:
             try:
                 from PyQt6.QtCore import QTimer
-            except:
+            except ImportError:
                 from PyQt5.QtCore import QTimer
             self._hud_hide_timer = QTimer(self)
             self._hud_hide_timer.setSingleShot(True)
@@ -610,7 +610,7 @@ class ZenDocker(DockWidget):
         # Quick fade out (50ms)
         try:
             from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
-        except:
+        except ImportError:
             from PyQt5.QtCore import QPropertyAnimation, QEasingCurve
 
         self._hud_hide_anim = QPropertyAnimation(self._hud_widget, b"windowOpacity")

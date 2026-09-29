@@ -1,6 +1,6 @@
 try:
     from PyQt6.QtCore import QObject, QTimer, QSize
-except:
+except ImportError:
     from PyQt5.QtCore import QObject, QTimer, QSize
 
 

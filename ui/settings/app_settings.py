@@ -6,7 +6,7 @@ try:
     )
     from PyQt6.QtGui import QKeySequence
     from PyQt6.QtCore import Qt, QTimer
-except:
+except ImportError:
     from PyQt5.QtWidgets import (
         QDialogButtonBox, QLabel, QVBoxLayout, QHBoxLayout,
         QWidget, QLineEdit, QPushButton, QTabWidget,

@@ -713,7 +713,7 @@ class CategoryButton(QPushButton):
                 action.setChecked(True)
         try:
             from PyQt6.QtCore import QPoint
-        except:
+        except ImportError:
             from PyQt5.QtCore import QPoint
         action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
@@ -737,7 +737,7 @@ class MaterialCycler(QWidget):
         try:
             from PyQt6.QtCore import Qt
             from PyQt6.QtWidgets import QSizePolicy
-        except:
+        except ImportError:
             from PyQt5.QtCore import Qt
             from PyQt5.QtWidgets import QSizePolicy
         self.setFixedHeight(22)
@@ -792,7 +792,7 @@ class MaterialCycler(QWidget):
         try:
             try:
                 from PyQt6.QtCore import QRect, Qt
-            except:
+            except ImportError:
                 from PyQt5.QtCore import QRect, Qt
             align = Qt.AlignmentFlag.AlignCenter if hasattr(Qt, 'AlignmentFlag') else Qt.AlignmentFlag.AlignCenter
 
@@ -860,7 +860,7 @@ class MaterialCycler(QWidget):
         try:
             try:
                 from PyQt6.QtCore import Qt
-            except:
+            except ImportError:
                 from PyQt5.QtCore import Qt
             left = Qt.MouseButton.LeftButton if hasattr(Qt.MouseButton, 'LeftButton') else Qt.MouseButton.LeftButton
             right = Qt.MouseButton.RightButton if hasattr(Qt.MouseButton, 'RightButton') else Qt.MouseButton.RightButton
@@ -880,7 +880,7 @@ class MaterialCycler(QWidget):
         try:
             try:
                 from PyQt6.QtCore import Qt
-            except:
+            except ImportError:
                 from PyQt5.QtCore import Qt
             ctrl = Qt.KeyboardModifier.ControlModifier if hasattr(Qt.KeyboardModifier, 'ControlModifier') else Qt.KeyboardModifier.ControlModifier
             if event.modifiers() & ctrl:
@@ -974,7 +974,7 @@ class MaterialCycler(QWidget):
 
         try:
             from PyQt6.QtCore import QPoint
-        except:
+        except ImportError:
             from PyQt5.QtCore import QPoint
         action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:

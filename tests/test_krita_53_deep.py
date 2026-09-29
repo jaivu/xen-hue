@@ -16,7 +16,7 @@ print(f"View ALL methods: {all_methods}")
 # Check if View wraps a QWidget via sip
 try:
     print(f"View sip pointer: {sip.unwrapinstance(v)}")
-except:
+except Exception:
     print(f"View sip: cannot unwrap")
 
 # Try to find the actual QGraphicsView by searching all widgets

@@ -1,7 +1,7 @@
 try:
     from PyQt6.QtGui import QColor
     from PyQt6.QtWidgets import QLayout
-except:
+except ImportError:
     from PyQt5.QtGui import QColor
     from PyQt5.QtWidgets import QLayout
 

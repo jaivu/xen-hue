@@ -397,7 +397,7 @@ class ColorManager(QWidget):
             try:
                 if self.app.canvas is not None:
                     return managed_to_q_color(self.app.canvas, mc)
-            except:
+            except Exception:
                 pass
             return fallback
 
@@ -2400,7 +2400,7 @@ class ColorManager(QWidget):
         """Show context menu for local color chip."""
         try:
             from PyQt6.QtWidgets import QMenu
-        except:
+        except ImportError:
             from PyQt5.QtWidgets import QMenu
 
         menu = QMenu(self)
