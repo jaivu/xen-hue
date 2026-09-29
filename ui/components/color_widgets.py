@@ -931,6 +931,11 @@ class MaterialCycler(QWidget):
             QMenu::separator { height: 1px; background: #475258; margin: 2px 6px; }
         """)
 
+        # ── Search/Filter action ───────────────────────────────────────────────
+        search_action = menu.addAction("\U0001F50D Search materials…")
+        search_action.setData(("search",))
+        menu.addSeparator()
+
         # ── Favorites section ──────────────────────────────────────────────────
         if self._favorites:
             fav_items = []
@@ -979,22 +984,106 @@ class MaterialCycler(QWidget):
         action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
             data = action.data()
-            if data and isinstance(data, tuple) and data[0] == "material":
-                selected_key = data[1]
-                for i, (key, name) in enumerate(self._materials):
-                    if key == selected_key:
-                        self._index = i
-                        self.update()
-                        self.material_changed.emit(selected_key)
-                        return
-                self.update()
-                self.material_changed.emit(selected_key)
+            if data and isinstance(data, tuple):
+                if data[0] == "material":
+                    selected_key = data[1]
+                    for i, (key, name) in enumerate(self._materials):
+                        if key == selected_key:
+                            self._index = i
+                            self.update()
+                            self.material_changed.emit(selected_key)
+                            return
+                    self.update()
+                    self.material_changed.emit(selected_key)
+                elif data[0] == "search":
+                    self._open_search_dialog()
 
     def _key_to_name(self, key: str) -> str:
         for k, name in self._materials:
             if k == key:
                 return name
         return key
+
+    def _open_search_dialog(self):
+        """Open a searchable material picker dialog."""
+        try:
+            try:
+                from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QLabel
+                from PyQt6.QtCore import Qt
+            except ImportError:
+                from PyQt5.QtWidgets import QDialog, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QLabel
+                from PyQt5.QtCore import Qt
+
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Search Materials")
+            dialog.setMinimumWidth(350)
+            dialog.setMinimumHeight(400)
+            dialog.setStyleSheet("""
+                QDialog { background: #1E2326; }
+                QLineEdit { background: #343F44; color: #D3C6AA; border: 1px solid #475258; border-radius: 4px; padding: 6px; font-size: 11px; }
+                QLineEdit:focus { border-color: #A7C080; }
+                QListWidget { background: #1E2326; color: #D3C6AA; border: 1px solid #475258; border-radius: 4px; font-size: 11px; outline: none; }
+                QListWidget::item { padding: 6px 8px; border-radius: 3px; }
+                QListWidget::item:selected { background: #3D484D; color: #A7C080; }
+                QListWidget::item:hover { background: #3D484D; }
+                QLabel { color: #859289; font-size: 10px; }
+            """)
+
+            layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(12, 12, 12, 12)
+            layout.setSpacing(8)
+
+            # Search input
+            search_input = QLineEdit()
+            search_input.setPlaceholderText("Search materials… (type to filter)")
+            search_input.setFocus()
+            layout.addWidget(search_input)
+
+            # Results list
+            results_list = QListWidget()
+            results_list.setAlternatingRowColors(False)
+            layout.addWidget(results_list)
+
+            # Status label
+            status_label = QLabel(f"Total: {len(self._materials)} materials")
+            layout.addWidget(status_label)
+
+            def populate_list(filter_text=""):
+                results_list.clear()
+                filter_text = filter_text.lower().strip()
+                count = 0
+                for key, name in self._materials:
+                    if not filter_text or filter_text in key.lower() or filter_text in name.lower():
+                        item = QListWidgetItem(f"{name}  ({key})")
+                        item.setData(Qt.UserRole, key)
+                        results_list.addItem(item)
+                        count += 1
+                status_label.setText(f"Showing: {count} / {len(self._materials)} materials")
+
+            def on_select():
+                current = results_list.currentItem()
+                if current:
+                    key = current.data(Qt.UserRole)
+                    if self.select_by_key(key):
+                        self.material_changed.emit(key)
+                    dialog.accept()
+
+            populate_list()
+            search_input.textChanged.connect(populate_list)
+            results_list.itemDoubleClicked.connect(on_select)
+            results_list.itemActivated.connect(on_select)
+
+            # Enter key to select
+            def key_press(e):
+                if e.key() == Qt.Key_Return or e.key() == Qt.Key_Enter:
+                    on_select()
+            dialog.keyPressEvent = key_press
+
+            dialog.exec()
+
+        except Exception:
+            import traceback as _tbXHP
+            _tbXHP.print_exc()
 
     def set_recent_keys(self, keys: list):
         """Set the recent material keys for display in the menu."""
