@@ -519,3 +519,14 @@ class ColorAtlasWidget(QStackedWidget):
         h = self._detail_page.current_hex
         if h:
             self.colorSelected.emit(h)
+
+    def reset(self):
+        """Reset the color atlas to default state."""
+        # Return to grid page
+        self.setCurrentIndex(0)
+        # Clear search
+        self._grid_page._search.clear()
+        # Clear hue filters
+        self._grid_page._clear_filters()
+        # Reset active hue
+        self._grid_page._active_hue = None

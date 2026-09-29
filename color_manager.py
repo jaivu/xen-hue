@@ -589,6 +589,14 @@ class ColorManager(QWidget):
         self.material_cycler.material_blended.connect(self._on_material_blended)
         material_header_row.addWidget(self.material_cycler, 1)
 
+        # Reset button for Material Properties
+        reset_material_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_material_btn.setFixedSize(23, 23)
+        reset_material_btn.setToolTip("Reset material properties to defaults")
+        reset_material_btn.clicked.connect(self.slot_reset_material_defaults)
+        self._chip_effect.apply(reset_material_btn)
+        material_header_row.addWidget(reset_material_btn)
+
         material_section.add_layout(material_header_row)
 
         # Initialize from state
@@ -631,6 +639,17 @@ class ColorManager(QWidget):
 
         # ── HUE SHIFT (sliders) ──────────────────────────────────────────────
         hueshift_section = CollapsibleSection("HUE SHIFT")
+        # Add header with reset button
+        hueshift_header = QHBoxLayout()
+        hueshift_header.addStretch()
+        reset_hueshift_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_hueshift_btn.setFixedSize(23, 23)
+        reset_hueshift_btn.setToolTip("Reset hue shift to defaults")
+        reset_hueshift_btn.clicked.connect(self.slot_reset_hueshift_defaults)
+        self._chip_effect.apply(reset_hueshift_btn)
+        hueshift_header.addWidget(reset_hueshift_btn)
+        hueshift_section.add_layout(hueshift_header)
+        
         hueshift_section.add_layout(self._make_slider_row_with_icon("hue_shift", "Hue shift strength", int(self.app.hue_shift_amount * 100), "hueshift_amt_slider", "hueshift_amt_label", self.slot_hueshift_amt_changed, label_text="Shift"))
         hueshift_warm_row = QHBoxLayout()
         self.hueshift_warm_slider = ParameterSlider(label="Warm/Cool", min=-100, max=100, value=int(self.app.hue_shift_warmth * 100), decimals=0, suffix="%", signed=True)
@@ -700,6 +719,17 @@ class ColorManager(QWidget):
 
         self.local_palette_section = CollapsibleSection("LOCAL PALETTE")
         self.local_palette_section.content_layout.setContentsMargins(0, 6, 0, 6)
+        # Add header with reset button
+        locals_header = QHBoxLayout()
+        locals_header.addStretch()
+        reset_locals_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_locals_btn.setFixedSize(23, 23)
+        reset_locals_btn.setToolTip("Reset local palette to defaults")
+        reset_locals_btn.clicked.connect(self.slot_reset_locals_defaults)
+        self._chip_effect.apply(reset_locals_btn)
+        locals_header.addWidget(reset_locals_btn)
+        self.local_palette_section.add_layout(locals_header)
+        
         self.local_palette_section.add_layout(self.locals_outer_layout)
         self.local_palette_section.add_layout(cluster_legend_row)
         self.local_palette_section.add_layout(binding_row)
@@ -713,6 +743,17 @@ class ColorManager(QWidget):
 
         swatches_section = CollapsibleSection("COLOR SWATCHES")
         swatches_section.content_layout.setContentsMargins(0, 6, 0, 6)
+        # Add header with reset button
+        swatches_header = QHBoxLayout()
+        swatches_header.addStretch()
+        reset_swatches_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_swatches_btn.setFixedSize(23, 23)
+        reset_swatches_btn.setToolTip("Reset color swatches to defaults")
+        reset_swatches_btn.clicked.connect(self.slot_reset_swatches_defaults)
+        self._chip_effect.apply(reset_swatches_btn)
+        swatches_header.addWidget(reset_swatches_btn)
+        swatches_section.add_layout(swatches_header)
+        
         swatches_row = QHBoxLayout()
         swatches_row.setSpacing(0)
         for i, (btn, lbl_text) in enumerate(zip(self.color_btns, SWATCH_LABELS)):
@@ -845,6 +886,13 @@ class ColorManager(QWidget):
         grid_header.addWidget(grid_lbl)
         grid_header.addWidget(help_btn)
         grid_header.addStretch()
+        # Reset button for Hue Shift Grid
+        reset_grid_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_grid_btn.setFixedSize(23, 23)
+        reset_grid_btn.setToolTip("Reset hue shift grid to defaults")
+        reset_grid_btn.clicked.connect(self.slot_reset_grid_defaults)
+        self._chip_effect.apply(reset_grid_btn)
+        grid_header.addWidget(reset_grid_btn)
         self.grid_section.add_layout(grid_header)
         
         # Grid mode selector: ☀️ Warm light→cool shadows, ● Neutral, 🌙 Cool light→warm shadows
@@ -932,6 +980,15 @@ class ColorManager(QWidget):
 
         # ── COLOR WHEEL SECTION (collapsible) ──
         self._color_wheel_section = CollapsibleSection("COLOR WHEEL")
+        # Add header with reset button
+        wheel_header = QHBoxLayout()
+        wheel_header.addStretch()
+        reset_wheel_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_wheel_btn.setFixedSize(23, 23)
+        reset_wheel_btn.setToolTip("Reset color wheel to defaults")
+        reset_wheel_btn.clicked.connect(self.slot_reset_wheel_defaults)
+        self._chip_effect.apply(reset_wheel_btn)
+        self._color_wheel_section.add_layout(wheel_header)
 
         # Harmony mode buttons row
         harmony_row = QHBoxLayout()
@@ -1074,6 +1131,17 @@ class ColorManager(QWidget):
         # left_side.addWidget(self.hue_journey_section)
         # ── COLOR ATLAS ───────────────────────────────────────────────────
         self._color_atlas_section = CollapsibleSection("COLOR ATLAS")
+        # Add header with reset button
+        atlas_header = QHBoxLayout()
+        atlas_header.addStretch()
+        reset_atlas_btn = HoverIconBtn(self.icons, "reset", 16)
+        reset_atlas_btn.setFixedSize(23, 23)
+        reset_atlas_btn.setToolTip("Reset color atlas to defaults")
+        reset_atlas_btn.clicked.connect(self.slot_reset_atlas_defaults)
+        self._chip_effect.apply(reset_atlas_btn)
+        atlas_header.addWidget(reset_atlas_btn)
+        self._color_atlas_section.add_layout(atlas_header)
+        
         from .ui.color_atlas import ColorAtlasWidget
         self._color_atlas = ColorAtlasWidget()
         self._color_atlas.setFixedHeight(350)
@@ -1711,6 +1779,14 @@ class ColorManager(QWidget):
             btn.setChecked(i == mode - 1)  # buttons 0,1,2 correspond to modes 1,2,3
             btn.blockSignals(False)
 
+    def _refresh_grid_mode_buttons(self):
+        """Refresh the checked state of grid mode buttons based on current mode."""
+        mode = self.app.hue_shift_grid_mode
+        for i, btn in enumerate(getattr(self, '_grid_mode_btns', [])):
+            btn.blockSignals(True)
+            btn.setChecked(i == mode - 1)
+            btn.blockSignals(False)
+
     @pyqtSlot()
     def slot_reset_defaults(self):
         self.apply_preset((1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.0), 0.20)
@@ -1740,6 +1816,94 @@ class ColorManager(QWidget):
         self._show_status("✓ Reset to defaults", level="success")
         self._recompute_clusters()
 
+    @pyqtSlot()
+    def slot_reset_material_defaults(self):
+        # Reset material properties to defaults
+        self.app.surface_roughness = 0.5
+        self.roughness_slider.setValue(50)
+        self.app.metallic = 0.0
+        self.metallic_slider.setValue(0)
+        self.app.subsurface_scattering = 0.0
+        self.sss_slider.setValue(0)
+        self.app.ao_factor = 1.0
+        self.ao_slider.setValue(100)
+        self.app.ior = 1.5
+        self.ior_slider.setValue(1.5)
+        self.app.hue_shift_amount = 0.35
+        self.app.hue_shift_warmth = -0.2
+        self.app.shadow_chroma_compression = 1.0
+        self.app.highlight_expansion = 1.0
+        # Reset KL mode
+        self.app.kl_mode = "local"
+        self._kl_ao_btn.setChecked(False)
+        # Reset material cycler
+        self.app.active_category = "metals"
+        self.app.active_material_index = 0
+        self.category_btn.set_category("metals")
+        cat_materials = get_category_materials("metals")
+        self.material_cycler.set_category("metals", cat_materials, 0)
+        self.material_cycler.set_dirty(False)
+        self._show_status("✓ Material properties reset", level="success")
+        self._recompute_clusters()
+
+    @pyqtSlot()
+    def slot_reset_hueshift_defaults(self):
+        # Reset hue shift properties to defaults
+        self.app.hue_shift_amount = 0.35
+        self.hueshift_amt_slider.setValue(35)
+        self.app.hue_shift_warmth = -0.2
+        self.hueshift_warm_slider.setValue(-20)
+        self._show_status("✓ Hue shift reset", level="success")
+        self._recompute_clusters()
+
+    @pyqtSlot()
+    def slot_reset_locals_defaults(self):
+        # Clear all local colors
+        self.app.local_colors.clear()
+        self.app.active_local_idx = -1
+        self.app.color_to_match = None
+        self._refresh_local_chips()
+        self._show_status("✓ Local palette cleared", level="success")
+        self._recompute_clusters()
+
+    @pyqtSlot()
+    def slot_reset_swatches_defaults(self):
+        # Reset color swatches to defaults
+        self.app.value_range_mode = "off"
+        self._vr_off_btn.setChecked(True)
+        self._vr_auto_btn.setChecked(False)
+        self._set_value_range_mode("off")
+        # Reset value scale
+        for i in range(7):
+            val = 0.1 * i
+            self.vrange_btns[i].color = [val, val, val, 1.0]
+        self._show_status("✓ Swatches reset", level="success")
+        self._recompute_clusters()
+
+    @pyqtSlot()
+    def slot_reset_grid_defaults(self):
+        # Reset hue shift grid to defaults
+        self.app.hue_shift_grid_mode = 0  # auto
+        self.app.hue_shift_amount = 0.35
+        self.app.hue_shift_warmth = -0.2
+        # Update grid mode buttons
+        self._refresh_grid_mode_buttons()
+        self._show_status("✓ Hue shift grid reset", level="success")
+        self._recompute_clusters()
+
+    @pyqtSlot()
+    def slot_reset_wheel_defaults(self):
+        # Reset color wheel to defaults
+        self._on_harmony_mode_changed('comp')
+        self._harmony_angle_slider.setValue(30)
+        self._harmony_angle_lbl.setText("30°")
+        self._show_status("✓ Color wheel reset", level="success")
+
+    @pyqtSlot()
+    def slot_reset_atlas_defaults(self):
+        # Reset color atlas
+        self._color_atlas.reset()
+        self._show_status("✓ Color atlas reset", level="success")
 
     # ⚡ PERFORMANCE FIX #1: Debounce callback methods
     def _debounce_update_colors(self):
