@@ -101,51 +101,60 @@ class XenLDTMagicCubeWidget(QWidget):
         self._ring_cache = None  # Invalidate ring cache
 
     def _recalc_geometry(self):
-        """Calculate ring center, cube center, and cube face polygons using true isometric projection."""
+        """Calculate ring center, cube center, and cube face polygons using true isometric projection.
+        
+        True isometric cube:
+        - Three visible faces share a common corner (front-top-right)
+        - Three edges at 120° angles: -X (left/back), -Y (right/back), +Z (up)
+        - Top face: rhombus with 60°/120° angles
+        - Left face: parallelogram (shadow)
+        - Right face: parallelogram (light)
+        """
         w = self.width()
         h = self.height()
+        
+        s = self._cube_size
+        cos30 = math.cos(math.radians(30))  # 0.8660254
+        sin30 = math.sin(math.radians(30))  # 0.5
+        
+        # Common corner (front-top-right of cube) positioned at visual center
+        # Cube visual center is at Y = s * 0.75 from common corner
         cx = w / 2
-        cy = h / 2 + 8  # slightly lower for visual balance
+        cy = h / 2 - s * 0.75
         
         self._ring_center = QPointF(cx, cy)
         self._cube_center = QPointF(cx, cy)
         
-        s = self._cube_size
-        # True isometric projection: 30° angle
-        cos30 = math.cos(math.radians(30))  # 0.8660254
-        sin30 = math.sin(math.radians(30))  # 0.5
+        iso_x = s * cos30  # 0.866 * s
+        iso_y = s * sin30  # 0.5 * s
         
-        # Cube dimensions in isometric space
-        iso_x = s * cos30  # horizontal projection of cube edge
-        iso_y = s * sin30  # vertical projection of cube edge
-        h_half = s * 0.12  # half-height of top face
-        h_full = s * 0.85  # full height of cube
-        
-        # --- TOP face (rhombus/diamond) ---
-        # Back, Right, Front, Left in isometric order
+        # === TOP FACE (rhombus) ===
+        # Vertices: back (common corner), left, front, right
         self._cube_polygons['top'] = QPolygonF([
-            QPointF(cx, cy - s * 0.9),               # back
-            QPointF(cx + iso_x, cy - iso_y * 0.5),   # right
-            QPointF(cx, cy + iso_y * 0.5),           # front
-            QPointF(cx - iso_x, cy - iso_y * 0.5),   # left
+            QPointF(cx, cy),                                    # back (common corner)
+            QPointF(cx - iso_x, cy + iso_y),                    # left
+            QPointF(cx, cy + s),                                # front
+            QPointF(cx + iso_x, cy + iso_y),                    # right
         ])
         
-        # --- LEFT face (shadow side) - parallelogram ---
-        # Top-back, Top-front, Bottom-front, Bottom-back
+        # === LEFT FACE (shadow side) - parallelogram ===
+        # Shares edge from common corner to left-top of top face
+        # Extends down by full cube height s
         self._cube_polygons['left'] = QPolygonF([
-            QPointF(cx - iso_x, cy - iso_y * 0.5),    # top-back
-            QPointF(cx, cy + iso_y * 0.5),            # top-front
-            QPointF(cx, cy + iso_y + s * 0.85),       # bottom-front
-            QPointF(cx - iso_x, cy - iso_y + s * 0.85), # bottom-back
+            QPointF(cx, cy),                                    # top-back (common corner)
+            QPointF(cx - iso_x, cy + iso_y),                    # top-front (shared with top)
+            QPointF(cx - iso_x, cy + iso_y + s),                # bottom-front
+            QPointF(cx, cy + s),                                # bottom-back (shared front corner)
         ])
         
-        # --- RIGHT face (light side) - parallelogram ---
-        # Top-back, Bottom-back, Bottom-front, Top-front
+        # === RIGHT FACE (light side) - parallelogram ===
+        # Shares edge from common corner to right-top of top face
+        # Extends down by full cube height s
         self._cube_polygons['right'] = QPolygonF([
-            QPointF(cx + iso_x, cy - iso_y * 0.5),    # top-back
-            QPointF(cx + iso_x, cy - iso_y + s * 0.85), # bottom-back
-            QPointF(cx, cy + iso_y + s * 0.85),       # bottom-front
-            QPointF(cx, cy + iso_y * 0.5),            # top-front
+            QPointF(cx, cy),                                    # top-back (common corner)
+            QPointF(cx + iso_x, cy + iso_y),                    # top-front (shared with top)
+            QPointF(cx + iso_x, cy + iso_y + s),                # bottom-front
+            QPointF(cx, cy + s),                                # bottom-front (shared front corner)
         ])
         
         self._update_gradients()
