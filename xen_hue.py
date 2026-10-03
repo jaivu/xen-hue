@@ -31,7 +31,6 @@ from .app import App, SETTINGS_KEY
 from .color_manager import ColorManager, VALUE_NUDGE_STEP
 from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
-from .widgets.ldt_cube_widget import XenLDTMagicCubeWidget
 from .core.utils import get_managed_color_comps
 from .prof import P as _P, t as _pt
 from .anim_prof import anim as _anim
@@ -644,150 +643,9 @@ class ZenDocker(DockWidget):
                         self._toolbar_layout.addWidget(self.color_manager.grid_section)
             except Exception:
                 pass
-            self._hud_widget.hide()
+self._hud_widget.hide()
             self._hud_widget.deleteLater()
             self._hud_widget = None
-
-    # ═════════════════════════════════════════════════════════════════════════════
-    # LDT CUBE POPUP
-    # ═════════════════════════════════════════════════════════════════════════════
-
-    def _toggle_ldt_cube_popup(self):
-        """Toggle the LDT Cube popup at mouse cursor position."""
-        if not hasattr(self, 'ldt_cube') or not self.ldt_cube:
-            return
-        if getattr(self, '_ldt_popup', None) and self._ldt_popup.isVisible():
-            self._hide_ldt_popup()
-        else:
-            self._show_ldt_popup()
-
-    def _show_ldt_popup(self):
-        """Create and show the LDT Cube popup at cursor position."""
-        if not hasattr(self, 'ldt_cube') or not self.ldt_cube:
-            return
-        try:
-            from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
-            from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve
-            from PyQt6.QtGui import QCursor
-        except ImportError:
-            from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
-            from PyQt5.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve
-            from PyQt5.QtGui import QCursor
-
-        if not getattr(self, '_ldt_popup', None):
-            self._ldt_popup = QWidget(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-            self._ldt_popup.setAttribute(Qt.WA_DeleteOnClose, False)
-            self._ldt_popup.setAttribute(Qt.WA_ShowWithoutActivating, True)
-            self._ldt_popup.setFocusPolicy(Qt.NoFocus)
-            self._ldt_popup.setStyleSheet("""
-                QWidget { background: #1E2326; border: 1px solid #2D353B; border-radius: 8px; }
-                QLabel { color: #D3C6AA; font-size: 10px; }
-            """)
-            popup_layout = QVBoxLayout(self._ldt_popup)
-            popup_layout.setContentsMargins(8, 8, 8, 8)
-            popup_layout.setSpacing(8)
-
-            title = QLabel("Xen LDT Magic Cube")
-            title.setStyleSheet("color: #A7C080; font-size: 10px; font-weight: bold; letter-spacing: 0.8px;")
-            popup_layout.addWidget(title)
-
-            # Clone the cube widget for popup (share state with embedded)
-            self._ldt_popup_cube = XenLDTMagicCubeWidget(self)
-            self._ldt_popup_cube.setFixedSize(320, 320)
-            # Copy lighting state from embedded cube
-            if hasattr(self, 'ldt_cube'):
-                self._ldt_popup_cube.set_lighting_state(self.ldt_cube._lighting)
-                self._ldt_popup_cube.set_base_hue(self.ldt_cube._base_hue)
-            self._ldt_popup_cube.colorPicked.connect(self._on_cube_color_picked)
-            popup_layout.addWidget(self._ldt_popup_cube, alignment=Qt.AlignmentFlag.AlignCenter)
-
-            self._ldt_popup.keyPressEvent = lambda e: self._hide_ldt_popup() if e.key() == Qt.Key_Escape else None
-            self._ldt_popup.leaveEvent = lambda e: self._schedule_ldt_popup_hide()
-
-        try:
-            view = Krita.instance().activeWindow().activeView()
-            if view:
-                cursor_pos = view.mapToGlobal(view.mapFromGlobal(QCursor.pos()))
-                self._ldt_popup.move(cursor_pos.x() + 10, cursor_pos.y() + 10)
-        except Exception:
-            pos = QCursor.pos()
-            self._ldt_popup.move(pos.x() + 10, pos.y() + 10)
-
-        self._ldt_popup.setWindowOpacity(1.0)
-        self._ldt_popup.show()
-        self._ldt_popup.raise_()
-        self.ldt_cube_btn.setChecked(True)
-
-    def _schedule_ldt_popup_hide(self):
-        if getattr(self, '_ldt_hide_timer', None):
-            self._ldt_hide_timer.stop()
-        else:
-            try:
-                from PyQt6.QtCore import QTimer
-            except ImportError:
-                from PyQt5.QtCore import QTimer
-            self._ldt_hide_timer = QTimer(self)
-            self._ldt_hide_timer.setSingleShot(True)
-        self._ldt_hide_timer.timeout.connect(self._animate_ldt_popup_hide)
-        self._ldt_hide_timer.start(300)
-
-    def _animate_ldt_popup_hide(self):
-        if not getattr(self, '_ldt_popup', None) or not self._ldt_popup.isVisible():
-            return
-        try:
-            from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
-        except ImportError:
-            from PyQt5.QtCore import QPropertyAnimation, QEasingCurve
-        self._ldt_hide_anim = QPropertyAnimation(self._ldt_popup, b"windowOpacity")
-        self._ldt_hide_anim.setDuration(50)
-        self._ldt_hide_anim.setStartValue(1.0)
-        self._ldt_hide_anim.setEndValue(0.0)
-        self._ldt_hide_anim.setEasingCurve(QEasingCurve.Type.InQuad)
-        def on_fade_finished():
-            self._hide_ldt_popup()
-        self._ldt_hide_anim.finished.connect(on_fade_finished)
-        self._ldt_hide_anim.start()
-
-    def _hide_ldt_popup(self):
-        if getattr(self, '_ldt_popup', None):
-            self.ldt_cube_btn.setChecked(False)
-            self._ldt_popup.hide()
-            self._ldt_popup.deleteLater()
-            self._ldt_popup = None
-            self._ldt_popup_cube = None
-
-    def _on_cube_color_picked(self, color: QColor):
-        """Handle color picked from LDT Magic Cube."""
-        try:
-            view = Krita.instance().activeWindow().activeView()
-            if view:
-                view.setForeGroundColor(color)
-        except Exception:
-            pass
-        # Also update local palette if color lock is off
-        if hasattr(self, 'color_manager') and not self.color_manager.color_lock:
-            self.color_manager._force_next_color_update = True
-            self.color_manager._debounce_update_colors()
-
-    def _on_lighting_changed(self, lighting_state: dict):
-        """Forward lighting state changes to LDT Cube."""
-        if hasattr(self, 'ldt_cube') and self.ldt_cube:
-            self.ldt_cube.set_lighting_state(lighting_state)
-
-    def _collect_lighting_state(self) -> dict:
-        """Collect current lighting state from app for cube initialization."""
-        try:
-            return {
-                'temp_k': self.app.light_temp_k,
-                'tint': self.app.light_tint,
-                'exposure': self.app.exposure_ev,
-                'ambient': self.app.ambient_light.intensity,
-                'key': self.app.main_light.intensity,
-                'bounce': self.app.bounce_intensity,
-                'depth': self.app.atmospheric_depth,
-            }
-        except Exception:
-            return {}
 
     def canvasChanged(self, canvas):
         try:
@@ -816,9 +674,6 @@ class ZenDocker(DockWidget):
             self.app,
             "color_manager"
         )
-
-        # Connect lighting changes to LDT Cube
-        self.color_manager.lightingChanged.connect(self._on_lighting_changed)
 
         settings_button = HoverIconBtn(self.color_manager.icons, "adjustments-horizontal", 16)
         settings_button.setFixedSize(26, 26)
@@ -882,16 +737,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_row.addWidget(self.right_toggle_btn)
         toolbar_row.addStretch()
         toolbar_layout.addLayout(toolbar_row)
-        
-        # LDT Magic Cube (always visible at top of toolbar)
-        self.ldt_cube = XenLDTMagicCubeWidget(self)
-        self.ldt_cube.setFixedSize(340, 340)
-        self.ldt_cube.colorPicked.connect(self._on_cube_color_picked)
-        # Initialize cube with current lighting state
-        self.ldt_cube.set_lighting_state(self._collect_lighting_state())
-        # Set initial base hue from current color
-        self.ldt_cube.set_base_hue(int(self.app._state.hue_shift_warmth * 360))
-        toolbar_layout.addWidget(self.ldt_cube, alignment=Qt.AlignmentFlag.AlignCenter)
         
         toolbar_layout.addWidget(self.color_manager.local_palette_section)
         toolbar_layout.addWidget(self.color_manager.color_swatches_section)
