@@ -692,12 +692,12 @@ class ZenDocker(DockWidget):
             popup_layout.addWidget(title)
 
             # Clone the cube widget for popup (share state with embedded)
-            self._ldt_popup_cube = MagicCubeWidget(self)
+            self._ldt_popup_cube = XenLDTMagicCubeWidget(self)
             self._ldt_popup_cube.setFixedSize(320, 320)
             # Copy lighting state from embedded cube
             if hasattr(self, 'ldt_cube'):
                 self._ldt_popup_cube.set_lighting_state(self.ldt_cube._lighting)
-                self._ldt_popup_cube.setBaseHue(self.ldt_cube._base_hue)
+                self._ldt_popup_cube.set_base_hue(self.ldt_cube._base_hue)
             self._ldt_popup_cube.colorPicked.connect(self._on_cube_color_picked)
             popup_layout.addWidget(self._ldt_popup_cube, alignment=Qt.AlignmentFlag.AlignCenter)
 
@@ -756,7 +756,7 @@ class ZenDocker(DockWidget):
             self._ldt_popup = None
             self._ldt_popup_cube = None
 
-def _on_cube_color_picked(self, color: QColor):
+    def _on_cube_color_picked(self, color: QColor):
         """Handle color picked from LDT Magic Cube."""
         try:
             view = Krita.instance().activeWindow().activeView()
