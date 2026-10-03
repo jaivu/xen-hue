@@ -31,6 +31,7 @@ from .app import App, SETTINGS_KEY
 from .color_manager import ColorManager, VALUE_NUDGE_STEP
 from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
+from .widgets.ldt_cube_widget import XenLDTMagicCubeWidget
 from .core.utils import get_managed_color_comps
 from .prof import P as _P, t as _pt
 from .anim_prof import anim as _anim
@@ -755,7 +756,40 @@ class ZenDocker(DockWidget):
             self._ldt_popup = None
             self._ldt_popup_cube = None
 
-def canvasChanged(self, canvas):
+def _on_cube_color_picked(self, color: QColor):
+        """Handle color picked from LDT Magic Cube."""
+        try:
+            view = Krita.instance().activeWindow().activeView()
+            if view:
+                view.setForeGroundColor(color)
+        except Exception:
+            pass
+        # Also update local palette if color lock is off
+        if hasattr(self, 'color_manager') and not self.color_manager.color_lock:
+            self.color_manager._force_next_color_update = True
+            self.color_manager._debounce_update_colors()
+
+    def _on_lighting_changed(self, lighting_state: dict):
+        """Forward lighting state changes to LDT Cube."""
+        if hasattr(self, 'ldt_cube') and self.ldt_cube:
+            self.ldt_cube.set_lighting_state(lighting_state)
+
+    def _collect_lighting_state(self) -> dict:
+        """Collect current lighting state from app for cube initialization."""
+        try:
+            return {
+                'temp_k': self.app.light_temp_k,
+                'tint': self.app.light_tint,
+                'exposure': self.app.exposure_ev,
+                'ambient': self.app.ambient_light.intensity,
+                'key': self.app.main_light.intensity,
+                'bounce': self.app.bounce_intensity,
+                'depth': self.app.atmospheric_depth,
+            }
+        except Exception:
+            return {}
+
+    def canvasChanged(self, canvas):
         try:
             if canvas is not None:
                 self.app._state.reify_local_colors()
@@ -782,6 +816,9 @@ def canvasChanged(self, canvas):
             self.app,
             "color_manager"
         )
+
+        # Connect lighting changes to LDT Cube
+        self.color_manager.lightingChanged.connect(self._on_lighting_changed)
 
         settings_button = HoverIconBtn(self.color_manager.icons, "adjustments-horizontal", 16)
         settings_button.setFixedSize(26, 26)
@@ -845,6 +882,16 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_row.addWidget(self.right_toggle_btn)
         toolbar_row.addStretch()
         toolbar_layout.addLayout(toolbar_row)
+        
+        # LDT Magic Cube (always visible at top of toolbar)
+        self.ldt_cube = XenLDTMagicCubeWidget(self)
+        self.ldt_cube.setFixedSize(340, 340)
+        self.ldt_cube.colorPicked.connect(self._on_cube_color_picked)
+        # Initialize cube with current lighting state
+        self.ldt_cube.set_lighting_state(self._collect_lighting_state())
+        # Set initial base hue from current color
+        self.ldt_cube.set_base_hue(int(self.app._state.hue_shift_warmth * 360))
+        toolbar_layout.addWidget(self.ldt_cube, alignment=Qt.AlignmentFlag.AlignCenter)
         
         toolbar_layout.addWidget(self.color_manager.local_palette_section)
         toolbar_layout.addWidget(self.color_manager.color_swatches_section)
