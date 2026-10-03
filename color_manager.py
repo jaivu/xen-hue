@@ -249,6 +249,8 @@ class FloatingNotification(QWidget):
 
 
 class ColorManager(QWidget):
+    lightingChanged = pyqtSignal(dict)
+
     def __init__(self, app: App, name, parent=None):
         super().__init__(parent)
         self.app = app
@@ -501,6 +503,7 @@ class ColorManager(QWidget):
         dialog.exec()
 
     def setup_ui(self):
+        main_layout = QVBoxLayout()
         main_layout.setSpacing(8)
         main_layout.setContentsMargins(0, 6, 0, 6)
         main_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -1596,12 +1599,14 @@ class ColorManager(QWidget):
         self._update_temp_qualifier()
         # Refresh shading ramp with temperature bias
         self._refresh_shading_ramp(force=True)
+        self._emit_lighting_changed()
 
     @pyqtSlot(float)
     def slot_light_tint_changed(self, value):
         self.app.light_tint = value / 100.0
         r, g, b = kelvin_to_rgb(self.app.light_temp_k, self.app.light_tint)
         self._apply_key_rgb(r, g, b)
+        self._emit_lighting_changed()
 
     @pyqtSlot(float)
     def slot_exposure_changed(self, value):
@@ -1609,6 +1614,7 @@ class ColorManager(QWidget):
         self._force_next_color_update = True
         self._debounce_update_colors()
         self._debounce_save_settings()
+        self._emit_lighting_changed()
 
     def slot_atmospheric_changed(self, value):
         self.app.atmospheric_depth = value / 100.0
@@ -1617,6 +1623,7 @@ class ColorManager(QWidget):
         self._debounce_save_settings()
         self._update_depth_falloff_bar()
         print(f"[XEN-HUE] depth={self.app.atmospheric_depth:.3f}")
+        self._emit_lighting_changed()
 
     def _update_depth_falloff_bar(self):
         d = getattr(self.app, 'atmospheric_depth', 0.0)
@@ -1995,7 +2002,7 @@ class ColorManager(QWidget):
     def slot_reset_locals_defaults(self):
         # Clear all local colors
         self.app.local_colors.clear()
-        self.app.active_local_idx = -1
+        self.app.clear_active_local()
         self.app.color_to_match = None
         self._refresh_local_chips()
         self._show_status("✓ Local palette cleared", level="success")
@@ -2121,7 +2128,32 @@ class ColorManager(QWidget):
             for i, (r, g, b) in enumerate(ramp):
                 if i < len(self.shading_ramp_btns):
                     self.shading_ramp_btns[i].color = [r, g, b, 1.0]
-            self._update_depth_falloff_bar()
+self._emit_lighting_changed()
+
+    def _emit_lighting_changed(self):
+        """Emit current lighting state for connected widgets (LDT Cube, etc.)."""
+        try:
+            state = {
+                'temp_k': self.app.light_temp_k,
+                'tint': self.app.light_tint,
+                'exposure_ev': self.app.exposure_ev,
+                'ambient_intensity': self.app.ambient_light.intensity,
+                'key_intensity': self.app.main_light.intensity,
+                'bounce_intensity': self.app.bounce_intensity,
+                'depth': self.app.atmospheric_depth,
+                'ambient_color': self._managed_to_qcolor(self.app.ambient_light.color),
+                'bounce_color': self._managed_to_qcolor(self.app.ground_color),
+                'key_color': self._managed_to_qcolor(self.app.main_light.color),
+            }
+            self.lightingChanged.emit(state)
+        except Exception:
+            pass
+
+    def _managed_to_qcolor(self, mc):
+        r, g, b, _ = get_managed_color_comps(mc)
+        return QColor.fromRgbF(r, g, b)
+
+    def _update_depth_falloff_bar(self):
         except Exception as _e:
             debug_log("shading_ramp", "refresh failed:", repr(_e))
 
