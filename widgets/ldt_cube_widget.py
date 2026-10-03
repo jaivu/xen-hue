@@ -23,20 +23,21 @@ class XenLDTMagicCubeWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(340, 340)
+        self.setMinimumSize(360, 360)
         self.setMouseTracking(True)
         
         # --- Configuration ---
-        self._wheel_radius = 145
-        self._wheel_thickness = 18
-        self._cube_size = 110
+        self._wheel_radius = 155
+        self._wheel_thickness = 20
+        self._cube_size = 140
         self._indicator_size_ring = QSize(14, 22)
-        self._indicator_size_cube = 7
+        self._indicator_size_cube = 8
         
         # --- State ---
         self._base_hue = 0          # 0-360, from hue ring or atlas
         self._cube_pick_pos = None  # normalized pos in cube face
         self._cube_pick_face = None # 'top', 'left', 'right'
+        self._cube_pick_local = None # (u, v) normalized in face
         self._last_click_on_ring = False
         
         # Lighting state (received from main docker)
@@ -56,6 +57,10 @@ class XenLDTMagicCubeWidget(QWidget):
         self._cube_polygons = {}
         self._gradients = {}
         self._face_colors = {}  # computed lit colors per face
+        
+        # Cache for ring rendering
+        self._ring_cache = None
+        self._ring_cache_size = 0
 
     # ============================================================
     # PUBLIC API - Called by main docker
@@ -82,7 +87,7 @@ class XenLDTMagicCubeWidget(QWidget):
     def get_current_color(self) -> QColor:
         """Return the currently picked color from cube interaction."""
         if self._cube_pick_pos is not None and self._cube_pick_face:
-            return self._color_from_cube_pick(self._cube_pick_face, self._cube_pick_pos)
+            return self._color_from_cube_pick(self._cube_pick_face, self._cube_pick_local)
         # Default: return base color at mid lightness
         return QColor.fromHslF(self._base_hue / 360.0, 0.85, 0.55)
 
@@ -93,46 +98,54 @@ class XenLDTMagicCubeWidget(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._recalc_geometry()
+        self._ring_cache = None  # Invalidate ring cache
 
     def _recalc_geometry(self):
-        """Calculate ring center, cube center, and cube face polygons."""
+        """Calculate ring center, cube center, and cube face polygons using true isometric projection."""
         w = self.width()
         h = self.height()
         cx = w / 2
-        cy = h / 2 + 10  # slightly lower for visual balance
+        cy = h / 2 + 8  # slightly lower for visual balance
         
         self._ring_center = QPointF(cx, cy)
         self._cube_center = QPointF(cx, cy)
         
         s = self._cube_size
-        # Isometric projection constants
-        iso_x = s * 0.6    # horizontal projection of cube edge
-        iso_y = s * 0.35   # vertical projection of cube edge
-        h_half = s * 0.15  # half-height of top face
-        h_full = s * 0.8   # full height of cube
+        # True isometric projection: 30° angle
+        cos30 = math.cos(math.radians(30))  # 0.8660254
+        sin30 = math.sin(math.radians(30))  # 0.5
         
-        # TOP face (diamond)
+        # Cube dimensions in isometric space
+        iso_x = s * cos30  # horizontal projection of cube edge
+        iso_y = s * sin30  # vertical projection of cube edge
+        h_half = s * 0.12  # half-height of top face
+        h_full = s * 0.85  # full height of cube
+        
+        # --- TOP face (rhombus/diamond) ---
+        # Back, Right, Front, Left in isometric order
         self._cube_polygons['top'] = QPolygonF([
-            QPointF(cx, cy - s * 0.85),           # back
-            QPointF(cx + iso_x, cy - iso_y - h_half),  # right
-            QPointF(cx, cy + iso_y - h_half),     # front
-            QPointF(cx - iso_x, cy - iso_y - h_half),  # left
+            QPointF(cx, cy - s * 0.9),               # back
+            QPointF(cx + iso_x, cy - iso_y * 0.5),   # right
+            QPointF(cx, cy + iso_y * 0.5),           # front
+            QPointF(cx - iso_x, cy - iso_y * 0.5),   # left
         ])
         
-        # LEFT face (shadow side)
+        # --- LEFT face (shadow side) - parallelogram ---
+        # Top-back, Top-front, Bottom-front, Bottom-back
         self._cube_polygons['left'] = QPolygonF([
-            QPointF(cx - iso_x, cy - iso_y - h_half),  # top-back
-            QPointF(cx, cy + iso_y - h_half),          # top-front
-            QPointF(cx, cy + iso_y + h_full),          # bottom-front
-            QPointF(cx - iso_x, cy - iso_y + h_half),  # bottom-back
+            QPointF(cx - iso_x, cy - iso_y * 0.5),    # top-back
+            QPointF(cx, cy + iso_y * 0.5),            # top-front
+            QPointF(cx, cy + iso_y + s * 0.85),       # bottom-front
+            QPointF(cx - iso_x, cy - iso_y + s * 0.85), # bottom-back
         ])
         
-        # RIGHT face (light side)
+        # --- RIGHT face (light side) - parallelogram ---
+        # Top-back, Bottom-back, Bottom-front, Top-front
         self._cube_polygons['right'] = QPolygonF([
-            QPointF(cx + iso_x, cy - iso_y - h_half),  # top-back
-            QPointF(cx + iso_x, cy - iso_y + h_half),  # bottom-back
-            QPointF(cx, cy + iso_y + h_full),          # bottom-front
-            QPointF(cx, cy + iso_y - h_half),          # top-front
+            QPointF(cx + iso_x, cy - iso_y * 0.5),    # top-back
+            QPointF(cx + iso_x, cy - iso_y + s * 0.85), # bottom-back
+            QPointF(cx, cy + iso_y + s * 0.85),       # bottom-front
+            QPointF(cx, cy + iso_y * 0.5),            # top-front
         ])
         
         self._update_gradients()
@@ -188,55 +201,58 @@ class XenLDTMagicCubeWidget(QWidget):
         else:
             white_point = QColor(200, 230, 255)  # cool white
         
-        # ============ FACE COLORS (for click picking) ============
-        # TOP face: pure hue at full chroma
-        self._face_colors['top'] = QColor.fromHslF(h_final, 0.85, min(0.7, 0.55 * exposure_mult))
+        final_hue = (self._base_hue + temp_shift) % 360
+        h_final = final_hue / 360.0
         
-        # LEFT face (shadow): base hue -> black_point
-        self._face_colors['left_top'] = QColor.fromHslF(h_final, 1.0, 0.5 * key_contrast)
+        # ============ FACE COLORS (for click picking) ============
+        # TOP face: pure hue at full chroma, brightest
+        self._face_colors['top'] = QColor.fromHslF(h_final, 0.9, min(0.75, 0.6 * exposure_mult))
+        
+        # LEFT face (shadow): base hue -> ambient-lifted black
+        self._face_colors['left_top'] = QColor.fromHslF(h_final, 1.0, 0.55 * key_contrast)
         self._face_colors['left_mid'] = QColor.fromHslF(h_final, 0.9, 0.25)
         self._face_colors['left_bot'] = black_point
-        # Bounce tint at bottom
+        
+        # Bounce tint at bottom of shadow face
         if bounce_int > 0.05:
+            bounce_h = int((final_hue + bounce_int * 10) % 360)
+            bounce_color = QColor.fromHsv(int(bounce_h), 200, 200)
             self._face_colors['left_bounce'] = QColor(
-                int(black_point.redF() * 0.7 + QColor.fromHsv(bounce_hue, 200, 200).redF() * 0.3 * bounce_int),
-                int(black_point.greenF() * 0.7 + QColor.fromHsv(bounce_hue, 200, 200).greenF() * 0.3 * bounce_int),
-                int(black_point.blueF() * 0.7 + QColor.fromHsv(bounce_hue, 200, 200).blueF() * 0.3 * bounce_int)
+                int(black_point.redF() * 0.7 + QColor.fromHsv(int(bounce_h), 200, 200).redF() * 0.3 * bounce_int),
+                int(black_point.greenF() * 0.7 + QColor.fromHsv(int(bounce_h), 200, 200).greenF() * 0.3 * bounce_int),
+                int(black_point.blueF() * 0.7 + QColor.fromHsv(int(bounce_h), 200, 200).blueF() * 0.3 * bounce_int)
             )
         
-        # RIGHT face (light): base hue -> white_point
-        self._face_colors['right_top'] = QColor.fromHslF(h_final, 0.8, min(0.65, 0.55 * exposure_mult))
+        # RIGHT face (light): base hue -> temperature-adjusted white
+        self._face_colors['right_top'] = QColor.fromHslF(h_final, 0.75, min(0.7, 0.6 * exposure_mult))
         self._face_colors['right_mid'] = QColor.fromHslF(h_final, 0.5, min(0.8, 0.7 * exposure_mult))
         self._face_colors['right_bot'] = highlight_tint.lighter(int(100 + 30 * (exposure_mult - 1)))
         
         # ============ GRADIENTS FOR PAINTING ============
-        # TOP face gradient
-        top_grad = QLinearGradient()
-        top_grad.setStart(0, 0)
-        top_grad.setFinalStop(1, 1)
-        top_grad.setCoordinateMode(QLinearGradient.CoordinateMode.ObjectBoundingMode)
-        c_top_c = QColor.fromHslF(h_final, 1.0, min(0.7, 0.55 * exposure_mult))
-        c_top_e = QColor.fromHslF(h_final, 0.85, min(0.55, 0.45 * exposure_mult))
+        # Use proper gradient directions for 3D lighting
+        
+        # TOP face: radial gradient from center (brightest) to edges
+        top_grad = QRadialGradient(0.5, 0.5, 0.7)
+        top_grad.setCoordinateMode(QRadialGradient.CoordinateMode.ObjectBoundingMode)
+        c_top_c = QColor.fromHslF(h_final, 1.0, min(0.8, 0.65 * exposure_mult))
+        c_top_e = QColor.fromHslF(h_final, 0.8, min(0.5, 0.4 * exposure_mult))
         top_grad.setColorAt(0, c_top_c)
         top_grad.setColorAt(1, c_top_e)
         self._gradients['top'] = top_grad
         
-        # LEFT face gradient (shadow)
-        left_grad = QLinearGradient()
-        left_grad.setStart(0, 0)
-        left_grad.setFinalStop(1, 1)
+        # LEFT face (shadow): vertical gradient top-to-bottom
+        # Top edge catches ambient light, bottom goes to ambient-lifted black
+        left_grad = QLinearGradient(0.5, 0, 0.5, 1)
         left_grad.setCoordinateMode(QLinearGradient.CoordinateMode.ObjectBoundingMode)
         left_grad.setColorAt(0, self._face_colors['left_top'])
-        left_grad.setColorAt(0.5, self._face_colors['left_mid'])
+        left_grad.setColorAt(0.5, self._face_colors.get('left_mid', QColor.fromHslF(h_final, 0.9, 0.25)))
         left_grad.setColorAt(1, black_point)
         if bounce_int > 0.05:
-            left_grad.setColorAt(0.85, self._face_colors['left_bounce'])
+            left_grad.setColorAt(0.85, self._face_colors.get('left_bounce', black_point))
         self._gradients['left'] = left_grad
         
-        # RIGHT face gradient (light)
-        right_grad = QLinearGradient()
-        right_grad.setStart(0, 0)
-        right_grad.setFinalStop(1, 1)
+        # RIGHT face (light): vertical gradient top-to-bottom
+        right_grad = QLinearGradient(0.5, 0, 0.5, 1)
         right_grad.setCoordinateMode(QLinearGradient.CoordinateMode.ObjectBoundingMode)
         right_grad.setColorAt(0, self._face_colors['right_top'])
         right_grad.setColorAt(0.5, self._face_colors['right_mid'])
@@ -252,7 +268,7 @@ class XenLDTMagicCubeWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         
         # Background
-        p.fillRect(self.rect(), QColor(0x21, 0x22, 0x26))
+        p.fillRect(self.rect(), QColor(0x1E, 0x23, 0x26))
         
         # 1. Draw hue ring (thick spectral ring)
         self._draw_hue_ring(p)
@@ -266,19 +282,21 @@ class XenLDTMagicCubeWidget(QWidget):
             self._draw_cube_indicator(p)
 
     def _draw_hue_ring(self, p: QPainter):
-        """Draw thick spectral hue ring using 2-degree arc segments."""
+        """Draw thick spectral hue ring using 2-degree arc segments (CW)."""
         cx, cy = self._ring_center.x(), self._ring_center.y()
         outer_r = self._wheel_radius
         inner_r = outer_r - self._wheel_thickness
         
-        # Draw 2-degree arc segments for smooth rainbow
+        # Draw 2-degree arc segments CLOCKWISE (standard color wheel direction)
+        # Qt drawArc with negative span draws clockwise
         for i in range(0, 360, 2):
             hue = i  # 0=top (red), clockwise
             color = QColor.fromHsv(hue, 255, 255)
             
             # Start angle: -90 degrees = top (0 degrees in hue)
+            # Use NEGATIVE span to draw CLOCKWISE
             start_angle = (i - 90) * 16  # Qt uses 1/16 degree
-            span_angle = 2 * 16
+            span_angle = -2 * 16  # NEGATIVE = clockwise
             
             p.setPen(QPen(color, self._wheel_thickness))
             p.drawArc(
@@ -289,7 +307,7 @@ class XenLDTMagicCubeWidget(QWidget):
         # Draw inner hole mask
         p.setBrush(self.palette().window())
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(self._ring_center, inner_r, inner_r)
+        p.drawEllipse(self._ring_center, outer_r - self._wheel_thickness, outer_r - self._wheel_thickness)
 
     def _draw_cube(self, p: QPainter):
         """Draw 3 cube faces with gradients."""
@@ -351,7 +369,6 @@ class XenLDTMagicCubeWidget(QWidget):
         # Check if click is on hue ring
         if inner_r - 4 <= dist <= outer_r + 4:
             # On ring - calculate hue
-            # angle = atan2(dy, dx) in degrees, 0=east, then convert: 0=top
             angle = math.degrees(math.atan2(dy, dx))
             hue = int((angle + 90) % 360)
             self._base_hue = hue
@@ -369,26 +386,72 @@ class XenLDTMagicCubeWidget(QWidget):
                 self._update_gradients()
                 self.update()
                 
-                # Emit picked color
-                color = self._color_from_cube_pick(face_name, pos)
+                # Calculate local UV coordinates within face for interpolation
+                self._cube_pick_local = self._get_local_uv(face_name, pos)
+                self.update()
+                
+                # Emit picked color (interpolated within face)
+                color = self._color_from_cube_pick(face_name, self._cube_pick_local)
                 self.colorPicked.emit(color)
                 return
         
         # Click elsewhere - clear cube pick
         self._cube_pick_pos = None
         self._cube_pick_face = None
+        self._cube_pick_local = None
         self.update()
 
-    def _color_from_cube_pick(self, face: str, pos: QPointF) -> QColor:
-        """Calculate final color from face and position within face."""
-        if face not in self._face_colors:
+    def _get_local_uv(self, face: str, pos: QPointF) -> tuple:
+        """Calculate normalized (u,v) coordinates within a face polygon."""
+        if face not in self._cube_polygons:
+            return (0.5, 0.5)
+        
+        poly = self._cube_polygons[face]
+        # Get bounding rect of face
+        bounds = poly.boundingRect()
+        # Normalize position within face bounds
+        u = (pos.x() - bounds.left()) / bounds.width()
+        v = (pos.y() - bounds.top()) / bounds.height()
+        return (max(0.0, min(1.0, u)), max(0.0, min(1.0, v)))
+
+    def _color_from_cube_pick(self, face: str, local_uv: tuple) -> QColor:
+        """Calculate final color from face and position within face using bilinear interpolation."""
+        if face not in self._face_colors or self._cube_pick_local is None:
             return QColor.fromHslF(self._base_hue / 360.0, 0.85, 0.55)
         
-        # For now, return face color - could be enhanced with interpolation
+        u, v = local_uv
+        
+        # Bilinear interpolation between face corners
+        # Top edge: left_top -> right_top (for top/right) or left_top -> right_top (for left/right)
+        # Bottom edge: left_bot -> right_bot
+        # For simplicity, use vertical interpolation (v) for lightness
+        # and horizontal (u) for temperature shift
+        
+        h_final = self._base_hue / 360.0
+        
         if face == 'top':
-            return self._face_colors['top']
+            # Top face: radial interpolation from center (bright) to edges
+            # v=0 (back) -> v=1 (front)
+            lightness = 0.7 - v * 0.2
+            sat = 0.9 - v * 0.1
+            return QColor.fromHslF(self._base_hue / 360.0, sat, lightness)
+        
         elif face == 'left':
-            return self._face_colors['left_mid']
+            # Left face (shadow): vertical gradient from top (lit edge) to bottom (shadow)
+            # v=0 (top edge) -> v=1 (bottom shadow)
+            # u shifts temperature slightly
+            temp_shift = (u - 0.5) * 15  # ±7.5°
+            hue = (self._base_hue + temp_shift) % 360
+            lightness = 0.5 * (1 - v * 0.8)  # 0.5 at top, 0.1 at bottom
+            sat = 0.9 - v * 0.2
+            return QColor.fromHslF(hue / 360.0, sat, max(0.05, lightness))
+        
         elif face == 'right':
-            return self._face_colors['right_mid']
+            # Right face (light): vertical gradient from top (highlight) to bottom
+            temp_shift = (u - 0.5) * 10  # ±5°
+            hue = (self._base_hue + temp_shift) % 360
+            lightness = 0.6 + v * 0.3  # 0.6 at top, 0.9 at bottom
+            sat = 0.7 - v * 0.2
+            return QColor.fromHslF(hue / 360.0, sat, min(0.95, lightness))
+        
         return QColor.fromHslF(self._base_hue / 360.0, 0.85, 0.55)
