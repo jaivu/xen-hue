@@ -2128,7 +2128,10 @@ class ColorManager(QWidget):
             for i, (r, g, b) in enumerate(ramp):
                 if i < len(self.shading_ramp_btns):
                     self.shading_ramp_btns[i].color = [r, g, b, 1.0]
-self._emit_lighting_changed()
+            self._emit_lighting_changed()
+            self._update_depth_falloff_bar()
+        except Exception as _e:
+            debug_log("shading_ramp", "refresh failed:", repr(_e))
 
     def _emit_lighting_changed(self):
         """Emit current lighting state for connected widgets (LDT Cube, etc.)."""
@@ -2154,6 +2157,28 @@ self._emit_lighting_changed()
         return QColor.fromRgbF(r, g, b)
 
     def _update_depth_falloff_bar(self):
+        try:
+            d = getattr(self.app, 'atmospheric_depth', 0.0)
+            if d < 0.01:
+                self.depth_falloff_container.setVisible(False)
+                return
+            self.depth_falloff_container.setVisible(True)
+            if d <= 0.4:
+                color = "#6A6A6A"
+                zone = "Mid"
+            elif d <= 0.7:
+                color = "#FFAA33"
+                zone = "Far BG"
+            else:
+                color = "#FF6644"
+                zone = "Horizon"
+            self.depth_falloff_label.setStyleSheet(f"font-size: 8px; color: {color};")
+            r1_haze = min(d, 0.85)
+            r12_haze = min(d * 0.5, 0.425)
+            self.depth_falloff_label.setText(
+                f"Depth {int(d*100)}% ({zone}) → R1 {int(r1_haze*100)}% haze, R12 {int(r12_haze*100)}% haze"
+            )
+            alpha_left = int(150 * min(d, 0.85))
         except Exception as _e:
             debug_log("shading_ramp", "refresh failed:", repr(_e))
 
