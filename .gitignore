@@ -1,2 +1,6 @@
 *.pyc
 __pycache__/
+.opencode/
+*.log
+__pycache__/
+*.pyc
