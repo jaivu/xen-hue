@@ -250,6 +250,7 @@ class FloatingNotification(QWidget):
 
 class ColorManager(QWidget):
     lightingChanged = pyqtSignal(dict)
+    colorChanged = pyqtSignal(object)  # emits ManagedColor when color changes from UI
 
     def __init__(self, app: App, name, parent=None):
         super().__init__(parent)
@@ -355,6 +356,9 @@ class ColorManager(QWidget):
         self.auto_mix_engine.value_colorize_layer_below = self.app.value_colorize_layer_below
         self.app._auto_mix_engine = self.auto_mix_engine
 
+        # Connect to app.colorChanged for external color updates (e.g., from Cube)
+        self.app.colorChanged.connect(self.on_foreground_color_changed)
+
         # ⚡ Refresh UI to show persisted local colors
         # This ensures colors loaded from load_settings() appear in the chips panel
         self._rebuild_locals_row()
@@ -369,6 +373,66 @@ class ColorManager(QWidget):
             timer.timeout.disconnect()
         for sec in getattr(self, '_right_sections', []):
             w = getattr(sec, '_section_watcher', None)
+
+    def on_foreground_color_changed(self, color):
+        """Called when app's foreground color changes externally (e.g., from Cube picker).
+        
+        Updates all UI components (sliders, swatches, wheel, etc.) WITHOUT emitting
+        colorChanged signal back to avoid infinite loops.
+        """
+        try:
+            self.blockSignals(True)
+            
+            # Convert ManagedColor to QColor for UI components
+            canvas = self.app.canvas
+            if not canvas:
+                return
+            qc = color.colorForCanvas(canvas)
+            
+            # Update color wheel via OKLCH
+            if hasattr(self, 'color_wheel') and self.color_wheel:
+                self.color_wheel.blockSignals(True)
+                # Get OKLCH from ManagedColor
+                if hasattr(color, 'oklch'):
+                    L, C, H = color.oklch
+                    self.color_wheel.set_color(L, C, H)
+                else:
+                    # Fallback: convert via QColor
+                    qc = color.colorForCanvas(self.app.canvas)
+                    r, g, b = qc.redF(), qc.greenF(), qc.blueF()
+                    self.color_wheel.set_from_rgb(r, g, b)
+                self.color_wheel.blockSignals(False)
+            
+            # Update L slider (lightness)
+            if hasattr(self, '_l_slider') and self._l_slider:
+                self._l_slider.blockSignals(True)
+                self._l_slider.setValue(int(round(color.lightnessF() * 1000)))
+                self._l_slider.blockSignals(False)
+            
+            # Update H (hue) input - use QColor's hsvHue
+            if hasattr(self, '_h_input') and self._h_input:
+                self._h_input.blockSignals(True)
+                qc = color.colorForCanvas(self.app.canvas)
+                self._h_input.setText(str(int(round(qc.hsvHue()))))
+                self._h_input.blockSignals(False)
+            
+            # Update C (chroma) input
+            if hasattr(self, '_c_input') and self._c_input:
+                self._c_input.blockSignals(True)
+                self._c_input.blockSignals(False)
+            
+            # Update HEX input
+            if hasattr(self, '_hex_input') and self._hex_input:
+                self._hex_input.blockSignals(True)
+                self._hex_input.setText(f"#{qc.red():02x}{qc.green():02x}{qc.blue():02x}")
+                self._hex_input.blockSignals(False)
+            
+            # Update swatches
+            if hasattr(self, 'update_swatches_selection'):
+                self.update_swatches_selection(color)
+            
+        finally:
+            self.blockSignals(False)
 
     def _add_shortcut_hint(self, widget, shortcut_key: str):
         """Append shortcut hint to widget's tooltip."""

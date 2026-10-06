@@ -28,6 +28,7 @@ except ImportError:
 from krita import Krita, DockWidget
 
 from .app import App, SETTINGS_KEY
+from .ldt_cube_widget import LdtCubeWidget
 from .color_manager import ColorManager, VALUE_NUDGE_STEP
 from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
@@ -643,7 +644,7 @@ class ZenDocker(DockWidget):
                         self._toolbar_layout.addWidget(self.color_manager.grid_section)
             except Exception:
                 pass
-self._hud_widget.hide()
+            self._hud_widget.hide()
             self._hud_widget.deleteLater()
             self._hud_widget = None
 
@@ -670,10 +671,19 @@ self._hud_widget.hide()
     def setup_ui(self):
         top_layout = QVBoxLayout()
 
+        # Create color manager FIRST (it builds the UI with left/right panels)
         self.color_manager = ColorManager(
             self.app,
             "color_manager"
         )
+
+        # Create LDT Cube widget (hybrid) - place ABOVE COLOR ATLAS in left panel
+        self.cube_widget = LdtCubeWidget()
+        self.cube_widget.setMinimumSize(160, 160)
+        self.cube_widget.setMaximumSize(400, 400)
+
+        # Insert cube widget into color_manager's left panel, ABOVE COLOR ATLAS
+        self._insert_cube_above_atlas()
 
         settings_button = HoverIconBtn(self.color_manager.icons, "adjustments-horizontal", 16)
         settings_button.setFixedSize(26, 26)
@@ -714,8 +724,11 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self._right_expanded = True
         self.scroll_area.viewport().installEventFilter(self)
 
+        # Reparent floating notification to dock widget (centers over entire dock)
+        self.color_manager._notif.setParent(self)
+        self.installEventFilter(self.color_manager._notif)
 
-        # compose elements
+        # Compose elements - just the color_manager (no splitter needed)
         top_layout.addWidget(self.scroll_area)
         top_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -746,12 +759,13 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         # Store reference to toolbar layout for HUD reparenting
         self._toolbar_layout = toolbar_layout
 
+        # Connect color sync between app and cube_widget
+        self._connect_color_sync()
 
         self.widget.setLayout(top_layout)
-        self.widget.setMaximumWidth(750)
+        self.widget.setMaximumWidth(900)
         self.setWindowTitle(PLUGIN_NAME)
         self.setWidget(self.widget)
-
     def _toggle_right_panel(self):
         _t0 = time.perf_counter()
         phase = "expand" if not self._right_expanded else "collapse"
@@ -862,3 +876,56 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
 
 ##XHANDLEDBRAND##
+
+    def _connect_color_sync(self):
+        """Connect color sync between app and cube_widget."""
+        # Color picked in cube -> update Krita FG via app
+        self.cube_widget.colorPicked.connect(self._on_cube_color_picked)
+        
+        # Color changed in app -> update cube
+        if hasattr(self.app, 'colorChanged'):
+            self.app.colorChanged.connect(self._on_app_color_changed)
+    
+    def _on_cube_color_picked(self, qcolor):
+        """Handle color picked from cube widget."""
+        try:
+            from krita import ManagedColor
+            mc = ManagedColor.fromQColor(qcolor, self.app.canvas)
+            self.app.try_set_foreground_color(mc)
+        except Exception as e:
+            print(f"[ldt] _on_cube_color_picked failed: {e}")
+    
+    def _on_app_color_changed(self, qcolor):
+        """Handle color changed in app."""
+        try:
+            if hasattr(self, 'cube_widget') and self.cube_widget:
+                self.cube_widget.set_color(qcolor)
+        except Exception as e:
+            print(f"[ldt] _on_app_color_changed failed: {e}")
+
+    def _insert_cube_above_atlas(self):
+        """Insert cube widget into color_manager's left panel, ABOVE COLOR ATLAS."""
+        if not hasattr(self.color_manager, '_split_left'):
+            return
+        
+        left_layout = self.color_manager._split_left.layout()
+        if not left_layout:
+            return
+        
+        # Find the COLOR ATLAS section index
+        atlas_section = getattr(self.color_manager, '_color_atlas_section', None)
+        if not atlas_section:
+            return
+        
+        # Find its index in the left layout
+        index = left_layout.indexOf(atlas_section)
+        if index < 0:
+            return
+        
+        # Insert cube widget BEFORE the COLOR ATLAS section
+        left_layout.insertWidget(index, self.cube_widget)
+        
+        # Add a subtle separator
+        from .ui.components import create_divider
+        left_layout.insertWidget(index + 1, create_divider())
+

@@ -8,11 +8,18 @@ This is the main application controller that:
 - Handles Krita integration (sync, notifications, etc.)
 """
 
-from krita import (
-    DockWidget,
-    ManagedColor,
-    Canvas
-)
+try:
+    from krita import (
+        DockWidget,
+        ManagedColor,
+        Canvas
+    )
+except ImportError:
+    from krita import (
+        DockWidget,
+        ManagedColor
+    )
+    Canvas = None  # type: ignore
 from .core import ApplicationState
 from .core.state import SETTINGS_KEY, VERSION, auto_mix_allowed as _state_auto_mix_allowed
 from .compute import ColorEngine
@@ -25,8 +32,25 @@ try:
     from PyQt6.QtGui import QColor
 except ImportError:
     from PyQt5.QtGui import QColor
+from PyQt6.QtCore import pyqtSignal, QObject
 from .core.utils import q_to_managed_color
 import time as _time
+
+def to_qcolor(c):
+    """Convert ManagedColor -> QColor. Pass-through if already QColor-like."""
+    if hasattr(c, 'red') and callable(getattr(c, 'red', None)):
+        return c  # Already QColor-like
+    canvas = None
+    try:
+        from krita import Krita
+        win = Krita.instance().activeWindow()
+        if win:
+            canvas = win.activeView().canvas()
+    except Exception:
+        pass
+    if canvas:
+        return c.colorForCanvas(canvas)
+    return c
 
 _T0 = _time.perf_counter()
 
@@ -41,7 +65,7 @@ _OWN_FG_WINDOW = 1.5
 __all__ = ['App', 'SETTINGS_KEY', 'VERSION']
 
 
-class App:
+class App(QObject):
     """Main application class - thin coordinator.
     
     Delegates to:
@@ -49,7 +73,10 @@ class App:
     - ColorEngine: Color computations
     """
     
+    colorChanged = pyqtSignal(object)  # emits ManagedColor when foreground changes
+
     def __init__(self, dock_widget: DockWidget, current_color: ManagedColor = None, settings=None):
+        super().__init__()
         # Create the state foundation
         self._state = ApplicationState(dock_widget, current_color, settings)
         
@@ -790,33 +817,30 @@ class App:
             colors[idx], colors[-1] = colors[-1], colors[idx]
         colors.pop()
     
-    def try_set_foreground_color(self, color: ManagedColor):
-        try:
-            import traceback
-            _fr = traceback.extract_stack()
-            _caller = _fr[-2] if len(_fr) >= 2 else None
-            _loc = f"{_caller.filename.split('/')[-1]}:{_caller.lineno}" if _caller else "?"
-            from .core.debug import debug_log
-            debug_log("[XEN-HUE FG SET]", _loc)
-        except Exception:
-            pass
-        view = None
-        canvas = self.canvas
-        if canvas is not None:
-            try:
-                view = canvas.view()
-            except Exception:
-                view = None
-        if view is None:
-            try:
-                win = self.krita_instance.activeWindow()
-                if win is not None:
-                    view = win.activeView()
-            except Exception:
-                view = None
-        if view is None:
-            raise ValueError('No active canvas/view')
-        view.setForeGroundColor(color)
+    def try_set_foreground_color(self, color):
+        """Accepts QColor or ManagedColor. Sets Krita FG and emits QColor via colorChanged."""
+        from PyQt6.QtGui import QColor
+        from krita import Krita
+        
+        app = Krita.instance()
+        view = app.activeView()
+        if not view:
+            return
+        canvas = view.canvas()
+        
+        # Convert QColor -> ManagedColor para sa Krita FG
+        if isinstance(color, QColor):
+            # QColor to ManagedColor
+            mc = Krita.instance().createColor('rgba', 'U8', '')
+            mc.fromQColor(color, view.canvas() if view else None)
+            view.setForeGroundColor(mc)
+            qcolor = color  # QColor na daan
+        else:
+            # ManagedColor na daan
+            view.setForeGroundColor(color)
+            # para sa atong internal QColor need
+            qcolor = color.colorForCanvas(view.canvas()) if hasattr(color, 'colorForCanvas') else color
+
         self._last_own_fg_time = _time.monotonic()
         try:
             self._own_fg_rgb = tuple(get_managed_color_comps(color)[:3])
@@ -824,6 +848,17 @@ class App:
         except Exception:
             self._own_fg_rgb = None
             self._own_fg_managed = None
+
+        # Broadcast sa tanan UI - always emit QColor
+        try:
+            qcolor_emit = qcolor if isinstance(qcolor, QColor) else to_qcolor(color)
+            self.colorChanged.emit(qcolor_emit)
+        except:
+            pass
+        
+        # Direct call para sure
+        if hasattr(self, 'color_manager') and self.color_manager:
+            self.color_manager.on_foreground_color_changed(qcolor)
     
     def try_update_main_light(self) -> ManagedColor:
         managed_color = self.intent_color()
