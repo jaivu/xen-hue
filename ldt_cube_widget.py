@@ -173,4 +173,16 @@ class LdtCubeWidget(QtWidgets.QWidget):
             xn, yn = lay.to_unit(pt.x(), pt.y())
             self.xn, self.yn = clamp_unit(xn, yn)
             self.update()
-        self.colorPicked.emit(self.current_qcolor())
+    def _apply(self, pt) -> None:
+        lay = self._layout()
+        if self._drag == "ring":
+            h = lay.hue_at(pt.x(), pt.y())
+            self.set_hue(h)
+            self.hueChanged.emit(self.hue0)
+        else:
+            xn, yn = lay.to_unit(pt.x(), pt.y())
+            self.xn, self.yn = clamp_unit(xn, yn)
+            self.update()
+        qcolor = self.current_qcolor()
+        print(f"[ldt] cube_widget._apply emitting colorPicked: {qcolor.name() if hasattr(qcolor, 'name') else qcolor}, signal connected: {self.receivers(self.colorPicked) > 0}")
+        self.colorPicked.emit(qcolor)

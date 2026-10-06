@@ -32,7 +32,7 @@ from .ldt_cube_widget import LdtCubeWidget
 from .color_manager import ColorManager, VALUE_NUDGE_STEP
 from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
-from .core.utils import get_managed_color_comps
+from .core.utils import get_managed_color_comps, q_to_managed_color
 from .prof import P as _P, t as _pt
 from .anim_prof import anim as _anim
 import time
@@ -880,25 +880,40 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     def _connect_color_sync(self):
         """Connect color sync between app and cube_widget."""
         # Color picked in cube -> update Krita FG via app
+        print("[ldt] Connecting cube_widget.colorPicked to _on_cube_color_picked")
         self.cube_widget.colorPicked.connect(self._on_cube_color_picked)
+        print(f"[ldt] Connection established: {self.cube_widget.receivers(self.cube_widget.colorPicked)} receiver(s)")
         
         # Color changed in app -> update cube
         if hasattr(self.app, 'colorChanged'):
             self.app.colorChanged.connect(self._on_app_color_changed)
     
     def _on_cube_color_picked(self, qcolor):
-        """Handle color picked from cube widget."""
+        """Handle color picked from LDT Cube - the ONLY place that re-bases the ramps."""
+        print(f"[ldt] _on_cube_color_picked called with qcolor={qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
         try:
-            from krita import ManagedColor
-            mc = ManagedColor.fromQColor(qcolor, self.app.canvas)
-            self.app.try_set_foreground_color(mc)
+            app, cm = self.app, self.color_manager
+            mc = q_to_managed_color(app.canvas, qcolor)      # a REAL ManagedColor (not a QColor), so
+                                                            # _own_fg_managed is valid
+            prior = app._state.active_local_idx
+            app.clear_active_local()                     # chip > picked_srgb > current_color
+            app.set_picked_srgb((qcolor.redF(), qcolor.greenF(), qcolor.blueF(), 1.0))   # else ramps use a STALE pick
+            app.last_sample_rgb = None                   # not a chip-click echo
+            app.try_set_foreground_color(mc)
+            app.set_current_color(mc)
+            if not cm.color_lock:
+                cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+                cm._force_next_color_update = True
+                cm._debounce_update_colors()             # never render synchronously
+            debug_log("[LDT PICK]", "hex=", qcolor.name().upper(), "active_local_before=", prior,
+                      "picked_srgb=", app.picked_srgb)
         except Exception as e:
             print(f"[ldt] _on_cube_color_picked failed: {e}")
     
     def _on_app_color_changed(self, qcolor):
-        """Handle color changed in app."""
+        """Handle color changed in app - skip cube.set_color while cube.is_dragging."""
         try:
-            if hasattr(self, 'cube_widget') and self.cube_widget:
+            if hasattr(self, 'cube_widget') and self.cube_widget and not self.cube_widget.is_dragging:
                 self.cube_widget.set_color(qcolor)
         except Exception as e:
             print(f"[ldt] _on_app_color_changed failed: {e}")

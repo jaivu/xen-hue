@@ -32,7 +32,10 @@ try:
     from PyQt6.QtGui import QColor
 except ImportError:
     from PyQt5.QtGui import QColor
-from PyQt6.QtCore import pyqtSignal, QObject
+try:
+    from PyQt6.QtCore import pyqtSignal, QObject
+except ImportError:
+    from PyQt5.QtCore import pyqtSignal, QObject
 from .core.utils import q_to_managed_color
 import time as _time
 
@@ -823,7 +826,10 @@ class App(QObject):
         from krita import Krita
         
         app = Krita.instance()
-        view = app.activeView()
+        window = app.activeWindow()
+        if not window:
+            return
+        view = window.activeView()
         if not view:
             return
         canvas = view.canvas()
@@ -832,14 +838,14 @@ class App(QObject):
         if isinstance(color, QColor):
             # QColor to ManagedColor
             mc = Krita.instance().createColor('rgba', 'U8', '')
-            mc.fromQColor(color, view.canvas() if view else None)
+            mc.fromQColor(color, canvas)
             view.setForeGroundColor(mc)
-            qcolor = color  # QColor na daan
+            qc = color  # QColor na daan
         else:
             # ManagedColor na daan
             view.setForeGroundColor(color)
             # para sa atong internal QColor need
-            qcolor = color.colorForCanvas(view.canvas()) if hasattr(color, 'colorForCanvas') else color
+            qc = color.colorForCanvas(canvas) if hasattr(color, 'colorForCanvas') else color
 
         self._last_own_fg_time = _time.monotonic()
         try:
