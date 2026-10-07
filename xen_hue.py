@@ -674,6 +674,9 @@ class ZenDocker(DockWidget):
         self.cube_widget.setMinimumSize(160, 160)
         self.cube_widget.setMaximumSize(400, 400)
 
+        # Link cube_widget to color_manager so Physical LDT button works
+        self.color_manager.cube_widget = self.cube_widget
+
         # Insert cube widget into color_manager's left panel, ABOVE COLOR ATLAS
         self._insert_cube_above_atlas()
 
