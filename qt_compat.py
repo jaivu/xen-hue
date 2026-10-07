@@ -34,6 +34,7 @@ if QT6:
     NO_BRUSH = QtCore.Qt.BrushStyle.NoBrush
     ODD_EVEN = QtCore.Qt.FillRule.OddEvenFill
     ROUND_CAP = QtCore.Qt.PenCapStyle.RoundCap
+    QShortcut = QtGui.QShortcut  # PyQt6: QtGui
 else:
     from PyQt5 import QtCore, QtGui, QtWidgets
     LEFT_BUTTON = QtCore.Qt.LeftButton
@@ -44,6 +45,7 @@ else:
     NO_BRUSH = QtCore.Qt.NoBrush
     ODD_EVEN = QtCore.Qt.OddEvenFill
     ROUND_CAP = QtCore.Qt.RoundCap
+    QShortcut = QtWidgets.QShortcut  # PyQt5: QtWidgets
 
 Signal = QtCore.pyqtSignal
 
@@ -72,11 +74,6 @@ QLinearGradient = QtGui.QLinearGradient
 QRadialGradient = QtGui.QRadialGradient
 QFont = QtGui.QFont
 QFontMetrics = QtGui.QFontMetrics
-
-def event_point(e):
-    """Mouse position as QPointF in widget coords, on both Qt versions."""
-    return e.position() if hasattr(e, "position") else e.localPos()
-
 
 def event_point(e):
     """Mouse position as QPointF in widget coords, on both Qt versions."""
