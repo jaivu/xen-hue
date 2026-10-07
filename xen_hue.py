@@ -907,7 +907,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                     from .compute.ldt_physical import lighting_from_app
                     lighting = lighting_from_app(self.app)
                     base_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
-                    self.cube_widget.set_lighting(lighting, base_rgb)
+                    self.cube_widget.set_physical(base_rgb, lighting)
             
             if not cm.color_lock:
                 cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())

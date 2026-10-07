@@ -1699,7 +1699,7 @@ class ColorManager(QWidget):
                 lighting = lighting_from_app(self.app)
                 # Get base color from active local
                 base_rgb = self.app.active_local_srgb[:3] if self.app.active_local_srgb else (0.5, 0.5, 0.5)
-                self.cube_widget.set_lighting(lighting, base_rgb)
+                self.cube_widget.set_physical(base_rgb, lighting)
         print(f"[ldt] Physical LDT mode: {'ON' if checked else 'OFF'}")
 
     @pyqtSlot(float)
