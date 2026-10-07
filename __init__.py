@@ -4,21 +4,27 @@ Registers docker widgets for the color picker tools.
 """
 try:
     from krita import Krita, DockWidgetFactory, DockWidgetFactoryBase
-    from .xen_hue import ZenDocker
+except ImportError:          # imported outside Krita (unit tests / demo)
+    Krita = None
 
-    # Newer Krita (>= 5.5) moved the dock position into a nested enum:
-    # DockWidgetFactoryBase.DockPosition.DockRight. Older versions used the
-    # flat attribute DockWidgetFactoryBase.DockRight.
+if Krita is not None:
     try:
-        dock_right = DockWidgetFactoryBase.DockPosition.DockRight
-    except AttributeError:
-        dock_right = DockWidgetFactoryBase.DockRight
+        from .xen_hue import ZenDocker
 
-    # Register main Xen-Hue docker
-    xen_hue_factory = DockWidgetFactory("xen_hue", dock_right, ZenDocker)
-    Krita.instance().addDockWidgetFactory(xen_hue_factory)
-    print("[Xen-Hue] Registered docker: xen_hue")
-except Exception:
-    import traceback
-    print("[Xen-Hue] failed to register docker:")
-    traceback.print_exc()
+        # Newer Krita (>= 5.5) moved the dock position into a nested enum:
+        # DockWidgetFactoryBase.DockPosition.DockRight. Older versions used the
+        # flat attribute DockWidgetFactoryBase.DockRight.
+        try:
+            dock_right = DockWidgetFactoryBase.DockPosition.DockRight
+        except AttributeError:
+            dock_right = DockWidgetFactoryBase.DockRight
+
+        # Register main Xen-Hue docker using lambda factory (like half_tone_selector)
+        xen_hue_factory = DockWidgetFactory(
+            "xen_hue", dock_right, lambda: ZenDocker())
+        Krita.instance().addDockWidgetFactory(xen_hue_factory)
+        print("[Xen-Hue] Registered docker: xen_hue")
+    except Exception:
+        import traceback
+        print("[Xen-Hue] failed to register docker:")
+        traceback.print_exc()
