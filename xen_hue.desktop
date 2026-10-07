@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Service
-ServiceTypes=Krita/PythonPlugin
-X-KDE-Library=xen_hue
-X-Python-2-Compatible=false
-X-Krita-Manual=Manual.html
-Name=Xen-Hue by Jaivu Gee
-Comment=Chill color picker

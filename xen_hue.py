@@ -1,29 +1,16 @@
 from .frame_prof import fprof as _fprof
-import time
 
-try:
-    from PyQt6.QtGui import QKeySequence, QShortcut, QAction, QColor
-    from PyQt6.QtWidgets import (
-        QWidget,
-        QVBoxLayout,
-        QHBoxLayout,
-        QPushButton,
-        QScrollArea,
-        QMenu
-    )
-    from PyQt6.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve, pyqtSignal
-except ImportError:
-    from PyQt5.QtGui import QKeySequence, QAction, QColor
-    from PyQt5.QtWidgets import (
-        QWidget,
-        QVBoxLayout,
-        QHBoxLayout,
-        QPushButton,
-        QScrollArea,
-        QShortcut,
-        QMenu
-    )
-    from PyQt5.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve, pyqtSignal
+# Qt imports
+from PyQt5.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QScrollArea,
+    QShortcut,
+    QAction
+)
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve
 
 from krita import Krita, DockWidget
 
@@ -32,10 +19,11 @@ from .ldt_cube_widget import LdtCubeWidget
 from .color_manager import ColorManager, VALUE_NUDGE_STEP
 from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
-from .core.utils import get_managed_color_comps, q_to_managed_color
-from .prof import P as _P, t as _pt
+from .core.utils import q_to_managed_color
+from .prof import P as _P
 from .anim_prof import anim as _anim
-import time
+from .core.debug import debug_log
+import time as _time
 import os
 
 # constants
@@ -102,6 +90,7 @@ class SmoothScrollArea(QScrollArea):
 class ZenDocker(DockWidget):
     def __init__(self):
         super().__init__()
+        self.setObjectName("xen_hue")
         self.app = App(self)
 
         self.timer_pulse = None
@@ -394,7 +383,13 @@ class ZenDocker(DockWidget):
                         return True
         except Exception:
             pass
-        return super().eventFilter(obj, event)
+
+        resize = QEvent.Type.Resize if hasattr(QEvent.Type, 'Resize') else QEvent.Type.Resize
+        if event.type() == resize:
+            _et0 = _time.perf_counter()
+            self._check_collapse()
+            _anim.record_event_filter((_time.perf_counter() - _et0) * 1000)
+        return False
 
     def _on_brush_color_darker(self):
         self._kl_debug("KL: darker pressed")
@@ -407,7 +402,7 @@ class ZenDocker(DockWidget):
     def _nudge_value(self, delta):
         # De-dupe: the canvas event filter and the native action's `triggered`
         # can both fire for one keypress. Ignore a second call within 60ms.
-        now = time.monotonic()
+        now = _time.monotonic()
         if now - getattr(self, "_kl_last_nudge_ts", 0.0) < 0.06:
             return
         self._kl_last_nudge_ts = now
@@ -530,11 +525,11 @@ class ZenDocker(DockWidget):
             return
         try:
             from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
-            from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QRect
+            from PyQt6.QtCore import Qt
             from PyQt6.QtGui import QCursor
         except ImportError:
             from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
-            from PyQt5.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QRect
+            from PyQt5.QtCore import Qt
             from PyQt5.QtGui import QCursor
 
         # Create HUD widget if not exists
@@ -767,11 +762,10 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.setWindowTitle(PLUGIN_NAME)
         self.setWidget(self.widget)
     def _toggle_right_panel(self):
-        _t0 = time.perf_counter()
+        _t0 = _time.perf_counter()
         phase = "expand" if not self._right_expanded else "collapse"
         _anim.start(phase)
         _fprof.start(phase)
-        old_expanded = self._right_expanded
         self._right_expanded = not self._right_expanded
         self.color_manager.right_container.setVisible(self._right_expanded)
         target = self._expanded_width if self._right_expanded else self._compact_width
@@ -780,7 +774,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         _P.a("_toggle_right_panel", _t0)
 
     def _animate_dock_width(self, target):
-        _t0 = time.perf_counter()
+        _t0 = _time.perf_counter()
         anim = self._resize_anim
         if anim is not None:
             anim.stop()
@@ -813,9 +807,9 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     def _on_resize_value_changed(self, value):
         _fprof.begin_frame()
         _anim.begin_frame()
-        _sw0 = time.perf_counter()
+        _sw0 = _time.perf_counter()
         self.setFixedWidth(value)
-        _fprof.record_set_width((time.perf_counter() - _sw0) * 1000)
+        _fprof.record_set_width((_time.perf_counter() - _sw0) * 1000)
         _fprof.mark_set_width_end()
         _fprof.end_frame()
 
@@ -845,14 +839,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             self.color_manager.right_container.setVisible(True)
             self._animate_dock_width(self._expanded_width)
 
-    def eventFilter(self, obj, event):
-        resize = QEvent.Type.Resize if hasattr(QEvent.Type, 'Resize') else QEvent.Type.Resize
-        if event.type() == resize:
-            _et0 = time.perf_counter()
-            self._check_collapse()
-            _anim.record_event_filter((time.perf_counter() - _et0) * 1000)
-        return False
-
     def Init_Sync_Timer(self):
         self.timer_pulse = QTimer(self)
         self.timer_pulse.timeout.connect(self.Sync)
@@ -875,48 +861,113 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         ui.initialize()
 
 
-##XHANDLEDBRAND##
-
     def _connect_color_sync(self):
         """Connect color sync between app and cube_widget."""
-        # Color picked in cube -> update Krita FG via app
-        print("[ldt] Connecting cube_widget.colorPicked to _on_cube_color_picked")
-        self.cube_widget.colorPicked.connect(self._on_cube_color_picked)
-        print(f"[ldt] Connection established: {self.cube_widget.receivers(self.cube_widget.colorPicked)} receiver(s)")
+        # Ring picked (hue change) -> re-base ramps
+        print("[ldt] Connecting cube_widget.ringPicked to _on_ring_picked")
+        self.cube_widget.ringPicked.connect(self._on_ring_picked)
+        print(f"[ldt] Ring connection established: {self.cube_widget.receivers(self.cube_widget.ringPicked)} receiver(s)")
         
-        # Color changed in app -> update cube
+        # Cube face picked -> paint only (NO re-base)
+        print("[ldt] Connecting cube_widget.colorPicked to _on_cube_face_picked")
+        self.cube_widget.colorPicked.connect(self._on_cube_face_picked)
+        print(f"[ldt] Cube face connection established: {self.cube_widget.receivers(self.cube_widget.colorPicked)} receiver(s)")
+        
+        # Color changed in app -> update cube marker
         if hasattr(self.app, 'colorChanged'):
             self.app.colorChanged.connect(self._on_app_color_changed)
-    
-    def _on_cube_color_picked(self, qcolor):
-        """Handle color picked from LDT Cube - the ONLY place that re-bases the ramps."""
-        print(f"[ldt] _on_cube_color_picked called with qcolor={qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
+        
+        # Lighting changed in app -> update cube physical lighting
+        if hasattr(self.color_manager, 'lightingChanged'):
+            print("[ldt] Connecting lightingChanged to _on_lighting_changed")
+            self.color_manager.lightingChanged.connect(self._on_lighting_changed)
+            print(f"[ldt] Lighting connection established: {self.color_manager.receivers(self.color_manager.lightingChanged)} receiver(s)")
+
+    def _on_ring_picked(self, qcolor):
+        """Handle hue ring pick - re-base ramps with new hue, keep L&C from local."""
+        print(f"[ldt] _on_ring_picked called with qcolor={qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
         try:
             app, cm = self.app, self.color_manager
-            mc = q_to_managed_color(app.canvas, qcolor)      # a REAL ManagedColor (not a QColor), so
-                                                            # _own_fg_managed is valid
+            mc = q_to_managed_color(app.canvas, qcolor)
             prior = app._state.active_local_idx
-            app.clear_active_local()                     # chip > picked_srgb > current_color
-            app.set_picked_srgb((qcolor.redF(), qcolor.greenF(), qcolor.blueF(), 1.0))   # else ramps use a STALE pick
-            app.last_sample_rgb = None                   # not a chip-click echo
+            app.clear_active_local()
+            app.set_picked_srgb((qcolor.redF(), qcolor.greenF(), qcolor.blueF(), 1.0))
+            app.last_sample_rgb = None
             app.try_set_foreground_color(mc)
             app.set_current_color(mc)
+            
+            # Update temperature slider based on cube's X position
+            if hasattr(self, 'cube_widget') and self.cube_widget:
+                temp_k = 2000.0 + (self.cube_widget.xn + 1.0) * 4000.0
+                temp_k = max(2000.0, min(10000.0, temp_k))
+                if hasattr(cm, 'light_temp_slider'):
+                    cm.light_temp_slider.blockSignals(True)
+                    cm.light_temp_slider.setValue(temp_k)
+                    cm.light_temp_slider.blockSignals(False)
+                
+                # Physical mode: update base color and lighting
+                if self.cube_widget.physical_mode:
+                    from .compute.ldt_physical import lighting_from_app
+                    lighting = lighting_from_app(self.app)
+                    base_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+                    self.cube_widget.set_lighting(lighting, base_rgb)
+            
             if not cm.color_lock:
                 cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
                 cm._force_next_color_update = True
-                cm._debounce_update_colors()             # never render synchronously
-            debug_log("[LDT PICK]", "hex=", qcolor.name().upper(), "active_local_before=", prior,
+                cm._debounce_update_colors()
+            debug_log("[LDT RING]", "hex=", qcolor.name().upper(), "active_local_before=", prior,
                       "picked_srgb=", app.picked_srgb)
         except Exception as e:
-            print(f"[ldt] _on_cube_color_picked failed: {e}")
+            print(f"[ldt] _on_ring_picked failed: {e}")
+    
+    def _on_cube_face_picked(self, qcolor):
+        """Handle cube face pick - paint only (NO re-base)."""
+        print(f"[ldt] _on_cube_face_picked called with qcolor={qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
+        try:
+            app, cm = self.app, self.color_manager
+            mc = q_to_managed_color(app.canvas, qcolor)
+            app.try_set_foreground_color(mc)
+            app.last_sample_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+            if not cm.color_lock:
+                cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+                cm._notify_auto_mix_pick(qcolor.red(), qcolor.green(), qcolor.blue())
+            debug_log("[LDT FACE]", "hex=", qcolor.name().upper())
+        except Exception as e:
+            print(f"[ldt] _on_cube_face_picked failed: {e}")
     
     def _on_app_color_changed(self, qcolor):
-        """Handle color changed in app - skip cube.set_color while cube.is_dragging."""
+        """Handle color changed in app - update cube marker via nearest_position."""
         try:
             if hasattr(self, 'cube_widget') and self.cube_widget and not self.cube_widget.is_dragging:
                 self.cube_widget.set_color(qcolor)
         except Exception as e:
             print(f"[ldt] _on_app_color_changed failed: {e}")
+    
+    def _on_lighting_changed(self, state):
+        """Handle lighting changed from LIGHTING panel - update cube physical lighting."""
+        print(f"[ldt] _on_lighting_changed called with state: {state}")
+        try:
+            if hasattr(self, 'cube_widget') and self.cube_widget:
+                # Classic mode: update temperature
+                if 'temp_k' in state:
+                    temp_k = state.get('temp_k', 5500)
+                    print(f"[ldt] Setting cube temperature to {temp_k}")
+                    self.cube_widget.set_temperature_k(temp_k)
+                
+                # Physical mode: update full lighting state
+                if self.cube_widget.physical_mode:
+                    from .compute.ldt_physical import lighting_from_app
+                    lighting = lighting_from_app(self.app)
+                    base_rgb = self.app.active_local_srgb[:3] if self.app.active_local_srgb else (0.5, 0.5, 0.5)
+                    self.cube_widget.set_physical(base_rgb, lighting)
+                    # Also update local LCH for ring re-base
+                    if self.app.active_local_srgb:
+                        from .compute.color_kernel import rgb_to_oklch
+                        local_lch = rgb_to_oklch(*self.app.active_local_srgb[:3])
+                        self.cube_widget.set_local_lch(local_lch)
+        except Exception as e:
+            print(f"[ldt] _on_lighting_changed failed: {e}")
 
     def _insert_cube_above_atlas(self):
         """Insert cube widget into color_manager's left panel, ABOVE COLOR ATLAS."""

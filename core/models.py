@@ -1,6 +1,7 @@
 from enum import Enum
 from dataclasses import dataclass, field, asdict
 from typing import Optional, Dict, Any, List
+import math
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -318,24 +319,23 @@ def generate_warm_cool_variants(base_rgba: tuple) -> tuple:
         (warm_rgba, cool_rgba) - each is (r, g, b, a) tuple
     """
     try:
-        from .utils import get_managed_color_comps
         from ..compute.color_kernel import rgb_to_oklch, oklch_to_rgb
     except ImportError:
         # Fallback if imports fail
         return base_rgba, base_rgba
     
     r, g, b, a = base_rgba
-    L, C, h = rgb_to_oklch(r, g, b)
+    L, h, C = rgb_to_oklch(r, g, b)
     
     # Warm: shift hue toward orange (+10°), increase saturation slightly
-    warm_h = (h + 10.0) % 360.0
+    warm_h = (h + math.radians(10.0)) % (2.0 * math.pi)
     warm_C = min(C * 1.05, 0.4)  # slight saturation boost, capped
     warm_r, warm_g, warm_b = oklch_to_rgb(L, warm_C, warm_h)
     warm_rgba = (max(0.0, min(1.0, warm_r)), max(0.0, min(1.0, warm_g)), 
                  max(0.0, min(1.0, warm_b)), a)
     
     # Cool: shift hue toward blue/violet (-10°), decrease saturation slightly
-    cool_h = (h - 10.0) % 360.0
+    cool_h = (h - math.radians(10.0)) % (2.0 * math.pi)
     cool_C = C * 0.95  # slight saturation reduction
     cool_r, cool_g, cool_b = oklch_to_rgb(L, cool_C, cool_h)
     cool_rgba = (max(0.0, min(1.0, cool_r)), max(0.0, min(1.0, cool_g)), 

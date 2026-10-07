@@ -35,9 +35,9 @@ def _lerp(a, b, t):
 
 
 def _hue_shift_rgb(rgb, shift_degrees):
-    """Apply hue shift in OKLCH space."""
-    L, C, h = rgb_to_oklch(*rgb)
-    h = (h + shift_degrees) % 360.0
+    """Apply hue shift in OKLCH space. Kernel order: (L, hue_rad, C)."""
+    L, h, C = rgb_to_oklch(*rgb)
+    h = (h + math.radians(shift_degrees)) % (2.0 * math.pi)
     return oklch_to_rgb(L, C, h)
 
 

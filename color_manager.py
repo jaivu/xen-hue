@@ -692,6 +692,22 @@ class ColorManager(QWidget):
         self._update_temp_qualifier()
         lighting_section.add_layout(temp_row)
 
+        # Physical LDT Cube toggle
+        phys_row = QHBoxLayout()
+        phys_lbl = QLabel("Physical LDT")
+        phys_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
+        phys_row.addWidget(phys_lbl)
+        self.physical_ldt_btn = QPushButton("ON")
+        self.physical_ldt_btn.setCheckable(True)
+        self.physical_ldt_btn.setChecked(False)
+        self.physical_ldt_btn.setFixedHeight(18)
+        self.physical_ldt_btn.setStyleSheet(_phys_btn_style)
+        self.physical_ldt_btn.setToolTip("Physical LDT: cube responds to live lighting (key/ambient/bounce, material, tonemap, atmosphere). OFF = classic hardcoded geometry.")
+        self.physical_ldt_btn.clicked.connect(self.slot_physical_ldt_toggled)
+        phys_row.addWidget(self.physical_ldt_btn)
+        phys_row.addStretch()
+        lighting_section.add_layout(phys_row)
+
         tint_row = QHBoxLayout()
         self.light_tint_slider = ParameterSlider(label="Tint", min=-100, max=100, value=int(self.app.light_tint * 100), decimals=0, suffix="%", signed=True)
         self.light_tint_slider.setToolTip("Green/Magenta tint on the key light")
@@ -1664,6 +1680,22 @@ class ColorManager(QWidget):
         # Refresh shading ramp with temperature bias
         self._refresh_shading_ramp(force=True)
         self._emit_lighting_changed()
+        print(f"[ldt] slot_light_temp_changed: temp_k={value}, emitted lightingChanged")
+
+    @pyqtSlot(bool)
+    def slot_physical_ldt_toggled(self, checked):
+        """Toggle physical LDT cube mode."""
+        self.physical_ldt_btn.setText("ON" if checked else "OFF")
+        if hasattr(self, 'cube_widget') and self.cube_widget:
+            self.cube_widget.physical_mode = checked
+            if checked:
+                # Initialize with current lighting state
+                from .compute.ldt_physical import lighting_from_app
+                lighting = lighting_from_app(self.app)
+                # Get base color from active local
+                base_rgb = self.app.active_local_srgb[:3] if self.app.active_local_srgb else (0.5, 0.5, 0.5)
+                self.cube_widget.set_lighting(lighting, base_rgb)
+        print(f"[ldt] Physical LDT mode: {'ON' if checked else 'OFF'}")
 
     @pyqtSlot(float)
     def slot_light_tint_changed(self, value):

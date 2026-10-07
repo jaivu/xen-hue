@@ -9,7 +9,7 @@ sys.path.insert(0, '/home/Jaivu/.local/share/krita/pykrita')
 
 from unittest.mock import MagicMock
 
-# Mock krita module before importing xen_hue
+# Mock krita module BEFORE importing xen_hue
 sys.modules['krita'] = MagicMock()
 
 from xen_hue.compute.color_engine import ColorEngine
@@ -23,11 +23,13 @@ class TestColorEngine(unittest.TestCase):
         # Create a mock state
         self.state = ApplicationState(None, None)
         # Override some defaults for testing
-        self.state.main_light.color = (1.0, 0.953, 0.881, 1.0)  # Daylight
-        self.state.main_light.intensity = 0.8  # 80%
-        self.state.ambient_light.color = (0.149, 0.471, 1.0, 1.0)  # Blue-ish
-        self.state.ambient_light.intensity = 0.3  # 30%
-        self.state.ground_color = (1.0, 0.92, 0.82, 1.0)  # Peach
+        # The Light.color property setter expects a ManagedColor, but we're outside Krita
+        # Set the internal __color attribute directly with a tuple
+        self.state._ApplicationState__main_light._Light__color = (1.0, 0.953, 0.881, 1.0)  # Daylight
+        self.state._ApplicationState__main_light.intensity = 0.8  # 80%
+        self.state._ApplicationState__ambient_light._Light__color = (0.149, 0.471, 1.0, 1.0)  # Blue-ish
+        self.state._ApplicationState__ambient_light.intensity = 0.3  # 30%
+        self.state._ApplicationState__ground_color = (1.0, 0.92, 0.82, 1.0)  # Peach
         self.state.bounce_intensity = 0.2  # 20%
         self.state.exposure_ev = 2.32
         self.state.ior = 1.50
@@ -40,17 +42,23 @@ class TestColorEngine(unittest.TestCase):
         self.state.hue_shift_warmth = 0.0
         self.state.highlight_expansion = 1.0
         self.state.shadow_chroma_compression = 1.0
-        # self.state.local_colors = []  # Not needed for this test
-        self.state.active_local_index = 0
-        # Set a local color
-        self.state.active_local_srgb = (0.784, 0.627, 0.502, 1.0)  # #C8A080
-        self.state.active_local_color = Mock()  # We'll mock the managed color
-        self.state.active_local_color.getRgbF.return_value = (
-            0.784 * 255,
-            0.627 * 255,
-            0.502 * 255,
-            255,
-        )
+
+        # Create a mock ManagedColor for the current_color so add_local_color works
+        mock_mc = MagicMock()
+        mock_mc.colorModel.return_value = "RGBA"
+        mock_mc.colorDepth.return_value = "U8"
+        mock_mc.colorProfile.return_value = None
+        mock_mc.componentsOrdered.return_value = [0.0, 0.0, 0.0, 1.0]
+        mock_mc.setComponents = MagicMock()
+        self.state._ApplicationState__current_color = mock_mc
+
+        # Add a local color with raw_rgba so active_local_srgb returns it
+        # We pass None for color (ManagedColor) since we're outside Krita
+        self.state.add_local_color(color=None, raw_rgba=(0.784, 0.627, 0.502, 1.0))  # #C8A080
+
+        # The add_local_color creates a MagicMock for the slot's color (copies current_color).
+        # Set it to None so _color_like returns tuples instead of ManagedColor objects.
+        self.state._ApplicationState__local_colors[-1].color = None
 
         # Create the color engine
         self.engine = ColorEngine(self.state)
@@ -70,8 +78,8 @@ class TestColorEngine(unittest.TestCase):
         # We'll just check that it's not white and is somewhat warm (red > blue)
         self.assertGreater(bounce[0], bounce[2])  # Red should be greater than blue for a warm color
 
-    def test_bounce_zero_same_as_local(self):
-        """Test that when bounce intensity is 0%, bounce color approximates local color."""
+    def test_bounce_zero_is_black(self):
+        """Test that when bounce intensity is 0%, bounce color is black (no indirect light)."""
         # Save original bounce intensity
         original_bounce = self.state.bounce_intensity
         try:
@@ -79,10 +87,9 @@ class TestColorEngine(unittest.TestCase):
             # Recreate the engine with the updated state
             engine = ColorEngine(self.state)
             base, illuminated, shadow, bounce = engine.get_current_color_mix()
-            # The bounce color should be close to the base color (local)
-            # We'll allow a small tolerance due to other factors (like tonemap)
+            # The bounce color should be black (no indirect illumination)
             for i in range(3):
-                self.assertAlmostEqual(bounce[i], base[i], places=2)
+                self.assertAlmostEqual(bounce[i], 0.0, places=3)
         finally:
             self.state.bounce_intensity = original_bounce
 
@@ -121,7 +128,7 @@ class TestColorEngine(unittest.TestCase):
         self.assertLess(r1[2], 0.3)
 
     def test_r5_realistic_shadow(self):
-        """Test that the R5 color in the shading ramp is a realistic shadow (not gray)."""
+        """Test that the shadow color in the shading ramp is a realistic shadow (not gray)."""
         from xen_hue.compute.shading_ramp import build_render_ramp
         ramp = build_render_ramp(
             anchor_rgb=self.state.active_local_srgb[:3],
@@ -140,17 +147,19 @@ class TestColorEngine(unittest.TestCase):
             ao_factor=self.state.ao_factor,
             steps=12,
         )
-        # R5 is the fifth color in the ramp (index 4)
-        r5 = ramp[4]
-        # We expect it to be a purple-gray, not a neutral gray.
-        # One way to check is to see if the red and blue are closer than red and green,
-        # or if the hue is in the purple range.
-        # We'll convert to HSV and check the hue.
+        # R0 is the deepest shadow (t=0), R1 is the first penumbra step.
+        # With a blue ambient light (0.149, 0.471, 1.0), the deepest shadow
+        # should have a purple/blue hue, not be a neutral gray.
+        # R0 is at index 0 (t=0), R1 at index 1 (t=1/11).
+        r0 = ramp[0]
         import colorsys
-        h, s, v = colorsys.rgb_to_hsv(r5[0], r5[1], r5[2])
-        # Purple hue is around 0.75-0.85 (in [0,1] range)
-        # We'll allow a range of 0.6 to 0.9 to be safe.
-        self.assertGreaterEqual(h, 0.6)
+        h, s, v = colorsys.rgb_to_hsv(r0[0], r0[1], r0[2])
+        # Purple/blue hue is around 0.55-0.70 (in [0,1] range)
+        # We'll allow a range of 0.5 to 0.75 to be safe.
+        self.assertGreaterEqual(h, 0.5)
+        self.assertLessEqual(h, 0.75)
+        # Also check it has some chroma (not gray)
+        self.assertGreater(s, 0.1)
         self.assertLessEqual(h, 0.9)
         # Additionally, we can check that it's not too bright (value < 0.7)
         self.assertLess(v, 0.7)

@@ -17,8 +17,8 @@ def _use_qt6() -> bool:
             return False
     try:
         from PyQt6.QtWidgets import QDockWidget
-        return issubclass(krita.DockWidget, QDockWidget)
-    except ImportError:
+        return isinstance(krita.DockWidget, type) and issubclass(krita.DockWidget, QDockWidget)
+    except (ImportError, TypeError):
         return False
 
 
