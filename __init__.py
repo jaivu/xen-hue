@@ -19,9 +19,9 @@ if Krita is not None:
         except AttributeError:
             dock_right = DockWidgetFactoryBase.DockRight
 
-        # Register main Xen-Hue docker using lambda factory (like half_tone_selector)
+        # Register main Xen-Hue docker (class directly, like ldt_picker)
         xen_hue_factory = DockWidgetFactory(
-            "xen_hue", dock_right, lambda: ZenDocker())
+            "xen_hue", dock_right, ZenDocker)
         Krita.instance().addDockWidgetFactory(xen_hue_factory)
         print("[Xen-Hue] Registered docker: xen_hue")
     except Exception:
