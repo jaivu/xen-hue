@@ -887,6 +887,24 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             self.color_manager.lightingChanged.connect(self._on_lighting_changed)
             print(f"[ldt] Lighting connection established: {self.color_manager.receivers(self.color_manager.lightingChanged)} receiver(s)")
 
+    def _ldt_diag(self, tag, qcolor):
+        """Log the colour at each layer so a hue mismatch can be located (log only)."""
+        try:
+            import math
+            from .compute.color_kernel import rgb_to_oklch
+            win = Krita.instance().activeWindow()
+            view = win.activeView() if win else None
+            fg = view.foregroundColor().colorForCanvas(self.app.canvas) if view else None
+            hue = lambda c: round(math.degrees(rgb_to_oklch(c.redF(), c.greenF(), c.blueF())[1]) % 360.0, 1)
+            cw = self.cube_widget
+            debug_log(tag, "mode=", "physical" if cw.physical_mode else "classic",
+                      "ring_hue0=", round(cw.hue0, 1),
+                      "emitted=", qcolor.name().upper(), "emitted_hue=", hue(qcolor),
+                      "krita_fg=", fg.name().upper() if fg else None, "krita_fg_hue=", hue(fg) if fg else None,
+                      "marker=", (round(cw.xn, 2), round(cw.yn, 2)))
+        except Exception as exc:
+            print(f"[ldt] diag failed: {exc}")
+
     def _on_ring_picked(self, qcolor):
         """Handle hue ring pick - re-base ramps with new hue, keep L&C from local."""
         print(f"[ldt] _on_ring_picked called with qcolor={qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
@@ -912,6 +930,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                 cm._debounce_update_colors()
             debug_log("[LDT RING]", "hex=", qcolor.name().upper(), "active_local_before=", prior,
                       "picked_srgb=", app.picked_srgb)
+            self._ldt_diag("[LDT RING DIAG]", qcolor)
         except Exception as e:
             print(f"[ldt] _on_ring_picked failed: {e}")
     
@@ -927,6 +946,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                 cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
                 cm._notify_auto_mix_pick(qcolor.red(), qcolor.green(), qcolor.blue())
             debug_log("[LDT FACE]", "hex=", qcolor.name().upper())
+            self._ldt_diag("[LDT FACE DIAG]", qcolor)
         except Exception as e:
             print(f"[ldt] _on_cube_face_picked failed: {e}")
     

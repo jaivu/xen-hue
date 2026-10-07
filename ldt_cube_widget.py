@@ -5,6 +5,7 @@ from typing import Optional
 
 import math
 
+from . import model
 from .compute.ldt_physical import (
     Lighting, cube_rgb, nearest_position, render_bgra as render_physical_bgra,
     rgb_to_oklch, oklch_to_rgb_clipped,
@@ -167,7 +168,7 @@ class LdtCubeWidget(QtWidgets.QWidget):
             rgb = cube_rgb(self._base_rgb, self.xn, self.yn, self._lighting)
             L, H, C = rgb_to_oklch(*rgb)            # kernel order is (L, hue_rad, C)
             return (L, C, math.degrees(H))          # widget order is (L, C, hue_deg)
-        return (self._local_lch[0], self._local_lch[1], self.hue0) if self._local_lch else (0.5, 0.2, self.hue0)
+        return model.sample(self.xn, self.yn, self.hue0, self.cfg, self.lut)   # classic: colour under the marker
 
     def current_qcolor(self) -> QtGui.QColor:
         if self._physical_mode and self._lighting:     # exactly what the cube shows

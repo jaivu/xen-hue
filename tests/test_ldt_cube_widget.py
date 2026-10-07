@@ -48,6 +48,28 @@ def test_ring_rebases_hue_keeps_L_and_C():
         assert abs((math.degrees(H) - hue + 180) % 360 - 180) < 3, (hue, math.degrees(H))
 
 
+def test_classic_face_click_paints_what_the_cube_shows():
+    from xhpkg import model
+    w = LdtCubeWidget(); w.resize(420, 420); w.show(); w.hue0 = 30.0
+    got = []; w.colorPicked.connect(got.append); lay = w._layout(); seen = set()
+    for xn, yn in [(.6, -.2), (-.6, .3), (.1, .5)]:
+        click(w, "cube", lay.from_unit(xn, yn))
+        exp = QtGui.QColor(*model.to_rgb8(model.sample(w.xn, w.yn, w.hue0, w.cfg, w.lut))).name()
+        assert got[-1].name() == exp, (xn, yn, got[-1].name(), exp)
+        seen.add(got[-1].name())
+    assert len(seen) == 3, "classic clicks at different spots must give different colours"
+
+
+def test_classic_ring_emits_the_colour_under_the_marker():
+    from xhpkg import model
+    w = LdtCubeWidget(); w.resize(420, 420); w.show(); w.xn, w.yn = -0.1, 0.4   # low-pull area
+    got = []; w.ringPicked.connect(got.append); lay = w._layout()
+    for hue in (30.0, 120.0, 210.0, 300.0):
+        click(w, "ring", lay.ring_point(hue, 1.16))
+        exp = QtGui.QColor(*model.to_rgb8(model.sample(w.xn, w.yn, hue, w.cfg, w.lut))).name()
+        assert got[-1].name() == exp and abs(w.hue0 - hue) < 1e-6
+
+
 def test_no_redundant_renders_and_temperature_noop():
     w = make(); img = w._cube_img
     w.set_physical(BASE, LT)                    # identical state -> cache hit, same image object
