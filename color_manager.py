@@ -704,7 +704,7 @@ class ColorManager(QWidget):
         phys_row.addWidget(phys_lbl)
         self.physical_ldt_btn = QPushButton("ON")
         self.physical_ldt_btn.setCheckable(True)
-        self.physical_ldt_btn.setChecked(False)
+        self.physical_ldt_btn.setChecked(True)
         self.physical_ldt_btn.setFixedHeight(18)
         self.physical_ldt_btn.setStyleSheet(_phys_btn_style)
         self.physical_ldt_btn.setToolTip("Physical LDT: cube responds to live lighting (key/ambient/bounce, material, tonemap, atmosphere). OFF = classic hardcoded geometry.")
@@ -1685,7 +1685,6 @@ class ColorManager(QWidget):
         # Refresh shading ramp with temperature bias
         self._refresh_shading_ramp(force=True)
         self._emit_lighting_changed()
-        print(f"[ldt] slot_light_temp_changed: temp_k={value}, emitted lightingChanged")
 
     @pyqtSlot(bool)
     def slot_physical_ldt_toggled(self, checked):

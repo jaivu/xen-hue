@@ -676,6 +676,10 @@ class ZenDocker(DockWidget):
 
         # Link cube_widget to color_manager so Physical LDT button works
         self.color_manager.cube_widget = self.cube_widget
+        try:    # Physical LDT is the default (the button can still switch to classic)
+            self.color_manager.slot_physical_ldt_toggled(True)
+        except Exception as exc:
+            print(f"[ldt] physical mode init failed: {exc}")
 
         # Insert cube widget into color_manager's left panel, ABOVE COLOR ATLAS
         self._insert_cube_above_atlas()
@@ -896,21 +900,11 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             app.try_set_foreground_color(mc)
             app.set_current_color(mc)
             
-            # Update temperature slider based on cube's X position
-            if hasattr(self, 'cube_widget') and self.cube_widget:
-                temp_k = 2000.0 + (self.cube_widget.xn + 1.0) * 4000.0
-                temp_k = max(2000.0, min(10000.0, temp_k))
-                if hasattr(cm, 'light_temp_slider'):
-                    cm.light_temp_slider.blockSignals(True)
-                    cm.light_temp_slider.setValue(temp_k)
-                    cm.light_temp_slider.blockSignals(False)
-                
-                # Physical mode: update base color and lighting
-                if self.cube_widget.physical_mode:
-                    from .compute.ldt_physical import lighting_from_app
-                    lighting = lighting_from_app(self.app)
-                    base_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
-                    self.cube_widget.set_physical(base_rgb, lighting)
+            # Physical mode: the widget already re-based its Local; refresh with live lighting
+            if hasattr(self, 'cube_widget') and self.cube_widget and self.cube_widget.physical_mode:
+                from .compute.ldt_physical import lighting_from_app
+                base_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+                self.cube_widget.set_physical(base_rgb, lighting_from_app(self.app))
             
             if not cm.color_lock:
                 cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
@@ -946,13 +940,11 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     
     def _on_lighting_changed(self, state):
         """Handle lighting changed from LIGHTING panel - update cube physical lighting."""
-        print(f"[ldt] _on_lighting_changed called with state: {state}")
         try:
             if hasattr(self, 'cube_widget') and self.cube_widget:
                 # Classic mode: update temperature
                 if 'temp_k' in state:
                     temp_k = state.get('temp_k', 5500)
-                    print(f"[ldt] Setting cube temperature to {temp_k}")
                     self.cube_widget.set_temperature_k(temp_k)
                 
                 # Physical mode: update full lighting state

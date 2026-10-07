@@ -26,7 +26,7 @@ from typing import Optional, Tuple
 
 from .color_kernel import (
     light_radiance, bounce_radiance, atmospheric_perspective,
-    rgb_to_oklch, oklch_to_rgb,
+    rgb_to_oklch, oklch_to_rgb_clipped,
 )
 
 RGB = Tuple[float, float, float]
@@ -100,9 +100,11 @@ def ramp_rgb(base: RGB, t: float, lt: Lighting) -> RGB:
 def rotate_hue(rgb: RGB, degrees: float) -> RGB:
     """OKLCH hue rotation, L and C preserved. Positive = toward higher hue angle,
     the same sign convention as lib_xen.hue_shift_uv. (Fixes the swapped-tuple
-    bug in shading_ramp._hue_shift_rgb: kernel order is L, hue, C.)"""
+    bug in shading_ramp._hue_shift_rgb: kernel order is L, hue, C.)
+    Uses oklch_to_rgb_clipped (what the colour wheel uses): no per-call gamut
+    projection, ~3x faster, identical for in-gamut colours."""
     L, H, C = rgb_to_oklch(*rgb)
-    return oklch_to_rgb(L, C, H + math.radians(degrees))
+    return oklch_to_rgb_clipped(L, C, H + math.radians(degrees))
 
 
 def cube_rgb(base: RGB, xn: float, yn: float, lt: Lighting) -> RGB:
@@ -147,3 +149,39 @@ def nearest_position(base: RGB, rgb: RGB, lt: Lighting,
         e, x, y = min(cands)
         sx, sy = sx / 2, sy / 2
     return (x, y, e) if e <= max_err else None
+
+
+# ----------------------------------------------------------------------------------
+# Fast whole-cube renderer.
+#
+# cube_rgb(base, xn, yn) = rotate_hue(ramp_rgb(t(xn)), 60*(2t-1)*sigma(yn)).
+# The expensive part (light_radiance + bounce + atmosphere) depends on xn ONLY, so it
+# is computed once per COLUMN; each pixel then costs a single oklch_to_rgb.
+# Output is identical to calling cube_rgb per pixel (see tests).
+# ----------------------------------------------------------------------------------
+def render_bgra(base: RGB, lt: Lighting, nx: int, ny: int) -> bytearray:
+    """Opaque BGRA bytes (QImage.Format_ARGB32, little-endian) for the hexagon's
+    bounding box. Pixels outside the hexagon repeat the nearest edge colour so smooth
+    scaling leaves no halo; the widget clips to the hexagon."""
+    cols = []
+    for ix in range(nx):
+        xn = -1.0 + 2.0 * (ix + 0.5) / nx
+        t = max(0.0, min(1.0, (xn + 1.0) / 2.0))
+        rgb = ramp_rgb(base, t, lt)
+        L, H, C = rgb_to_oklch(*rgb)
+        cols.append((xn, t, rgb, L, H, C))
+
+    buf = bytearray(nx * ny * 4)
+    for iy in range(ny):
+        yn0 = -1.0 + 2.0 * (iy + 0.5) / ny
+        for ix, (xn, t, rgb, L, H, C) in enumerate(cols):
+            lim = 1.0 - abs(xn) / 2.0
+            yn = max(-lim, min(lim, yn0))
+            deg = GRID_SHIFT_DEG * (2.0 * t - 1.0) * (-yn)
+            r, g, b = rgb if abs(deg) <= 1e-9 else oklch_to_rgb_clipped(L, C, H + math.radians(deg))
+            o = (iy * nx + ix) * 4
+            buf[o] = int(max(0.0, min(1.0, b)) * 255)
+            buf[o + 1] = int(max(0.0, min(1.0, g)) * 255)
+            buf[o + 2] = int(max(0.0, min(1.0, r)) * 255)
+            buf[o + 3] = 255
+    return buf

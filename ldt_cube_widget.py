@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from typing import Optional
 
+import math
+
 from .compute.ldt_physical import (
-    Lighting, cube_rgb, nearest_position,
-    rgb_to_oklch,
+    Lighting, cube_rgb, nearest_position, render_bgra as render_physical_bgra,
+    rgb_to_oklch, oklch_to_rgb_clipped,
 )
 from .colormath import get_lut, oklch_to_srgb8, srgb8_to_oklch
 from .config import Config
@@ -39,7 +41,10 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._physical_mode = False
         self._lighting: Optional[Lighting] = None
         self._base_rgb: tuple[float, float, float] = (0.5, 0.5, 0.5)
-        self._local_lch: Optional[tuple[float, float, float]] = None  # L, C, h of active local
+        self._local_lch: Optional[tuple[float, float, float]] = None  # kernel order: L, hue_rad, C
+        self._marker_visible = True
+        self._phys_full_res = (64, 74)      # ~16 ms; Qt smooth-scales it up
+        self._phys_preview_res = (40, 46)
 
     # ---------- public API ----------
     @property
@@ -54,15 +59,18 @@ class LdtCubeWidget(QtWidgets.QWidget):
     def physical_mode(self, enabled: bool) -> None:
         if self._physical_mode != enabled:
             self._physical_mode = enabled
-            self._render(self.cfg.full_res)
+            self._render(self._phys_full_res if enabled else self.cfg.full_res)
             self.update()
 
     def set_physical(self, base_rgb: tuple[float, float, float], lighting: Lighting) -> None:
         """Set physical lighting state and base color. Call from lightingChanged."""
         self._lighting = lighting
-        self._base_rgb = base_rgb
+        self._base_rgb = tuple(base_rgb)
+        if self._drag != "ring":                    # ring marker follows the Local's hue
+            _, H, _ = rgb_to_oklch(*base_rgb)
+            self.hue0 = math.degrees(H) % 360.0
         if self._physical_mode:
-            self._render(self.cfg.full_res)
+            self._render(self._phys_full_res)
             self.update()
 
     def set_local_lch(self, lch: tuple[float, float, float]) -> None:
@@ -72,10 +80,14 @@ class LdtCubeWidget(QtWidgets.QWidget):
     def current_lch(self):
         if self._physical_mode and self._lighting:
             rgb = cube_rgb(self._base_rgb, self.xn, self.yn, self._lighting)
-            return rgb_to_oklch(*rgb)
+            L, H, C = rgb_to_oklch(*rgb)            # kernel order is (L, hue_rad, C)
+            return (L, C, math.degrees(H))          # widget order is (L, C, hue_deg)
         return (self._local_lch[0], self._local_lch[1], self.hue0) if self._local_lch else (0.5, 0.2, self.hue0)
 
     def current_qcolor(self) -> QtGui.QColor:
+        if self._physical_mode and self._lighting:     # exactly what the cube shows
+            r, g, b = cube_rgb(self._base_rgb, self.xn, self.yn, self._lighting)
+            return QtGui.QColor.fromRgbF(r, g, b)
         return QtGui.QColor(*oklch_to_srgb8(*self.current_lch()))
 
     def set_color(self, qc: QtGui.QColor) -> None:
@@ -83,11 +95,11 @@ class LdtCubeWidget(QtWidgets.QWidget):
         L, C, h = srgb8_to_oklch(qc.red(), qc.green(), qc.blue())
         if self._physical_mode and self._lighting:
             pos = nearest_position(self._base_rgb, (qc.redF(), qc.greenF(), qc.blueF()), self._lighting)
+            self._marker_visible = pos is not None
             if pos:
                 self.xn, self.yn, _ = pos
-            else:
-                # Colour not on cube — hide marker by moving to neutral position
-                self.xn, self.yn = 0.0, 0.0
+            self.update()
+            return                                  # same cube image: no re-render needed
         else:
             # Classic mode: use model.invert
             from . import model
@@ -97,12 +109,12 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     def set_temperature_k(self, temp_k: float) -> None:
         """Set temperature in Kelvin (2000-10000). Updates X-axis position."""
-        print(f"[ldt] set_temperature_k called with temp_k={temp_k}")
+        if self._physical_mode:
+            return          # physical: x axis is the key-light fraction; Kelvin acts through key_rgb
         temp_k = max(2000.0, min(10000.0, temp_k))
         t = (temp_k - 2000.0) / 8000.0
         xn = t * 2.0 - 1.0
         self.xn = max(-1.0, min(1.0, xn))
-        print(f"[ldt] set_temperature_k: temp_k={temp_k} -> xn={self.xn}")
         self._render(self.cfg.full_res)
         self.update()
 
@@ -120,15 +132,19 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     def _render(self, res) -> None:
         nx, ny = res
+        key = ((self._base_rgb, self._lighting, res) if self._physical_mode and self._lighting
+               else (round(self.hue0, 3), res))
+        if key == self._img_key and self._cube_img is not None:
+            return                                   # nothing changed
         if self._physical_mode and self._lighting:
-            buf = self._render_physical_bgra(nx, ny)
+            buf = render_physical_bgra(self._base_rgb, self._lighting, nx, ny)
         else:
             from . import model
             buf = model.render_bgra(self.hue0, self.cfg, nx, ny, self.lut)
         self._img_keepalive = bytes(buf)
         img = QtGui.QImage(self._img_keepalive, nx, ny, nx * 4, FMT_ARGB32)
         self._cube_img = img.copy()
-        self._img_key = (round(self.hue0, 3), res)
+        self._img_key = key
 
     def _render_physical_bgra(self, nx: int, ny: int) -> bytearray:
         """Render cube using physical lighting (per-pixel, no cache)."""
@@ -146,13 +162,13 @@ class LdtCubeWidget(QtWidgets.QWidget):
         return buf
 
     def _render_full(self) -> None:
-        self._render(self.cfg.full_res)
+        self._render(self._phys_full_res if self._physical_mode and self._lighting else self.cfg.full_res)
         self.update()
 
     # ---------- painting ----------
     def paintEvent(self, _ev) -> None:
         if self._cube_img is None:
-            self._render(self.cfg.full_res)
+            self._render_full()
         lay = self._layout()
         p = QtGui.QPainter(self)
         p.setRenderHints(ANTIALIAS | SMOOTH)
@@ -207,6 +223,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
             pen.setCapStyle(ROUND_CAP)
             p.setPen(pen)
             p.drawLine(QtCore.QPointF(*a), QtCore.QPointF(*b))
+        if not self._marker_visible:
+            return
         c = QtCore.QPointF(*lay.from_unit(self.xn, self.yn))
         p.setBrush(NO_BRUSH)
         p.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0), 3.0))
@@ -240,6 +258,17 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     def _apply(self, pt) -> None:
         lay = self._layout()
+        if self._drag == "ring" and self._physical_mode and self._lighting:
+            h = lay.hue_at(pt.x(), pt.y())
+            L, _, C = rgb_to_oklch(*self._base_rgb)               # keep Local L and C
+            self._base_rgb = oklch_to_rgb_clipped(L, C, math.radians(h))
+            self.hue0 = h
+            self._render(self._phys_preview_res)
+            self._final_timer.start(120)
+            self.update()
+            self.hueChanged.emit(self.hue0)
+            self.ringPicked.emit(QtGui.QColor.fromRgbF(*self._base_rgb))
+            return
         if self._drag == "ring":
             h = lay.hue_at(pt.x(), pt.y())
             self.set_hue(h)
@@ -247,9 +276,9 @@ class LdtCubeWidget(QtWidgets.QWidget):
         else:
             xn, yn = lay.to_unit(pt.x(), pt.y())
             self.xn, self.yn = clamp_unit(xn, yn)
+            self._marker_visible = True
             self.update()
         qcolor = self.current_qcolor()
-        print(f"[ldt] cube_widget._apply emitting {'ringPicked' if self._drag == 'ring' else 'colorPicked'}: {qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
         if self._drag == "ring":
             self.ringPicked.emit(qcolor)
         else:

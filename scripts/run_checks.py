@@ -29,6 +29,8 @@ CHECKS = [
     ("perceptual amp",   ["python3", "tests/perceptual_amplitude_audit.py"]),
     ("reconciliation",   ["python3", "tests/reconciliation_audit.py"]),
     ("visual distinct",  ["python3", "tests/visual_distinctiveness_audit.py"]),
+    ("ldt render",       ["python3", "tests/test_ldt_physical_render.py"]),
+    ("ldt widget",       ["python3", "tests/test_ldt_cube_widget.py"]),
 ]
 
 
@@ -70,6 +72,8 @@ def main():
         hard = [ln for ln in r.stdout.splitlines() if "imported but unused" not in ln
                 and "never used" not in ln and "missing placeholders" not in ln]
         printed = "\n".join(hard).strip()
+        if any("undefined name" in ln or "syntax" in ln.lower() for ln in hard):
+            failed.append("pyflakes (undefined name)")
         if printed:
             print("[pyflakes] WARNINGS:\n" + printed)
         else:
