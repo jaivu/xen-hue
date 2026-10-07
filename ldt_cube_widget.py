@@ -22,6 +22,10 @@ class LdtCubeWidget(QtWidgets.QWidget):
     ringPicked = Signal(object)    # QColor, emitted for ring interactions (re-base)
     hueChanged = Signal(float)
 
+    # Expanded height for the LDT panel
+    EXPANDED_HEIGHT = 250
+    COLLAPSED_HEIGHT = 160
+
     def __init__(self, cfg: Config = Config(), parent=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
@@ -34,7 +38,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._final_timer = QtCore.QTimer(self)
         self._final_timer.setSingleShot(True)
         self._final_timer.timeout.connect(self._render_full)
-        self.setMinimumSize(160, 160)
+        self.setMinimumSize(160, self.COLLAPSED_HEIGHT)
+        self.setMaximumHeight(self.COLLAPSED_HEIGHT)
         self.setMouseTracking(False)
 
         # Physical mode: when True, cube renders from live lighting state
@@ -45,6 +50,86 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._marker_visible = True
         self._phys_full_res = (64, 74)      # ~16 ms; Qt smooth-scales it up
         self._phys_preview_res = (40, 46)
+
+        # Expand/collapse animation
+        self._expanded = False
+        self._expand_anim = QtCore.QPropertyAnimation(self, b"maximumHeight")
+        self._expand_anim.setDuration(220)
+        self._expand_anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
+
+        # Setup UI with header and cube area
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        """Setup the widget layout with header and cube area."""
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        # Header with toggle button
+        header = QtWidgets.QWidget()
+        header.setFixedHeight(24)
+        header.setStyleSheet("background: #2D353B; border-bottom: 1px solid #475258;")
+        header_layout = QtWidgets.QHBoxLayout(header)
+        header_layout.setContentsMargins(8, 2, 8, 2)
+        header_layout.setSpacing(8)
+
+        # LDT label
+        label = QtWidgets.QLabel("LDT Cube")
+        label.setStyleSheet("font-size: 10px; font-weight: bold; color: #D3C6AA;")
+        header_layout.addWidget(label)
+
+        header_layout.addStretch()
+
+        # Expand/collapse toggle button
+        self._expand_btn = QtWidgets.QPushButton("▼")
+        self._expand_btn.setFixedSize(20, 20)
+        self._expand_btn.setCheckable(True)
+        self._expand_btn.setChecked(False)
+        self._expand_btn.setToolTip("Expand LDT panel (250px)")
+        self._expand_btn.setStyleSheet("""
+            QPushButton {
+                font-size: 9px; color: #859289; background: #343F44;
+                border: 1px solid #475258; border-radius: 3px;
+            }
+            QPushButton:checked {
+                color: #A7C080; border: 1px solid #A7C080; background: #3D484D;
+            }
+            QPushButton:hover {
+                background: #3D484D; color: #D3C6AA; border: 1px solid #A7C080;
+            }
+        """)
+        self._expand_btn.toggled.connect(self._on_expand_toggled)
+        header_layout.addWidget(self._expand_btn)
+
+        layout.addWidget(header)
+
+        # Cube drawing area (takes remaining space)
+        self._cube_area = QtWidgets.QWidget()
+        self._cube_area.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
+        layout.addWidget(self._cube_area, 1)
+
+        # Forward paint events to the cube area
+        self._cube_area.paintEvent = self._paint_cube_area
+        self._cube_area.mousePressEvent = self._mouse_press_on_cube
+        self._cube_area.mouseMoveEvent = self._mouse_move_on_cube
+        self._cube_area.mouseReleaseEvent = self._mouse_release_on_cube
+
+    def _on_expand_toggled(self, checked: bool) -> None:
+        """Handle expand/collapse toggle."""
+        self._expanded = checked
+        target_height = self.EXPANDED_HEIGHT if checked else self.COLLAPSED_HEIGHT
+        self._expand_btn.setText("▲" if checked else "▼")
+        self._expand_btn.setToolTip("Collapse LDT panel" if checked else "Expand LDT panel (250px)")
+        
+        self._expand_anim.stop()
+        self._expand_anim.setStartValue(self.height())
+        self._expand_anim.setEndValue(target_height)
+        self._expand_anim.start()
+        
+        # Also update minimum height for layout
+        self.setMinimumHeight(target_height)
+        self.setMaximumHeight(target_height)
 
     # ---------- public API ----------
     @property
@@ -126,9 +211,12 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     # ---------- layout / rendering ----------
     def _layout(self) -> HexLayout:
-        side = min(self.width(), self.height())
+        # Use cube area dimensions for layout
+        w = self._cube_area.width()
+        h = self._cube_area.height()
+        side = min(w, h)
         r = (side / 2.0 - 4.0) / self.cfg.ring_outer
-        return HexLayout(self.width() / 2.0, self.height() / 2.0, max(r, 10.0))
+        return HexLayout(w / 2.0, h / 2.0, max(r, 10.0))
 
     def _render(self, res) -> None:
         nx, ny = res
@@ -163,14 +251,16 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     def _render_full(self) -> None:
         self._render(self._phys_full_res if self._physical_mode and self._lighting else self.cfg.full_res)
-        self.update()
+        self._cube_area.update()
 
     # ---------- painting ----------
-    def paintEvent(self, _ev) -> None:
+    def _paint_cube_area(self, _ev) -> None:
+        """Paint the cube and ring in the cube area widget."""
         if self._cube_img is None:
             self._render_full()
+        # Use cube area dimensions for layout
         lay = self._layout()
-        p = QtGui.QPainter(self)
+        p = QtGui.QPainter(self._cube_area)
         p.setRenderHints(ANTIALIAS | SMOOTH)
         self._paint_ring(p, lay)
         self._paint_cube(p, lay)
@@ -233,7 +323,7 @@ class LdtCubeWidget(QtWidgets.QWidget):
         p.drawEllipse(c, 6.0, 6.0)
 
     # ---------- input ----------
-    def mousePressEvent(self, ev) -> None:
+    def _mouse_press_on_cube(self, ev) -> None:
         if not (ev.button() == LEFT_BUTTON):
             return
         pt = event_point(ev)
@@ -247,11 +337,11 @@ class LdtCubeWidget(QtWidgets.QWidget):
             return
         self._apply(pt)
 
-    def mouseMoveEvent(self, ev) -> None:
+    def _mouse_move_on_cube(self, ev) -> None:
         if self._drag:
             self._apply(event_point(ev))
 
-    def mouseReleaseEvent(self, _ev) -> None:
+    def _mouse_release_on_cube(self, _ev) -> None:
         if self._drag == "ring":
             self._render_full()
         self._drag = None
@@ -265,7 +355,7 @@ class LdtCubeWidget(QtWidgets.QWidget):
             self.hue0 = h
             self._render(self._phys_preview_res)
             self._final_timer.start(120)
-            self.update()
+            self._cube_area.update()
             self.hueChanged.emit(self.hue0)
             self.ringPicked.emit(QtGui.QColor.fromRgbF(*self._base_rgb))
             return
@@ -277,7 +367,7 @@ class LdtCubeWidget(QtWidgets.QWidget):
             xn, yn = lay.to_unit(pt.x(), pt.y())
             self.xn, self.yn = clamp_unit(xn, yn)
             self._marker_visible = True
-            self.update()
+            self._cube_area.update()
         qcolor = self.current_qcolor()
         if self._drag == "ring":
             self.ringPicked.emit(qcolor)
