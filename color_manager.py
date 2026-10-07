@@ -383,11 +383,15 @@ class ColorManager(QWidget):
         try:
             self.blockSignals(True)
             
-            # Convert ManagedColor to QColor for UI components
+            # Convert to QColor for UI components
             canvas = self.app.canvas
             if not canvas:
                 return
-            qc = color.colorForCanvas(canvas)
+            # color may be QColor or ManagedColor
+            if hasattr(color, 'colorForCanvas'):
+                qc = color.colorForCanvas(canvas)
+            else:
+                qc = color  # assume QColor
             
             # Update color wheel via OKLCH
             if hasattr(self, 'color_wheel') and self.color_wheel:
@@ -398,7 +402,7 @@ class ColorManager(QWidget):
                     self.color_wheel.set_color(L, C, H)
                 else:
                     # Fallback: convert via QColor
-                    qc = color.colorForCanvas(self.app.canvas)
+                    qc = color if not hasattr(color, 'colorForCanvas') else color.colorForCanvas(self.app.canvas)
                     r, g, b = qc.redF(), qc.greenF(), qc.blueF()
                     self.color_wheel.set_from_rgb(r, g, b)
                 self.color_wheel.blockSignals(False)
@@ -406,13 +410,14 @@ class ColorManager(QWidget):
             # Update L slider (lightness)
             if hasattr(self, '_l_slider') and self._l_slider:
                 self._l_slider.blockSignals(True)
-                self._l_slider.setValue(int(round(color.lightnessF() * 1000)))
+                lightness = color.lightnessF() if hasattr(color, 'lightnessF') else (color.valueF() / 100.0 if hasattr(color, 'valueF') else 0.5)
+                self._l_slider.setValue(int(round(lightness * 1000)))
                 self._l_slider.blockSignals(False)
             
             # Update H (hue) input - use QColor's hsvHue
             if hasattr(self, '_h_input') and self._h_input:
                 self._h_input.blockSignals(True)
-                qc = color.colorForCanvas(self.app.canvas)
+                qc = color if not hasattr(color, 'colorForCanvas') else color.colorForCanvas(self.app.canvas)
                 self._h_input.setText(str(int(round(qc.hsvHue()))))
                 self._h_input.blockSignals(False)
             
