@@ -35,6 +35,7 @@ if QT6:
     ODD_EVEN = QtCore.Qt.FillRule.OddEvenFill
     ROUND_CAP = QtCore.Qt.PenCapStyle.RoundCap
     QShortcut = QtGui.QShortcut  # PyQt6: QtGui
+    QAction = QtGui.QAction  # PyQt6: QtGui
 else:
     from PyQt5 import QtCore, QtGui, QtWidgets
     LEFT_BUTTON = QtCore.Qt.LeftButton
@@ -46,6 +47,7 @@ else:
     ODD_EVEN = QtCore.Qt.OddEvenFill
     ROUND_CAP = QtCore.Qt.RoundCap
     QShortcut = QtWidgets.QShortcut  # PyQt5: QtWidgets
+    QAction = QtWidgets.QAction  # PyQt5: QtWidgets
 
 Signal = QtCore.pyqtSignal
 
@@ -56,6 +58,8 @@ QEvent = QtCore.QEvent
 QPropertyAnimation = QtCore.QPropertyAnimation
 QEasingCurve = QtCore.QEasingCurve
 QKeySequence = QtGui.QKeySequence
+QShortcut = QShortcut  # re-export from above
+QAction = QAction  # re-export from above
 QCursor = QtGui.QCursor
 QColor = QtGui.QColor
 QPen = QtGui.QPen
