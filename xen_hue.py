@@ -3,7 +3,7 @@ from .frame_prof import fprof as _fprof
 # Qt imports via compatibility shim
 from .qt_compat import (QtWidgets, QtGui, QtCore, Qt, QTimer, QEvent,
                          QPropertyAnimation, QEasingCurve, QKeySequence,
-                         LEFT_BUTTON, ANTIALIAS, SMOOTH, FMT_ARGB32,
+                         QShortcut, LEFT_BUTTON, ANTIALIAS, SMOOTH, FMT_ARGB32,
                          NO_PEN, NO_BRUSH, ODD_EVEN, ROUND_CAP, Signal,
                          event_point)
 
@@ -11,7 +11,6 @@ QWidget = QtWidgets.QWidget
 QVBoxLayout = QtWidgets.QVBoxLayout
 QHBoxLayout = QtWidgets.QHBoxLayout
 QScrollArea = QtWidgets.QScrollArea
-QShortcut = QtWidgets.QShortcut
 QAction = QtWidgets.QAction
 
 from krita import Krita, DockWidget
