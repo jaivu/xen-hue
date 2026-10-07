@@ -1,16 +1,18 @@
 from .frame_prof import fprof as _fprof
 
-# Qt imports
-from PyQt5.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
-    QScrollArea,
-    QShortcut,
-    QAction
-)
-from PyQt5.QtGui import QKeySequence
-from PyQt5.QtCore import Qt, QTimer, QEvent, QPropertyAnimation, QEasingCurve
+# Qt imports via compatibility shim
+from .qt_compat import (QtWidgets, QtGui, QtCore, Qt, QTimer, QEvent,
+                         QPropertyAnimation, QEasingCurve, QKeySequence,
+                         LEFT_BUTTON, ANTIALIAS, SMOOTH, FMT_ARGB32,
+                         NO_PEN, NO_BRUSH, ODD_EVEN, ROUND_CAP, Signal,
+                         event_point)
+
+QWidget = QtWidgets.QWidget
+QVBoxLayout = QtWidgets.QVBoxLayout
+QHBoxLayout = QtWidgets.QHBoxLayout
+QScrollArea = QtWidgets.QScrollArea
+QShortcut = QtWidgets.QShortcut
+QAction = QtWidgets.QAction
 
 from krita import Krita, DockWidget
 
@@ -523,14 +525,11 @@ class ZenDocker(DockWidget):
         """Create and show the HUD widget at cursor position."""
         if not self.color_manager:
             return
-        try:
-            from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
-            from PyQt6.QtCore import Qt
-            from PyQt6.QtGui import QCursor
-        except ImportError:
-            from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
-            from PyQt5.QtCore import Qt
-            from PyQt5.QtGui import QCursor
+        # Use qt_compat shim
+        QWidget = QtWidgets.QWidget
+        QVBoxLayout = QtWidgets.QVBoxLayout
+        QLabel = QtWidgets.QLabel
+        QCursor = QtGui.QCursor
 
         # Create HUD widget if not exists
         if not getattr(self, '_hud_widget', None):

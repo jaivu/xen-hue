@@ -47,6 +47,36 @@ else:
 
 Signal = QtCore.pyqtSignal
 
+# Re-export commonly used Qt classes
+Qt = QtCore.Qt
+QTimer = QtCore.QTimer
+QEvent = QtCore.QEvent
+QPropertyAnimation = QtCore.QPropertyAnimation
+QEasingCurve = QtCore.QEasingCurve
+QKeySequence = QtGui.QKeySequence
+QCursor = QtGui.QCursor
+QColor = QtGui.QColor
+QPen = QtGui.QPen
+QBrush = QtGui.QBrush
+QPainter = QtGui.QPainter
+QImage = QtGui.QImage
+QPixmap = QtGui.QPixmap
+QPointF = QtCore.QPointF
+QRect = QtCore.QRect
+QRectF = QtCore.QRectF
+QSize = QtCore.QSize
+QPolygonF = QtGui.QPolygonF
+QPainterPath = QtGui.QPainterPath
+QConicalGradient = QtGui.QConicalGradient
+QLinearGradient = QtGui.QLinearGradient
+QRadialGradient = QtGui.QRadialGradient
+QFont = QtGui.QFont
+QFontMetrics = QtGui.QFontMetrics
+
+def event_point(e):
+    """Mouse position as QPointF in widget coords, on both Qt versions."""
+    return e.position() if hasattr(e, "position") else e.localPos()
+
 
 def event_point(e):
     """Mouse position as QPointF in widget coords, on both Qt versions."""
