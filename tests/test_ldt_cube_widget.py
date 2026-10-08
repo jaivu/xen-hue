@@ -70,6 +70,20 @@ def test_classic_ring_emits_the_colour_under_the_marker():
         assert got[-1].name() == exp and abs(w.hue0 - hue) < 1e-6
 
 
+def test_rim_and_p3_toggles_rerender_the_cube():
+    """The RIM / P3 buttons reach the cube as lighting.rim / lighting.to_p3 and must re-render it."""
+    w = make(); before = w._cube_img.copy()
+    for kw in ({"rim": 0.6}, {"to_p3": True}, {"rim": 0.6, "to_p3": True}):
+        w.set_physical(BASE, Lighting(**{**LT.__dict__, **kw}))
+        assert w._cube_img != before, kw                  # image really changed
+        click(w, "cube", w._layout().from_unit(0.9, 0.0))  # painted colour == what the cube shows
+        got = w.current_qcolor().name()
+        from xhpkg.compute.ldt_physical import cube_rgb as _c
+        assert got == QtGui.QColor.fromRgbF(*_c(BASE, w.xn, w.yn, w._lighting)).name()
+    w.set_physical(BASE, LT)                              # buttons off again -> original image
+    assert w._cube_img == before
+
+
 def test_no_redundant_renders_and_temperature_noop():
     w = make(); img = w._cube_img
     w.set_physical(BASE, LT)                    # identical state -> cache hit, same image object

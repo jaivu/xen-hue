@@ -109,6 +109,8 @@ from .ui.components.color_health_visual import ColorHealthVisual
 # Tag: "natural" = sky/sun sources, "studio" = fixture-based lighting.
 # Final two fields = nominal blackbody temp (K) + tint (−1..1) so the Temp/Tint
 # sliders snap to the preset when it is applied.
+RAMP_RIM_STRENGTH = 0.6   # RIM button strength (Shading Ramp and LDT cube share it)
+
 LIGHT_PRESETS = [
     ("sun",   (1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.000), 0.20, "Daylight",    "natural", 5500, 0.0),
     ("cloud", (0.912, 0.946, 1.000), 0.50, (0.826, 0.904, 1.000), 0.35, "Overcast",    "natural", 6500, 0.0),
@@ -1694,8 +1696,7 @@ class ColorManager(QWidget):
             self.cube_widget.physical_mode = checked
             if checked:
                 # Initialize with current lighting state
-                from .compute.ldt_physical import lighting_from_app
-                lighting = lighting_from_app(self.app)
+                lighting = self.current_lighting()
                 # Get base color from active local
                 base_rgb = self.app.active_local_srgb[:3] if self.app.active_local_srgb else (0.5, 0.5, 0.5)
                 self.cube_widget.set_physical(base_rgb, lighting)
@@ -2177,6 +2178,18 @@ class ColorManager(QWidget):
             mc = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(mc)
 
+    def current_lighting(self):
+        """Lighting snapshot for the LDT cube: live app lighting + the ramp's RIM / P3 buttons,
+        so the cube renders exactly what the Shading Ramp renders."""
+        from .compute.ldt_physical import lighting_from_app
+        rim_btn = getattr(self, "_ramp_rim_btn", None)
+        p3_btn = getattr(self, "_ramp_p3_btn", None)
+        return lighting_from_app(
+            self.app,
+            rim=RAMP_RIM_STRENGTH if rim_btn is not None and rim_btn.isChecked() else 0.0,
+            to_p3=bool(p3_btn is not None and p3_btn.isChecked()),
+        )
+
     def _refresh_shading_ramp(self, force=False):
         """Rebuild the shading ramp swatches from the current light + material.
 
@@ -2197,7 +2210,7 @@ class ColorManager(QWidget):
                 return (r, g, b)
 
             to_p3 = self._ramp_p3_btn.isChecked()
-            rim = 0.6 if self._ramp_rim_btn.isChecked() else 0.0
+            rim = RAMP_RIM_STRENGTH if self._ramp_rim_btn.isChecked() else 0.0
             try:
                 anchor = tuple(self.app.active_local_srgb[:3])
             except Exception:

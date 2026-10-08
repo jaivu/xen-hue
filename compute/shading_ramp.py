@@ -199,6 +199,9 @@ def _srgb_to_p3_widened(srgb):
         return tuple(max(0.0, min(1.0, v)) for v in oklch_to_rgb(L, Cw, h))
 
 
+srgb_to_p3_widened = _srgb_to_p3_widened      # public alias (used by compute.ldt_physical)
+
+
 def render_ramp_from_app(app, steps=16, to_p3=False, rim_strength=0.0):
     """Convenience wrapper: build the ramp from the live ApplicationState.
 

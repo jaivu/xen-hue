@@ -22,12 +22,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Optional, Tuple
 
 from .color_kernel import (
     light_radiance, bounce_radiance, atmospheric_perspective,
     rgb_to_oklch, oklch_to_rgb_clipped,
 )
+from .shading_ramp import srgb_to_p3_widened
 
 RGB = Tuple[float, float, float]
 GRID_SHIFT_DEG = 60.0     # same span as the Hue Shift Grid (color_manager.update_halftone_grid)
@@ -49,11 +51,13 @@ class Lighting:
     metallic: float = 0.0
     ao: float = 1.0
     depth: float = 0.0          # atmospheric perspective
-    rim: float = 0.0
+    rim: float = 0.0            # RIM button: 0.6 when on (same value the Shading Ramp uses)
+    to_p3: bool = False         # P3 button: widen the gamut exactly like the Shading Ramp
 
 
-def lighting_from_app(app) -> Lighting:
-    """Build the snapshot from the live app (same fields _refresh_shading_ramp reads)."""
+def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
+    """Build the snapshot from the live app (same fields _refresh_shading_ramp reads).
+    rim / to_p3 are UI toggles (the RIM and P3 buttons), not app state: pass them in."""
     from ..core.utils import get_managed_color_comps
 
     def srgb(mc):
@@ -66,7 +70,7 @@ def lighting_from_app(app) -> Lighting:
         ground_rgb=srgb(app.ground_color), bounce_i=app.bounce_intensity,
         exposure_ev=app.exposure_ev, ior=app.ior, tonemap=app.tonemap_mode,
         roughness=app.surface_roughness, metallic=app.metallic, ao=app.ao_factor,
-        depth=app.atmospheric_depth,
+        depth=app.atmospheric_depth, rim=rim, to_p3=to_p3,
     )
 
 
@@ -76,7 +80,13 @@ def _lerp(a: float, b: float, t: float) -> float:
 
 def ramp_rgb(base: RGB, t: float, lt: Lighting) -> RGB:
     """One Shading-Ramp sample (neutral temperature). Mirrors
-    compute.shading_ramp.build_render_ramp, per t instead of per list."""
+    compute.shading_ramp.build_render_ramp, per t instead of per list
+    (light + bounce + RIM + atmosphere, then the P3 widening last)."""
+    return _ramp_cached(tuple(base), t, lt)
+
+
+@lru_cache(maxsize=4096)
+def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
     key_gain = 2.0 ** lt.exposure_ev
     col = light_radiance(base, lt.key_rgb, lt.key_i, lt.amb_rgb, lt.amb_i,
                          t, 1.0, lt.roughness, lt.metallic, lt.ao,
@@ -94,6 +104,8 @@ def ramp_rgb(base: RGB, t: float, lt: Lighting) -> RGB:
     if lt.depth > 0.0:                                    # atmospheric perspective
         depth_factor = min(lt.depth * (1.0 - t * 0.3), 0.85)
         col = atmospheric_perspective(col, lt.amb_rgb, depth_factor)
+    if lt.to_p3:                                          # P3 button
+        col = srgb_to_p3_widened(col)
     return col
 
 

@@ -920,9 +920,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             
             # Physical mode: the widget already re-based its Local; refresh with live lighting
             if hasattr(self, 'cube_widget') and self.cube_widget and self.cube_widget.physical_mode:
-                from .compute.ldt_physical import lighting_from_app
                 base_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
-                self.cube_widget.set_physical(base_rgb, lighting_from_app(self.app))
+                self.cube_widget.set_physical(base_rgb, self.color_manager.current_lighting())
             
             if not cm.color_lock:
                 cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
@@ -969,8 +968,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                 
                 # Physical mode: update full lighting state
                 if self.cube_widget.physical_mode:
-                    from .compute.ldt_physical import lighting_from_app
-                    lighting = lighting_from_app(self.app)
+                    lighting = self.color_manager.current_lighting()
                     base_rgb = self.app.active_local_srgb[:3] if self.app.active_local_srgb else (0.5, 0.5, 0.5)
                     self.cube_widget.set_physical(base_rgb, lighting)
                     # Also update local LCH for ring re-base
