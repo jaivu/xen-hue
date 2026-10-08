@@ -41,6 +41,13 @@ def _hue_shift_rgb(rgb, shift_degrees):
     return oklch_to_rgb(L, C, h)
 
 
+# Maximum shadow hue rotation (degrees at hue_shift_amount = 1.0). Was 15, "per spec", back when
+# _hue_shift_rgb had a swapped-tuple bug that exaggerated every shift into garbage colours. With the
+# correct rotation, 15 deg * the default amount 0.35 = 5 deg of a near-black, low-chroma shadow, which is
+# invisible (OKLab dE ~0.006). 60 matches the span of the Hue Shift Grid (+-60 deg).
+TEMP_SHIFT_MAX_DEG = 60.0
+
+
 def _compute_temp_bias(temp_k, hue_shift_amount):
     """
     Compute temperature bias for shadows based on light temperature.
@@ -57,18 +64,18 @@ def _compute_temp_bias(temp_k, hue_shift_amount):
     if hue_shift_amount <= 0.0:
         return 0.0
     
-    max_shift = 15.0  # degrees, per spec
+    max_shift = TEMP_SHIFT_MAX_DEG
     
     if temp_k < 4500:  # Warm light → cool shadows (negative hue shift toward blue)
         # Map 2000K→4500K to +15°→0° cool shift (negative)
         t = (temp_k - 2000.0) / (4500.0 - 2000.0)
         t = max(0.0, min(1.0, t))
-        shift = -max_shift * (1.0 - t)  # -15° at 2000K, 0° at 4500K
+        shift = -max_shift * (1.0 - t)  # -MAX at 2000K, 0° at 4500K
     elif temp_k > 6500:  # Cool light → warm shadows (positive hue shift toward orange)
         # Map 6500K→10000K to 0°→+15° warm shift
         t = (temp_k - 6500.0) / (10000.0 - 6500.0)
         t = max(0.0, min(1.0, t))
-        shift = max_shift * t  # 0° at 6500K, +15° at 10000K
+        shift = max_shift * t  # 0° at 6500K, +MAX at 10000K
     else:
         # Neutral zone 4500-6500K: no shift
         shift = 0.0
@@ -115,9 +122,9 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
     # hue_shift_grid_mode overrides temp-based calculation:
     # 0 = auto from temp_k, 1 = force cool shadows (☀️), 2 = neutral, 3 = force warm shadows (🌙)
     if hue_shift_grid_mode == 1:  # ☀️ Warm light → Cool shadows
-        temp_bias = -15.0 * hue_shift_amount
+        temp_bias = -TEMP_SHIFT_MAX_DEG * hue_shift_amount
     elif hue_shift_grid_mode == 3:  # 🌙 Cool light → Warm shadows
-        temp_bias = 15.0 * hue_shift_amount
+        temp_bias = TEMP_SHIFT_MAX_DEG * hue_shift_amount
     elif hue_shift_grid_mode == 2:  # ● Neutral
         temp_bias = 0.0
     else:  # 0 = auto from temperature
