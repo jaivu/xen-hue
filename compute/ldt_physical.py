@@ -1,19 +1,19 @@
-"""Physical LDT cube colour field  (drop-in for compute/ldt_physical.py).
+"""Physical LDT cube colour field (compute/ldt_physical.py).
 
-The cube is the Shading Ramp turned into a picker:
+Same layout as the reference LDT cube: the two front faces share ONE continuous map, plus a top face.
 
-    horizontal  xn in [-1, 1]  ->  t = (xn+1)/2 = key-light fraction, 0 = shadow, 1 = key-lit
-                                  (left face = darks, right face = lights)
-    vertical    yn in [-1, 1]  ->  light temperature, Hue-Shift-Grid style:
-                                  yn=-1 top  = warm light  (cool shadows -> warm highlights)
-                                  yn= 0 mid  = neutral     (== the Shading Ramp, exactly)
-                                  yn=+1 low  = cool light  (warm shadows -> cool highlights)
+  front faces   horizontal   t = (xn+1)/2 = key-light fraction (left = darks, right = lights)
+                vertical     r = cube edge coordinate, 0 at the top edge .. 1 at the bottom edge.
+                             The Local's OKLCH chroma is scaled by (1-r) BEFORE it is lit, so the top
+                             edge is exactly the Shading Ramp of the Local and the bottom edge is the
+                             lit neutral grey ramp (same S = 1 - r as the classic cube).
+  top face      temperature  the key light's colour temperature sweeps 2000 K (warm) -> 10000 K (cool)
+                             along q (mired-linear), at constant lightness (the lit t=0.75 tone), so
+                             moving across it changes ONLY the temperature, like the Temp (K) slider.
 
-Every colour is rendered by the SAME physics as the Shading / Physical ramps
-(light_radiance + ground bounce + atmosphere) from the live Lighting state, so
-changing Key/Ambient/Temp(K)/Tint/Exposure/IOR/Tonemap/material moves the cube
-exactly like it moves the ramps. A temperature (Kelvin) change reaches the cube
-through key_rgb (kelvin_to_rgb), no special case needed.
+Every colour is rendered by the same physics as the Shading / Physical ramps (light_radiance + ground
+bounce + RIM + atmosphere + the P3 widening) from the live Lighting state, so Key / Ambient / Temp /
+Tint / Exposure / IOR / Tonemap / material / RIM / P3 move the cube exactly like they move the ramps.
 
 Kernel-import rule: ALL colour math comes from compute.color_kernel.
 Kernel order trap:  rgb_to_oklch -> (L, hue_rad, C);  oklch_to_rgb(L, C, hue_rad).
@@ -21,18 +21,21 @@ Kernel order trap:  rgb_to_oklch -> (L, hue_rad, C);  oklch_to_rgb(L, C, hue_rad
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from bisect import bisect_right
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Optional, Tuple
 
+from ..geometry import UNIT_Y_MAX, UNIT_Y_MIN, EDGE_RATIO, clamp_unit, cube_coords
 from .color_kernel import (
-    light_radiance, bounce_radiance, atmospheric_perspective,
+    light_radiance, bounce_radiance, atmospheric_perspective, kelvin_to_rgb,
     rgb_to_oklch, oklch_to_rgb_clipped,
 )
 from .shading_ramp import srgb_to_p3_widened
 
 RGB = Tuple[float, float, float]
-GRID_SHIFT_DEG = 60.0     # same span as the Hue Shift Grid (color_manager.update_halftone_grid)
+T_TOP = 0.75                  # lit tone the top face shows (below the rim, above the penumbra)
+K_WARM, K_COOL = 2000.0, 10000.0   # the Temp (K) slider range
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,7 @@ class Lighting:
     depth: float = 0.0          # atmospheric perspective
     rim: float = 0.0            # RIM button: 0.6 when on (same value the Shading Ramp uses)
     to_p3: bool = False         # P3 button: widen the gamut exactly like the Shading Ramp
+    tint: float = 0.0           # Tint slider (green <-> magenta), used by the top-face Kelvin sweep
 
 
 def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
@@ -71,6 +75,7 @@ def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
         exposure_ev=app.exposure_ev, ior=app.ior, tonemap=app.tonemap_mode,
         roughness=app.surface_roughness, metallic=app.metallic, ao=app.ao_factor,
         depth=app.atmospheric_depth, rim=rim, to_p3=to_p3,
+        tint=float(getattr(app, "light_tint", 0.0)),
     )
 
 
@@ -79,13 +84,12 @@ def _lerp(a: float, b: float, t: float) -> float:
 
 
 def ramp_rgb(base: RGB, t: float, lt: Lighting) -> RGB:
-    """One Shading-Ramp sample (neutral temperature). Mirrors
-    compute.shading_ramp.build_render_ramp, per t instead of per list
-    (light + bounce + RIM + atmosphere, then the P3 widening last)."""
+    """One Shading-Ramp sample. Mirrors compute.shading_ramp.build_render_ramp, per t instead of
+    per list (light + bounce + RIM + atmosphere, then the P3 widening last)."""
     return _ramp_cached(tuple(base), t, lt)
 
 
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=8192)
 def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
     key_gain = 2.0 ** lt.exposure_ev
     col = light_radiance(base, lt.key_rgb, lt.key_i, lt.amb_rgb, lt.amb_i,
@@ -109,26 +113,43 @@ def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
     return col
 
 
-def rotate_hue(rgb: RGB, degrees: float) -> RGB:
-    """OKLCH hue rotation, L and C preserved. Positive = toward higher hue angle,
-    the same sign convention as lib_xen.hue_shift_uv. (Fixes the swapped-tuple
-    bug in shading_ramp._hue_shift_rgb: kernel order is L, hue, C.)
-    Uses oklch_to_rgb_clipped (what the colour wheel uses): no per-call gamut
-    projection, ~3x faster, identical for in-gamut colours."""
-    L, H, C = rgb_to_oklch(*rgb)
-    return oklch_to_rgb_clipped(L, C, H + math.radians(degrees))
+# ---------------------------------------------------------------- faces
+def desaturate(base: RGB, r: float) -> RGB:
+    """Scale the Local's OKLCH chroma by (1-r) at constant lightness and hue."""
+    if r <= 0.0:
+        return tuple(base)
+    L, H, C = rgb_to_oklch(*base)
+    return oklch_to_rgb_clipped(L, C * (1.0 - min(1.0, r)), H)
+
+
+def front_rgb(base: RGB, t: float, r: float, lt: Lighting) -> RGB:
+    return ramp_rgb(desaturate(base, r), t, lt)
+
+
+def kelvin_at(q: float) -> float:
+    """Top-face position q (0 = warm end, 1 = cool end) -> Kelvin, linear in mired."""
+    m = _lerp(1e6 / K_WARM, 1e6 / K_COOL, max(0.0, min(1.0, q)))
+    return 1e6 / m
+
+
+def top_rgb(base: RGB, q: float, lt: Lighting) -> RGB:
+    """Temperature face: the lit tone t=T_TOP of the Local under key light of kelvin_at(q),
+    re-lit at the lightness of the current lighting so only the temperature changes."""
+    l_ref = rgb_to_oklch(*ramp_rgb(base, T_TOP, lt))[0]
+    key = tuple(kelvin_to_rgb(kelvin_at(q), lt.tint))
+    col = ramp_rgb(base, T_TOP, replace(lt, key_rgb=key))
+    _, H, C = rgb_to_oklch(*col)
+    return oklch_to_rgb_clipped(l_ref, C, H)
 
 
 def cube_rgb(base: RGB, xn: float, yn: float, lt: Lighting) -> RGB:
-    t = max(0.0, min(1.0, (xn + 1.0) / 2.0))
-    col = ramp_rgb(base, t, lt)
-    sigma = -max(-1.0, min(1.0, yn))                      # +1 warm light ... -1 cool light
-    deg = GRID_SHIFT_DEG * (2.0 * t - 1.0) * sigma
-    if abs(deg) > 1e-9:
-        col = rotate_hue(col, deg)
+    xn, yn = clamp_unit(xn, yn)
+    face, _p, q, r = cube_coords(xn, yn)
+    col = top_rgb(base, q, lt) if face == "top" else front_rgb(base, (xn + 1.0) / 2.0, r, lt)
     return tuple(max(0.0, min(1.0, c)) for c in col)
 
 
+# ---------------------------------------------------------------- inverse (marker sync)
 def _oklab(rgb: RGB) -> Tuple[float, float, float]:
     L, H, C = rgb_to_oklch(*rgb)
     return L, C * math.cos(H), C * math.sin(H)
@@ -136,64 +157,95 @@ def _oklab(rgb: RGB) -> Tuple[float, float, float]:
 
 def nearest_position(base: RGB, rgb: RGB, lt: Lighting,
                      max_err: float = 0.03) -> Optional[Tuple[float, float, float]]:
-    """Marker sync: (xn, yn, err) of the cube point closest to `rgb`, or None when
-    the colour is not on this cube (don't snap the marker to a wrong place)."""
+    """Marker sync: (xn, yn, err) of the cube point closest to `rgb`, or None when the colour is
+    not on this cube (don't snap the marker to a wrong place)."""
     tgt = _oklab(rgb)
 
     def err(x: float, y: float) -> float:
-        a = _oklab(cube_rgb(base, x, y, lt))
-        return math.dist(a, tgt)
+        return math.dist(_oklab(cube_rgb(base, x, y, lt)), tgt)
 
     best = (1e9, 0.0, 0.0)
     for i in range(33):
         x = -1.0 + 2.0 * i / 32
+        lo, hi = -EDGE_RATIO * (2.0 - abs(x)), 1.0 - EDGE_RATIO * abs(x)
         for j in range(17):
-            y = -1.0 + 2.0 * j / 16
+            y = lo + (hi - lo) * j / 16
             e = err(x, y)
             if e < best[0]:
                 best = (e, x, y)
     e, x, y = best
-    sx, sy = 2.0 / 32, 2.0 / 16
+    sx, sy = 2.0 / 32, (UNIT_Y_MAX - UNIT_Y_MIN) / 16
     for _ in range(14):
-        cands = [(err(max(-1, min(1, x + dx * sx)), max(-1, min(1, y + dy * sy))),
-                  max(-1, min(1, x + dx * sx)), max(-1, min(1, y + dy * sy)))
-                 for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+        cands = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                cx, cy = clamp_unit(x + dx * sx, y + dy * sy)
+                cands.append((err(cx, cy), cx, cy))
         e, x, y = min(cands)
         sx, sy = sx / 2, sy / 2
     return (x, y, e) if e <= max_err else None
 
 
-# ----------------------------------------------------------------------------------
-# Fast whole-cube renderer.
-#
-# cube_rgb(base, xn, yn) = rotate_hue(ramp_rgb(t(xn)), 60*(2t-1)*sigma(yn)).
-# The expensive part (light_radiance + bounce + atmosphere) depends on xn ONLY, so it
-# is computed once per COLUMN; each pixel then costs a single oklch_to_rgb.
-# Output is identical to calling cube_rgb per pixel (see tests).
-# ----------------------------------------------------------------------------------
-def render_bgra(base: RGB, lt: Lighting, nx: int, ny: int) -> bytearray:
-    """Opaque BGRA bytes (QImage.Format_ARGB32, little-endian) for the hexagon's
-    bounding box. Pixels outside the hexagon repeat the nearest edge colour so smooth
-    scaling leaves no halo; the widget clips to the hexagon."""
-    cols = []
-    for ix in range(nx):
-        xn = -1.0 + 2.0 * (ix + 0.5) / nx
-        t = max(0.0, min(1.0, (xn + 1.0) / 2.0))
-        rgb = ramp_rgb(base, t, lt)
-        L, H, C = rgb_to_oklch(*rgb)
-        cols.append((xn, t, rgb, L, H, C))
+# ---------------------------------------------------------------- fast whole-cube render
+def _lerp1(arr, f: float) -> RGB:
+    i = max(0, min(len(arr) - 2, int(f)))
+    t = max(0.0, min(1.0, f - i))
+    a, b = arr[i], arr[i + 1]
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
 
+
+def _t_nodes(gt: int):
+    """Uniform t nodes, plus a dense band over 0.72..1.0 where the RIM ramp, the specular end and the
+    P3 gamut clamp bend fast (only for full-quality grids)."""
+    nodes = {round(i / (gt - 1), 6) for i in range(gt)}
+    if gt >= 25:
+        nodes |= {round(0.72 + 0.01 * k, 6) for k in range(29)}
+    return sorted(nodes)
+
+
+def _bilerp(nodes, i: int, w: float, fy: float) -> RGB:
+    """Interpolate the node table: along t with the precomputed (i, w), then along r with fy."""
+    j = max(0, min(len(nodes) - 2, int(fy)))
+    t = max(0.0, min(1.0, fy - j))
+    ra, rb = nodes[j], nodes[j + 1]
+    out = []
+    for k in range(3):
+        a = ra[i][k] + (ra[i + 1][k] - ra[i][k]) * w
+        b = rb[i][k] + (rb[i + 1][k] - rb[i][k]) * w
+        out.append(a + (b - a) * t)
+    return (out[0], out[1], out[2])
+
+
+def render_bgra(base: RGB, lt: Lighting, nx: int, ny: int,
+                grid: Tuple[int, int] = (33, 25)) -> bytearray:
+    """Opaque BGRA bytes (QImage.Format_ARGB32, little-endian) for the cube's bounding box
+    (xn in [-1,1], yn in [UNIT_Y_MIN, UNIT_Y_MAX]). The physics is evaluated on a (t, r) grid for the
+    front faces and a 65-sample LUT for the top face, then interpolated (the fields are smooth), so a
+    render costs ~hundreds of light_radiance calls instead of one per pixel. Pixels outside the
+    silhouette repeat the nearest edge colour; the widget clips to the silhouette."""
+    gt, gr = grid
+    ts = _t_nodes(gt)
+    nodes = [[front_rgb(base, t, j / (gr - 1), lt) for t in ts] for j in range(gr)]
+    nq = 65
+    top = [top_rgb(base, k / (nq - 1), lt) for k in range(nq)]
+    cols = []                                              # per-column (t-interval, weight)
+    for ix in range(nx):
+        t = (-1.0 + 2.0 * (ix + 0.5) / nx + 1.0) / 2.0
+        i = max(0, min(len(ts) - 2, bisect_right(ts, t) - 1))
+        cols.append((i, (t - ts[i]) / (ts[i + 1] - ts[i])))
     buf = bytearray(nx * ny * 4)
     for iy in range(ny):
-        yn0 = -1.0 + 2.0 * (iy + 0.5) / ny
-        for ix, (xn, t, rgb, L, H, C) in enumerate(cols):
-            lim = 1.0 - abs(xn) / 2.0
-            yn = max(-lim, min(lim, yn0))
-            deg = GRID_SHIFT_DEG * (2.0 * t - 1.0) * (-yn)
-            r, g, b = rgb if abs(deg) <= 1e-9 else oklch_to_rgb_clipped(L, C, H + math.radians(deg))
+        y0 = UNIT_Y_MIN + (UNIT_Y_MAX - UNIT_Y_MIN) * (iy + 0.5) / ny
+        for ix in range(nx):
+            xn, yn = clamp_unit(-1.0 + 2.0 * (ix + 0.5) / nx, y0)
+            face, _p, q, r = cube_coords(xn, yn)
+            if face == "top":
+                col = _lerp1(top, q * (nq - 1))
+            else:
+                col = _bilerp(nodes, cols[ix][0], cols[ix][1], r * (gr - 1))
             o = (iy * nx + ix) * 4
-            buf[o] = int(max(0.0, min(1.0, b)) * 255)
-            buf[o + 1] = int(max(0.0, min(1.0, g)) * 255)
-            buf[o + 2] = int(max(0.0, min(1.0, r)) * 255)
+            buf[o] = int(max(0.0, min(1.0, col[2])) * 255)
+            buf[o + 1] = int(max(0.0, min(1.0, col[1])) * 255)
+            buf[o + 2] = int(max(0.0, min(1.0, col[0])) * 255)
             buf[o + 3] = 255
     return buf

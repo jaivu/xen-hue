@@ -12,7 +12,7 @@ from .compute.ldt_physical import (
 )
 from .colormath import get_lut, oklch_to_srgb8, srgb8_to_oklch
 from .config import Config
-from .geometry import (COS30, HexLayout, clamp_unit, contains_unit)
+from .geometry import HexLayout, clamp_unit, contains_unit
 from .qt_compat import (ANTIALIAS, FMT_ARGB32, LEFT_BUTTON, NO_BRUSH, NO_PEN,
                         ODD_EVEN, ROUND_CAP, SMOOTH, QtCore, QtGui, QtWidgets,
                         Signal, event_point)
@@ -49,8 +49,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._base_rgb: tuple[float, float, float] = (0.5, 0.5, 0.5)
         self._local_lch: Optional[tuple[float, float, float]] = None  # kernel order: L, hue_rad, C
         self._marker_visible = True
-        self._phys_full_res = (64, 74)      # ~16 ms; Qt smooth-scales it up
-        self._phys_preview_res = (40, 46)
+        self._phys_full_res = (80, 71)      # cube bbox is 1.12:1; Qt smooth-scales it up
+        self._phys_preview_res = (48, 43)
 
         # Expand/collapse animation
         self._expanded = False
@@ -194,15 +194,9 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self.update()
 
     def set_temperature_k(self, temp_k: float) -> None:
-        """Set temperature in Kelvin (2000-10000). Updates X-axis position."""
-        if self._physical_mode:
-            return          # physical: x axis is the key-light fraction; Kelvin acts through key_rgb
-        temp_k = max(2000.0, min(10000.0, temp_k))
-        t = (temp_k - 2000.0) / 8000.0
-        xn = t * 2.0 - 1.0
-        self.xn = max(-1.0, min(1.0, xn))
-        self._render(self.cfg.full_res)
-        self.update()
+        """Kept for callers. The top face is a full 2000-10000 K sweep, so the Temp (K) slider does not
+        move the marker; in physical mode it reaches the cube through the key light colour."""
+        return
 
     def set_hue(self, hue: float) -> None:
         self.hue0 = hue % 360.0
@@ -226,7 +220,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
         if key == self._img_key and self._cube_img is not None:
             return                                   # nothing changed
         if self._physical_mode and self._lighting:
-            buf = render_physical_bgra(self._base_rgb, self._lighting, nx, ny)
+            grid = (17, 13) if res == self._phys_preview_res else (33, 25)
+            buf = render_physical_bgra(self._base_rgb, self._lighting, nx, ny, grid=grid)
         else:
             from . import model
             buf = model.render_bgra(self.hue0, self.cfg, nx, ny, self.lut)
@@ -234,21 +229,6 @@ class LdtCubeWidget(QtWidgets.QWidget):
         img = QtGui.QImage(self._img_keepalive, nx, ny, nx * 4, FMT_ARGB32)
         self._cube_img = img.copy()
         self._img_key = key
-
-    def _render_physical_bgra(self, nx: int, ny: int) -> bytearray:
-        """Render cube using physical lighting (per-pixel, no cache)."""
-        buf = bytearray(nx * ny * 4)
-        for iy in range(ny):
-            yn = -1.0 + 2.0 * (iy + 0.5) / ny
-            for ix in range(nx):
-                xn = -1.0 + 2.0 * (ix + 0.5) / nx
-                if not contains_unit(xn, yn):
-                    xn, yn = clamp_unit(xn, yn)
-                rgb = cube_rgb(self._base_rgb, xn, yn, self._lighting)
-                r, g, b = [int(max(0.0, min(1.0, c)) * 255) for c in rgb]
-                o = (iy * nx + ix) * 4
-                buf[o:o + 4] = bytes((b, g, r, 255))
-        return buf
 
     def _render_full(self) -> None:
         self._render(self._phys_full_res if self._physical_mode and self._lighting else self.cfg.full_res)
@@ -293,16 +273,14 @@ class LdtCubeWidget(QtWidgets.QWidget):
         clip.closeSubpath()
         p.save()
         p.setClipPath(clip)
-        target = QtCore.QRectF(lay.cx - lay.r * COS30, lay.cy - lay.r,
-                               2 * lay.r * COS30, 2 * lay.r)
-        p.drawImage(target, self._cube_img)
+        p.drawImage(QtCore.QRectF(*lay.bbox()), self._cube_img)
         p.restore()
         if self.cfg.show_edges:
             p.setBrush(NO_BRUSH)
-            p.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0, 90), 1.0))
+            p.setPen(QtGui.QPen(QtGui.QColor(25, 25, 25, 175), 1.4))   # opaque enough to hide the per-pixel face boundary
             p.drawPolygon(hexpoly)
-            for i in (5, 1, 3):
-                p.drawLine(QtCore.QPointF(*lay.center), QtCore.QPointF(*lay.vertex(i)))
+            for i in (5, 1):                  # the top face's two front edges; no seam below the corner
+                p.drawLine(QtCore.QPointF(*lay.corner), QtCore.QPointF(*lay.vertex(i)))
 
     def _paint_markers(self, p: QtGui.QPainter, lay: HexLayout) -> None:
         cfg = self.cfg

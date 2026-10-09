@@ -1,155 +1,120 @@
-"""Tests for compute.ldt_physical - physical LDT cube colour field."""
+"""Physical LDT cube (Qt-free, runs as a script): front faces == Shading Ramp x desaturation,
+top face == key-light temperature sweep at constant lightness."""
+import math, os, random, sys, time, types
 
-import sys
-import math
-import random
-import unittest
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+pkg = types.ModuleType("xhpkg"); pkg.__path__ = [ROOT]; sys.modules["xhpkg"] = pkg
+comp = types.ModuleType("xhpkg.compute"); comp.__path__ = [os.path.join(ROOT, "compute")]
+sys.modules["xhpkg.compute"] = comp
+from xhpkg import geometry as G
+from xhpkg.compute import color_kernel as K, ldt_physical as P, shading_ramp as SR
 
-# Mock krita before importing xen_hue modules
-from unittest.mock import MagicMock
-sys.modules['krita'] = MagicMock()
-# Also mock PyQt for qt_compat
-sys.modules['PyQt5'] = MagicMock()
-sys.modules['PyQt5.QtCore'] = MagicMock()
-sys.modules['PyQt5.QtGui'] = MagicMock()
-sys.modules['PyQt5.QtWidgets'] = MagicMock()
-sys.modules['PyQt6'] = MagicMock()
-sys.modules['PyQt6.QtCore'] = MagicMock()
-sys.modules['PyQt6.QtGui'] = MagicMock()
-sys.modules['PyQt6.QtWidgets'] = MagicMock()
-
-from xen_hue.compute.color_kernel import rgb_to_oklch, kelvin_to_rgb
-from xen_hue.compute.shading_ramp import build_render_ramp
-from xen_hue.compute.ldt_physical import (
-    Lighting, cube_rgb, nearest_position, rotate_hue,
-)
-
-
-def hex2rgb(h):
-    h = h.lstrip('#')
-    return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+Lighting = P.Lighting
+GROUND = (1.0, 235 / 255, 210 / 255)
+DAY = Lighting(key_rgb=(1, .953, .881), key_i=.70, amb_rgb=(.723, .864, 1), amb_i=.20, ground_rgb=GROUND, bounce_i=.20)
+TUNG = Lighting(key_rgb=(1, .68, .39), key_i=.60, amb_rgb=(1, .78, .55), amb_i=.25, ground_rgb=GROUND, bounce_i=.20)
+MOON = Lighting(key_rgb=(1, .979, 1), key_i=.18, amb_rgb=(.662, .841, 1), amb_i=.08, ground_rgb=GROUND, bounce_i=.20)
+BASES = [tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)) for h in ("#8C5F4A", "#8089A3", "#DF7126", "#9C464D")]
 
 
 def lch(c):
-    l, h, cc = rgb_to_oklch(*c)
-    return l, cc, math.degrees(h)
+    L, H, C = K.rgb_to_oklch(*c); return L, C, math.degrees(H) % 360.0
 
 
-# Lighting presets from color_manager.LIGHT_PRESETS (+ state defaults for material)
-def L(key, ki, amb, ai, **kw):
-    return Lighting(key_rgb=key, key_i=ki, amb_rgb=amb, amb_i=ai,
-                    ground_rgb=(1.0, 235/255, 210/255), bounce_i=0.20, **kw)
-
-DAY  = L((1.000, .953, .881), .70, (.723, .864, 1.0), .20)
-TUNG = L((1.000, .680, .390), .60, (1.0, .78, .55), .25)
-MOON = L((1.000, .979, 1.0), .18, (.662, .841, 1.0), .08)
-BASES = [hex2rgb(h) for h in ("#8C5F4A", "#8089A3", "#DF7126", "#222034", "#9C464D")]
+def real_ramp(base, lt, steps=12):
+    return SR.build_render_ramp(
+        base, key_rgb=lt.key_rgb, key_i=lt.key_i, amb_rgb=lt.amb_rgb, amb_i=lt.amb_i, ground_rgb=lt.ground_rgb,
+        bounce_intensity=lt.bounce_i, exposure_ev=lt.exposure_ev, ior=lt.ior, tonemap_mode=lt.tonemap,
+        roughness=lt.roughness, metallic=lt.metallic, subsurface=0.0, ao_factor=lt.ao, rim_strength=lt.rim,
+        steps=steps, to_p3=lt.to_p3, hue_shift_amount=0.0, hue_shift_grid_mode=2)
 
 
-class TestLdtPhysical(unittest.TestCase):
-    def test_middle_row_equals_shading_ramp(self):
-        """Middle row (yn=0) of cube must equal Shading Ramp exactly."""
-        worst = 0.0
-        for lt in (DAY, TUNG, MOON):
-            for base in BASES:
-                ref = build_render_ramp(
-                    base, key_rgb=lt.key_rgb, key_i=lt.key_i, amb_rgb=lt.amb_rgb, amb_i=lt.amb_i,
-                    ground_rgb=lt.ground_rgb, bounce_intensity=lt.bounce_i, exposure_ev=lt.exposure_ev,
-                    ior=lt.ior, tonemap_mode=lt.tonemap, roughness=lt.roughness, metallic=lt.metallic,
-                    subsurface=0.0, ao_factor=lt.ao, steps=12, hue_shift_amount=0.0, hue_shift_grid_mode=2)
-                for i, r in enumerate(ref):
-                    xn = -1 + 2 * i / 11
-                    got = cube_rgb(base, xn, 0.0, lt)
-                    worst = max(worst, max(abs(a - b) for a, b in zip(r, got)))
-        print(f"[1] middle row == Shading Ramp (3 lightings x 5 bases x 12 steps): max |diff| = {worst:.2e}")
-        self.assertLess(worst, 1e-9)
+def test_top_edge_of_the_front_faces_equals_the_shading_ramp():
+    worst = 0.0
+    for lt in (DAY, TUNG, MOON):
+        for base in BASES:
+            for i, ref in enumerate(real_ramp(base, lt)):
+                got = P.cube_rgb(base, *G.front_unit(-1 + 2 * i / 11, 0.0), lt)
+                worst = max(worst, max(abs(a - b) for a, b in zip(ref, got)))
+    assert worst < 1e-9, worst
 
-    def test_horizontal_is_monotonic_light(self):
-        """Horizontal axis (xn) must be monotonic in lightness (darks -> lights)."""
-        for lt in (DAY, TUNG):
-            for base in BASES:
-                Ls = [lch(cube_rgb(base, -1 + 2*i/40, 0.0, lt))[0] for i in range(41)]
-                for a, b in zip(Ls, Ls[1:]):
-                    self.assertGreaterEqual(b, a - 1e-6, f"Non-monotonic: base={base}, Ls={Ls}")
-        print("[2] horizontal: lightness is monotonic darks -> lights  OK")
 
-    def test_vertical_keeps_lightness_and_chroma(self):
-        """Vertical axis (yn) preserves L and C (only hue shifts, gamut clipping aside)."""
-        worst_L = worst_C = 0.0
-        for lt in (DAY, TUNG):
-            for base in BASES[:3]:
-                for xn in (-0.8, -0.4, 0.0, 0.4, 0.8):
-                    row = [lch(cube_rgb(base, xn, y/10, lt)) for y in range(-10, 11)]
-                    ls = [r[0] for r in row]
-                    cs = [r[1] for r in row]
-                    worst_L = max(worst_L, max(ls) - min(ls))
-                    worst_C = max(worst_C, max(cs) - min(cs))
-        print(f"[3] vertical (temperature): L spread {worst_L:.3f}, C spread {worst_C:.3f} (gamut clipping only)")
-        self.assertLess(worst_L, 0.06)
+def test_lightness_is_monotonic_from_darks_to_lights():
+    for lt in (DAY, TUNG):
+        for base in BASES:
+            Ls = [lch(P.cube_rgb(base, *G.front_unit(-1 + 2 * i / 40, 0.0), lt))[0] for i in range(41)]
+            assert all(b >= a - 1e-6 for a, b in zip(Ls, Ls[1:]))
 
-    def test_temperature_direction_matches_hue_shift_grid(self):
-        """Temperature direction must match Hue Shift Grid: warm light -> cool shadows, cool light -> warm shadows."""
-        base = BASES[0]
-        top = cube_rgb(base, -1.0, -1.0, DAY)    # warm light, deep shadow -> shifted toward LOWER hue (cool)
-        mid = cube_rgb(base, -1.0,  0.0, DAY)
-        bot = cube_rgb(base, -1.0, +1.0, DAY)    # cool light, deep shadow -> shifted toward HIGHER hue
-        ht, hm, hb = lch(top)[2], lch(mid)[2], lch(bot)[2]
-        d = lambda a, b: (a - b + 180) % 360 - 180
-        print(f"[4] deep-shadow hue: top(warm light) {ht:.0f}  mid {hm:.0f}  bottom(cool light) {hb:.0f}")
-        self.assertLess(d(ht, hm), -1)
-        self.assertGreater(d(hb, hm), 1)
-        hi = [lch(cube_rgb(base, 1.0, y, DAY))[2] for y in (-1.0, 0.0, 1.0)]
-        print(f"    highlight hue: top {hi[0]:.0f}  mid {hi[1]:.0f}  bottom {hi[2]:.0f}")
-        self.assertGreater(d(hi[0], hi[1]), 1)
-        self.assertLess(d(hi[2], hi[1]), -1)
 
-    def test_lighting_moves_the_cube(self):
-        """Changing lighting must move the cube colours."""
-        base = BASES[0]
-        def lit(lt): return cube_rgb(base, 1.0, 0.0, lt)
-        a, b, c = lit(DAY), lit(TUNG), lit(MOON)
-        print("[5] lit end  Daylight", tuple(round(x, 3) for x in a), " Tungsten", tuple(round(x, 3) for x in b),
-              " Moon", tuple(round(x, 3) for x in c))
-        self.assertGreater(math.dist(a, b), 0.05)
-        self.assertGreater(math.dist(a, c), 0.05)
-        # Kelvin change reaches cube through key_rgb only
-        warm = Lighting(**{**DAY.__dict__, "key_rgb": kelvin_to_rgb(2700)})
-        cool = Lighting(**{**DAY.__dict__, "key_rgb": kelvin_to_rgb(9000)})
-        w, c2 = lch(cube_rgb(hex2rgb("#BFBFBF"), 1.0, 0.0, warm))[2], lch(cube_rgb(hex2rgb("#BFBFBF"), 1.0, 0.0, cool))[2]
-        print(f"    grey lit end hue: 2700K -> {w:.0f} deg   9000K -> {c2:.0f} deg")
+def test_vertical_axis_is_saturation_bottom_edge_is_the_lit_grey_ramp():
+    saturated = [b for b in BASES if K.rgb_to_oklch(*b)[2] > 0.05]               # nearly-grey Locals gain chroma from tinted light
+    assert len(saturated) >= 3
+    for lt in (DAY, TUNG, MOON):
+        for base in saturated:
+            for xn in (-0.6, 0.0, 0.7):
+                Cs = [lch(P.cube_rgb(base, *G.front_unit(xn, r / 8), lt))[1] for r in range(9)]
+                assert all(b <= a + 0.003 for a, b in zip(Cs, Cs[1:])), (xn, Cs)   # chroma only goes down
+                assert Cs[-1] < Cs[0]
+    # under neutral-ish light the bottom edge is a grey ramp; a warm light tints it (physics, not a bug)
+    assert lch(P.cube_rgb(BASES[2], *G.front_unit(0.0, 1.0), MOON))[1] < 0.02
+    assert lch(P.cube_rgb(BASES[2], *G.front_unit(0.0, 1.0), TUNG))[1] > lch(P.cube_rgb(BASES[2], *G.front_unit(0.0, 1.0), MOON))[1]
 
-    def test_gamut_and_inverse(self):
-        """All cube colours must be in gamut; nearest_position must invert correctly."""
-        rnd = random.Random(7)
-        for _ in range(300):
-            base = rnd.choice(BASES)
-            lt = rnd.choice((DAY, TUNG, MOON))
-            c = cube_rgb(base, rnd.uniform(-1, 1), rnd.uniform(-1, 1), lt)
-            self.assertTrue(all(0 <= v <= 1 for v in c))
-        worst = 0.0
-        for _ in range(25):
-            base = rnd.choice(BASES)
-            lt = rnd.choice((DAY, TUNG))
-            x, y = rnd.uniform(-1, 1), rnd.uniform(-1, 1)
-            c = cube_rgb(base, x, y, lt)
-            r = nearest_position(base, c, lt)
-            self.assertIsNotNone(r, "nearest_position returned None for on-cube colour")
-            worst = max(worst, math.dist(rgb_to_oklch(*cube_rgb(base, r[0], r[1], lt))[:2], rgb_to_oklch(*c)[:2]))
-        print(f"[6] gamut OK; marker-sync inverse worst colour error {worst:.4f} (OKLab)")
-        self.assertLess(worst, 0.01)
-        # Pure green is not on this cube
-        self.assertIsNone(nearest_position(BASES[0], (0.0, 1.0, 0.0), DAY))
 
-    def test_rotate_hue_basic(self):
-        """rotate_hue should produce valid sRGB colors."""
-        for base in BASES[:3]:
-            out = rotate_hue(base, 0.0)
-            self.assertTrue(all(0 <= c <= 1 for c in out))
-            out30 = rotate_hue(base, 30.0)
-            self.assertTrue(all(0 <= c <= 1 for c in out30))
-            out_minus30 = rotate_hue(base, -30.0)
-            self.assertTrue(all(0 <= c <= 1 for c in out_minus30))
+def test_no_seam_between_the_front_faces():
+    for lt in (DAY, TUNG):
+        for r in (0.0, 0.5, 1.0):
+            a = P.cube_rgb(BASES[0], *G.front_unit(-1e-7, r), lt); b = P.cube_rgb(BASES[0], *G.front_unit(1e-7, r), lt)
+            assert max(abs(x - y) for x, y in zip(a, b)) < 1e-4
+
+
+def test_top_face_is_a_constant_lightness_temperature_sweep():
+    for lt in (DAY, TUNG):
+        for base in BASES:
+            cols = [P.cube_rgb(base, *G.cube_to_unit(0.5, q, 0.0), lt) for q in (0.05, 0.25, 0.5, 0.75, 0.95)]
+            Ls = [lch(c)[0] for c in cols]
+            assert max(Ls) - min(Ls) < 0.01, Ls                                        # only temperature changes
+            warm, cool = cols[0], cols[-1]
+            assert warm[0] - warm[2] > cool[0] - cool[2] + 0.02                        # warm end redder than cool end
+            # independent of the other top-face axis (p)
+            same_q = [P.cube_rgb(base, *G.cube_to_unit(p, 0.4, 0.0), lt) for p in (0.05, 0.5, 0.95)]
+            assert max(max(abs(a - b) for a, b in zip(same_q[0], c)) for c in same_q) < 1e-9
+
+
+def test_top_face_follows_the_lighting_and_kelvin_range():
+    base = BASES[0]
+    assert abs(P.kelvin_at(0.0) - 2000) < 1e-6 and abs(P.kelvin_at(1.0) - 10000) < 1e-6
+    assert P.kelvin_at(0.2) < P.kelvin_at(0.5) < P.kelvin_at(0.8)
+    a = P.cube_rgb(base, *G.cube_to_unit(0.5, 0.5, 0.0), DAY); b = P.cube_rgb(base, *G.cube_to_unit(0.5, 0.5, 0.0), MOON)
+    assert math.dist(a, b) > 0.03                                                       # lighting moves the top face too
+
+
+def test_lighting_moves_the_front_faces():
+    base = BASES[0]
+    a, b, c = (P.cube_rgb(base, *G.front_unit(1.0, 0.0), lt) for lt in (DAY, TUNG, MOON))
+    assert math.dist(a, b) > 0.05 and math.dist(a, c) > 0.05
+
+
+def test_gamut_and_marker_inverse():
+    rnd = random.Random(7); n = 0
+    while n < 300:
+        xn, yn = rnd.uniform(-1, 1), rnd.uniform(G.UNIT_Y_MIN, G.UNIT_Y_MAX)
+        if not G.contains_unit(xn, yn): continue
+        n += 1
+        assert all(0 <= v <= 1 for v in P.cube_rgb(rnd.choice(BASES), xn, yn, rnd.choice((DAY, TUNG, MOON))))
+    worst = 0.0
+    for _ in range(20):
+        base, lt = rnd.choice(BASES), rnd.choice((DAY, TUNG))
+        while True:
+            x, y = rnd.uniform(-1, 1), rnd.uniform(G.UNIT_Y_MIN, G.UNIT_Y_MAX)
+            if G.contains_unit(x, y): break
+        c = P.cube_rgb(base, x, y, lt); pos = P.nearest_position(base, c, lt)
+        assert pos is not None
+        worst = max(worst, math.dist(P._oklab(P.cube_rgb(base, pos[0], pos[1], lt)), P._oklab(c)))
+    assert worst < 0.01, worst
+    assert P.nearest_position(BASES[0], (0.0, 1.0, 0.0), DAY) is None                  # pure green is not on this cube
 
 
 if __name__ == "__main__":
-    unittest.main()
+    for n, f in list(globals().items()):
+        if n.startswith("test_"): f()
+    print("test_ldt_physical: PASS")

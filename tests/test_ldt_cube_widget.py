@@ -84,6 +84,39 @@ def test_rim_and_p3_toggles_rerender_the_cube():
     assert w._cube_img == before
 
 
+def test_top_face_is_temperature_in_both_modes():
+    from xhpkg import model, geometry as G
+    from xhpkg.compute.ldt_physical import cube_rgb as _cube
+    # classic: constant lightness, colour depends on q only, warm end greyer than the cool end
+    w = LdtCubeWidget(); w.resize(420, 420); w.show(); w.hue0 = 253.0
+    got = []; w.colorPicked.connect(got.append); lay = w._layout()
+    cols = {}
+    for q in (0.1, 0.9):
+        for p in (0.2, 0.8):
+            click(w, "cube", lay.from_unit(*G.cube_to_unit(p, q, 0.0)))
+            assert G.face_of_unit(w.xn, w.yn) == "top"
+            cols[(q, p)] = got[-1].name()
+            exp = QtGui.QColor(*model.to_rgb8(model.sample(w.xn, w.yn, w.hue0, w.cfg, w.lut))).name()
+            assert got[-1].name() == exp
+    assert cols[(0.1, 0.2)] == cols[(0.1, 0.8)] and cols[(0.9, 0.2)] == cols[(0.9, 0.8)]   # p does not matter
+    assert cols[(0.1, 0.2)] != cols[(0.9, 0.2)]                                              # q does
+    # physical: painted colour == what the cube shows, and the warm end is redder than the cool end
+    w2 = make(); got2 = []; w2.colorPicked.connect(got2.append); lay2 = w2._layout()
+    for q in (0.1, 0.9):
+        click(w2, "cube", lay2.from_unit(*G.cube_to_unit(0.5, q, 0.0)))
+        assert got2[-1].name() == QtGui.QColor.fromRgbF(*_cube(w2._base_rgb, w2.xn, w2.yn, LT)).name()
+    warm, cool = got2[0], got2[1]
+    assert warm.red() - warm.blue() > cool.red() - cool.blue()
+
+
+def test_temp_slider_does_not_move_the_marker():
+    for physical in (False, True):
+        w = make() if physical else LdtCubeWidget()
+        w.xn, w.yn = 0.3, 0.2
+        w.set_temperature_k(2500.0); w.set_temperature_k(9000.0)
+        assert (w.xn, w.yn) == (0.3, 0.2)
+
+
 def test_no_redundant_renders_and_temperature_noop():
     w = make(); img = w._cube_img
     w.set_physical(BASE, LT)                    # identical state -> cache hit, same image object
