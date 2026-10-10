@@ -7,9 +7,12 @@ Same layout as the reference LDT cube: the two front faces share ONE continuous 
                              The Local's OKLCH chroma is scaled by (1-r) BEFORE it is lit, so the top
                              edge is exactly the Shading Ramp of the Local and the bottom edge is the
                              lit neutral grey ramp (same S = 1 - r as the classic cube).
-  top face      temperature  the key light's colour temperature sweeps 2000 K (warm) -> 10000 K (cool)
-                             along q (mired-linear), at constant lightness (the lit t=0.75 tone), so
-                             moving across it changes ONLY the temperature, like the Temp (K) slider.
+  top face      temperature  RELATIVE to the scene lighting. The middle of the face (q = 0.5) is exactly the
+                             current lighting; the left is warmer and the right cooler than the current
+                             Temp (K) by up to TOP_SPAN_MIRED (mired-linear), at constant lightness (the
+                             lit t=0.75 tone). Moving the Temp (K) slider / choosing a preset moves the
+                             whole sweep, so the top face always answers "what if my light were warmer
+                             or cooler than it is now?".
 
 Every colour is rendered by the same physics as the Shading / Physical ramps (light_radiance + ground
 bounce + RIM + atmosphere + the P3 widening) from the live Lighting state, so Key / Ambient / Temp /
@@ -35,7 +38,8 @@ from .shading_ramp import srgb_to_p3_widened
 
 RGB = Tuple[float, float, float]
 T_TOP = 0.75                  # lit tone the top face shows (below the rim, above the penumbra)
-K_WARM, K_COOL = 2000.0, 10000.0   # the Temp (K) slider range
+TOP_SPAN_MIRED = 120.0        # how far the top face sweeps to each side of the current Temp (K)
+K_MIN, K_MAX = 1500.0, 20000.0   # the sweep never leaves this range (kelvin_to_rgb is valid 1000-40000)
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,7 @@ class Lighting:
     rim: float = 0.0            # RIM button: 0.6 when on (same value the Shading Ramp uses)
     to_p3: bool = False         # P3 button: widen the gamut exactly like the Shading Ramp
     tint: float = 0.0           # Tint slider (green <-> magenta), used by the top-face Kelvin sweep
+    temp_k: float = 5500.0      # current Temp (K) slider value: the centre of the top-face sweep
 
 
 def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
@@ -76,6 +81,7 @@ def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
         roughness=app.surface_roughness, metallic=app.metallic, ao=app.ao_factor,
         depth=app.atmospheric_depth, rim=rim, to_p3=to_p3,
         tint=float(getattr(app, "light_tint", 0.0)),
+        temp_k=float(getattr(app, "light_temp_k", 5500.0)),
     )
 
 
@@ -126,18 +132,31 @@ def front_rgb(base: RGB, t: float, r: float, lt: Lighting) -> RGB:
     return ramp_rgb(desaturate(base, r), t, lt)
 
 
-def kelvin_at(q: float) -> float:
-    """Top-face position q (0 = warm end, 1 = cool end) -> Kelvin, linear in mired."""
-    m = _lerp(1e6 / K_WARM, 1e6 / K_COOL, max(0.0, min(1.0, q)))
-    return 1e6 / m
+def kelvin_at(q: float, temp_k: float) -> float:
+    """Top-face position q (0 = warm end, 0.5 = the current Temp (K), 1 = cool end) -> Kelvin,
+    linear in mired and clamped to [K_MIN, K_MAX]."""
+    q = max(0.0, min(1.0, q))
+    m = 1e6 / max(1.0, temp_k) + TOP_SPAN_MIRED * (1.0 - 2.0 * q)
+    return 1e6 / max(1e6 / K_MAX, min(1e6 / K_MIN, m))
+
+
+def _swept_key(lt: Lighting, q: float) -> RGB:
+    """The current key light shifted warmer/cooler by the colour ratio between kelvin_at(q) and the
+    current Temp (K). Relative on purpose: at q = 0.5 the ratio is 1, so the middle of the top face is
+    EXACTLY the current lighting even if the key colour came from a preset or a custom pick."""
+    now = kelvin_to_rgb(lt.temp_k, lt.tint)
+    sweep = kelvin_to_rgb(kelvin_at(q, lt.temp_k), lt.tint)
+    key = [c * (w + 1e-3) / (n + 1e-3) for c, w, n in zip(lt.key_rgb, sweep, now)]
+    peak = max(key) or 1.0
+    scale = max(lt.key_rgb) / peak                     # keep the key light's brightness
+    return tuple(min(1.0, c * scale) for c in key)
 
 
 def top_rgb(base: RGB, q: float, lt: Lighting) -> RGB:
-    """Temperature face: the lit tone t=T_TOP of the Local under key light of kelvin_at(q),
-    re-lit at the lightness of the current lighting so only the temperature changes."""
+    """Temperature face: the lit tone t=T_TOP of the Local under the current key light shifted
+    warmer/cooler by q, re-lit at the lightness of the current lighting so only the temperature changes."""
     l_ref = rgb_to_oklch(*ramp_rgb(base, T_TOP, lt))[0]
-    key = tuple(kelvin_to_rgb(kelvin_at(q), lt.tint))
-    col = ramp_rgb(base, T_TOP, replace(lt, key_rgb=key))
+    col = ramp_rgb(base, T_TOP, replace(lt, key_rgb=_swept_key(lt, q)))
     _, H, C = rgb_to_oklch(*col)
     return oklch_to_rgb_clipped(l_ref, C, H)
 

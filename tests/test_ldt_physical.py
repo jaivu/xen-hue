@@ -80,12 +80,38 @@ def test_top_face_is_a_constant_lightness_temperature_sweep():
             assert max(max(abs(a - b) for a, b in zip(same_q[0], c)) for c in same_q) < 1e-9
 
 
-def test_top_face_follows_the_lighting_and_kelvin_range():
-    base = BASES[0]
-    assert abs(P.kelvin_at(0.0) - 2000) < 1e-6 and abs(P.kelvin_at(1.0) - 10000) < 1e-6
-    assert P.kelvin_at(0.2) < P.kelvin_at(0.5) < P.kelvin_at(0.8)
-    a = P.cube_rgb(base, *G.cube_to_unit(0.5, 0.5, 0.0), DAY); b = P.cube_rgb(base, *G.cube_to_unit(0.5, 0.5, 0.0), MOON)
-    assert math.dist(a, b) > 0.03                                                       # lighting moves the top face too
+def _slider(k, base_lt=DAY):
+    """What the Temp (K) slider does: it sets the key light colour AND the current temperature."""
+    return Lighting(**{**base_lt.__dict__, "key_rgb": tuple(K.kelvin_to_rgb(k)), "temp_k": float(k)})
+
+
+def test_top_face_middle_is_exactly_the_current_lighting():
+    """q = 0.5 is the scene lighting itself, even when the key colour comes from a preset / custom pick."""
+    for lt in (DAY, TUNG, MOON, _slider(2700), _slider(9000)):
+        for base in BASES:
+            mid = P.cube_rgb(base, *G.cube_to_unit(0.5, 0.5, 0.0), lt)
+            ref = tuple(max(0.0, min(1.0, c)) for c in P.ramp_rgb(base, P.T_TOP, lt))
+            assert max(abs(a - b) for a, b in zip(mid, ref)) < 1e-5
+
+
+def test_top_face_sweep_follows_the_temp_slider_and_stays_warm_to_cool():
+    base = BASES[0]; mids = []
+    for k in (2700, 5500, 9000):
+        lt = _slider(k)
+        warm, mid, cool = (P.cube_rgb(base, *G.cube_to_unit(0.5, q, 0.0), lt) for q in (0.05, 0.5, 0.95))
+        mids.append(mid)
+        assert warm[0] - warm[2] > cool[0] - cool[2] + 0.02            # warm end is redder at EVERY temperature
+        assert math.dist(warm, cool) > 0.04                            # and the sweep is clearly visible
+    assert math.dist(mids[0], mids[1]) > 0.03 and math.dist(mids[1], mids[2]) > 0.01    # the slider moves it
+
+
+def test_kelvin_at_is_centred_monotonic_and_clamped():
+    for k in (2000, 2700, 5500, 7000, 10000):
+        assert abs(P.kelvin_at(0.5, k) - k) < 1e-6
+        ks = [P.kelvin_at(q / 8, k) for q in range(9)]
+        assert all(b >= a - 1e-9 for a, b in zip(ks, ks[1:]))        # warm -> cool (a plateau is allowed where K_MAX clamps)
+        assert ks[0] < ks[4] and ks[4] < ks[8]                         # and it really sweeps
+        assert P.K_MIN - 1e-6 <= P.kelvin_at(0.0, k) and P.kelvin_at(1.0, k) <= P.K_MAX + 1e-6
 
 
 def test_lighting_moves_the_front_faces():
