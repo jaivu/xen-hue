@@ -10,7 +10,6 @@ from .qt_compat import (QtWidgets, QtGui, QtCore, Qt, QTimer, QEvent,
 QWidget = QtWidgets.QWidget
 QVBoxLayout = QtWidgets.QVBoxLayout
 QHBoxLayout = QtWidgets.QHBoxLayout
-QScrollArea = QtWidgets.QScrollArea
 
 from krita import Krita, DockWidget
 
@@ -19,6 +18,7 @@ from .ldt_cube_widget import LdtCubeWidget
 from .color_manager import ColorManager, VALUE_NUDGE_STEP
 from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
+from .ui.smooth_scroll import SmoothScrollArea, ScrollRouter
 from .core.utils import q_to_managed_color
 from .prof import P as _P
 from .anim_prof import anim as _anim
@@ -29,62 +29,6 @@ import os
 # constants
 PLUGIN_NAME = "Xen-Hue by Jaivu Gee"
 sync_interval = 30
-
-
-class SmoothScrollArea(QScrollArea):
-    """QScrollArea with smooth animated scrolling and bounce at bounds."""
-
-    SCROLL_DURATION = 250
-    BOUNCE_DURATION = 350
-    OVERSHOOT = 40
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._anim = None
-
-    def wheelEvent(self, event):
-        try:
-            if self._anim is not None:
-                self._anim.stop()
-                self._anim = None
-
-            sb = self.verticalScrollBar()
-            if sb is None:
-                super().wheelEvent(event)
-                return
-
-            delta = event.angleDelta().y()
-            steps = -delta / 120.0
-            target = int(sb.value() + steps * sb.singleStep() * 3)
-
-            try:
-                out_cubic = QEasingCurve.Type.OutCubic
-                out_elastic = QEasingCurve.Type.OutElastic
-            except AttributeError:
-                out_cubic = QEasingCurve.Type.OutCubic
-                out_elastic = QEasingCurve.Type.OutElastic
-
-            if target < 0:
-                self._animate(sb, sb.value(), 0, out_elastic, self.BOUNCE_DURATION)
-            elif target > sb.maximum():
-                self._animate(sb, sb.value(), sb.maximum(), out_elastic, self.BOUNCE_DURATION)
-            else:
-                self._animate(sb, sb.value(), target, out_cubic, self.SCROLL_DURATION)
-
-        except Exception:
-            import traceback as _tbXHP
-            _tbXHP.print_exc()
-    def _animate(self, sb, start, end, easing, duration):
-        self._anim = QPropertyAnimation(sb, b"value")
-        self._anim.setDuration(duration)
-        self._anim.setStartValue(start)
-        self._anim.setEndValue(end)
-        self._anim.setEasingCurve(easing)
-        self._anim.finished.connect(self._on_anim_done)
-        self._anim.start()
-
-    def _on_anim_done(self):
-        self._anim = None
 
 
 class ZenDocker(DockWidget):
@@ -123,6 +67,17 @@ class ZenDocker(DockWidget):
                     eng.restore_fg()
                     eng._disconnect_painting_signals()
                     eng.stop()
+            except Exception:
+                pass
+            try:
+                r = getattr(self, "_scroll_router", None)
+                if r is not None:
+                    QtWidgets.QApplication.instance().removeEventFilter(r)
+                    self._scroll_router = None
+                sa = getattr(self, "scroll_area", None)
+                if sa is not None:
+                    sa._stop_anim()
+                    sa._inertia_timer.stop()
             except Exception:
                 pass
             try:
@@ -722,6 +677,15 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 """)
         self._right_expanded = True
         self.scroll_area.viewport().installEventFilter(self)
+
+        # 3DCoat-style wheel: plain wheel anywhere scrolls the panel (with
+        # inertia); modifier wheel stays with the widget under the cursor.
+        # LMB+drag on empty background grab-scrolls the panel.
+        self._scroll_router = None
+        _qapp = QtWidgets.QApplication.instance()
+        if _qapp is not None:
+            self._scroll_router = ScrollRouter(self.scroll_area, (self, self.widget))
+            _qapp.installEventFilter(self._scroll_router)
 
         # Reparent floating notification to dock widget (centers over entire dock)
         self.color_manager._notif.setParent(self)

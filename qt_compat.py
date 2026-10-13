@@ -82,3 +82,7 @@ QFontMetrics = QtGui.QFontMetrics
 def event_point(e):
     """Mouse position as QPointF in widget coords, on both Qt versions."""
     return e.position() if hasattr(e, "position") else e.localPos()
+
+def global_pos(e):
+    """Global mouse position as QPointF, on both Qt versions."""
+    return e.globalPosition() if hasattr(e, "globalPosition") else e.globalPos()

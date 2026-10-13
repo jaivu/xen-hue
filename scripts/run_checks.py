@@ -35,6 +35,7 @@ CHECKS = [
     ("ldt render",       ["python3", "tests/test_ldt_physical_render.py"]),
     ("ldt widget",       ["python3", "tests/test_ldt_cube_widget.py"]),
     ("hue shift modes",  ["python3", "tests/test_shading_ramp_hue_shift.py"]),
+    ("smooth scroll",    ["python3", "tests/test_smooth_scroll.py"]),
 ]
 
 
