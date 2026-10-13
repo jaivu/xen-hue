@@ -42,20 +42,21 @@ _INTERACTIVE_TYPES = tuple(
     getattr(QtWidgets, n) for n in (
         "QAbstractButton", "QAbstractSlider", "QAbstractSpinBox", "QComboBox",
         "QLineEdit", "QTextEdit", "QPlainTextEdit", "QAbstractItemView",
-        "QAbstractScrollArea", "QSplitter", "QMenu",
+        "QAbstractScrollArea", "QSplitter", "QMenu", "QDockWidget",
     ) if hasattr(QtWidgets, n)
 )
 
 
 def wheel_pixels(event, single_step):
     """Scrollbar delta for a QWheelEvent (positive = scroll down / bigger value)."""
+    # Touchpads can report both deltas: use their precise pixel movement.
+    pixels = event.pixelDelta()
+    if not pixels.isNull():
+        return -float(pixels.y())
     delta = event.angleDelta().y()
     if delta:
         return (-delta / 120.0) * single_step * 3
-    try:
-        return -float(event.pixelDelta().y())
-    except Exception:
-        return 0.0
+    return 0.0
 
 
 def is_interactive(widget):

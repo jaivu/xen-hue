@@ -72,8 +72,9 @@ class ZenDocker(DockWidget):
             try:
                 r = getattr(self, "_scroll_router", None)
                 if r is not None:
-                    QtWidgets.QApplication.instance().removeEventFilter(r)
-                    self._scroll_router = None
+                    # Closing a dock hides it; keep routing for when it reopens.
+                    # Qt removes the filter when its scroll-area parent dies.
+                    r._cancel_drag("dock-close")
                 sa = getattr(self, "scroll_area", None)
                 if sa is not None:
                     sa._stop_anim()
