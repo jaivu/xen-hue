@@ -6,7 +6,11 @@ Handles the color rendering pipeline and color mix computation.
 try:
     from ..lib_xen import hue_shift_uv, to_hsv
 except ImportError:
-    to_hsv = None
+    import colorsys
+
+    def to_hsv(rgb):
+        return colorsys.rgb_to_hsv(*rgb)
+
     def hue_shift_uv(rgb, h):
         return rgb
 
@@ -104,6 +108,7 @@ class ColorEngine:
             self.state.bounce_intensity,
             self.state.shadow_chroma_compression,
             self.state.highlight_expansion,
+            self.state.atmospheric_depth,
         )
         
         cached_result, cached_key = self.state.get_color_mix_cache()
@@ -149,7 +154,6 @@ class ColorEngine:
             (r, g, b), ground_rgb, self.state.bounce_intensity,
             exposure=key_gain, tone_mode=tone_mode,
         )
-        bounce_color = self._color_like(managed_color, (bo_r, bo_g, bo_b, a))
 
         # ── Shadow ────────────────────────────────────────────────────────────
         # Ambient-only irradiance (no key reaches the shadow side); AO blocks it.
@@ -201,7 +205,18 @@ class ColorEngine:
                              * self.state.subsurface_scattering * 20.0)
                 sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), sss_shift)
 
+        # ── Atmospheric depth ─────────────────────────────────────────────────
+        # Veils the finished shadow and bounce toward the ambient colour, like
+        # the ramps' haze; base and illuminated stay clear. Applied last so it
+        # sits on top of the lift/hue-shift, and clamped with the ramps at 85%.
+        depth = float(getattr(self.state, "atmospheric_depth", 0.0))
+        if depth > 0.0:
+            haze = min(depth, 0.85)
+            sh_r, sh_g, sh_b = atmospheric_perspective((sh_r, sh_g, sh_b), amb_rgb, haze)
+            bo_r, bo_g, bo_b = atmospheric_perspective((bo_r, bo_g, bo_b), amb_rgb, haze)
+
         shadow_color = self._color_like(managed_color, (sh_r, sh_g, sh_b, a))
+        bounce_color = self._color_like(managed_color, (bo_r, bo_g, bo_b, a))
 
         base_color = self._color_like(managed_color, (r, g, b, a))
         result = (base_color, illuminated_color, shadow_color, bounce_color)

@@ -29,6 +29,7 @@ CHECKS = [
     ("perceptual amp",   ["python3", "tests/perceptual_amplitude_audit.py"]),
     ("reconciliation",   ["python3", "tests/reconciliation_audit.py"]),
     ("visual distinct",  ["python3", "tests/visual_distinctiveness_audit.py"]),
+    ("color engine",     ["python3", "tests/test_color_engine_standalone.py"]),
     ("ldt geometry",     ["python3", "tests/test_ldt_geometry.py"]),
     ("ldt model",        ["python3", "tests/test_ldt_model.py"]),
     ("ldt physical",     ["python3", "tests/test_ldt_physical.py"]),

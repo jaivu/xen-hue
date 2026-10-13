@@ -34,7 +34,7 @@ from .color_kernel import (
     light_radiance, bounce_radiance, atmospheric_perspective, kelvin_to_rgb,
     rgb_to_oklch, oklch_to_rgb_clipped,
 )
-from .shading_ramp import srgb_to_p3_widened
+from .shading_ramp import srgb_to_p3_widened, hue_shift_rgb, shadow_hue_shift_deg
 
 RGB = Tuple[float, float, float]
 T_TOP = 0.75                  # lit tone the top face shows (below the rim, above the penumbra)
@@ -62,6 +62,8 @@ class Lighting:
     to_p3: bool = False         # P3 button: widen the gamut exactly like the Shading Ramp
     tint: float = 0.0           # Tint slider (green <-> magenta), used by the top-face Kelvin sweep
     temp_k: float = 5500.0      # current Temp (K) slider value: the centre of the top-face sweep
+    hue_shift_amount: float = 0.0   # Hue Shift Grid strength (same value the Shading Ramp reads)
+    hue_shift_grid_mode: int = 0    # 0=auto from temp, 1=☀️ cool shadows, 2=● neutral, 3=🌙 warm shadows
 
 
 def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
@@ -82,6 +84,8 @@ def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
         depth=app.atmospheric_depth, rim=rim, to_p3=to_p3,
         tint=float(getattr(app, "light_tint", 0.0)),
         temp_k=float(getattr(app, "light_temp_k", 5500.0)),
+        hue_shift_amount=float(getattr(app, "hue_shift_amount", 0.0)),
+        hue_shift_grid_mode=int(getattr(app, "hue_shift_grid_mode", 0)),
     )
 
 
@@ -102,6 +106,11 @@ def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
                          t, 1.0, lt.roughness, lt.metallic, lt.ao,
                          key_gain=key_gain, ior=lt.ior, tone_mode=lt.tonemap,
                          spec_extra=0.0)
+    # Shadow hue shift, same math and position in the chain as shading_ramp.build_render_ramp:
+    # strongest at t=0, gone by t=0.5, before bounce/rim/atmosphere so both stay identical.
+    temp_bias = shadow_hue_shift_deg(lt.temp_k, lt.hue_shift_amount, lt.hue_shift_grid_mode)
+    if temp_bias != 0.0 and t < 0.5:
+        col = hue_shift_rgb(col, temp_bias * (1.0 - (t / 0.5)))
     if 0.1 <= t < 0.7:                                    # ground bounce in the penumbra
         bcol = bounce_radiance(base, lt.ground_rgb, lt.bounce_i,
                                exposure=key_gain, tone_mode=lt.tonemap)

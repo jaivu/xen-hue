@@ -42,6 +42,9 @@ def _hue_shift_rgb(rgb, shift_degrees):
     return oklch_to_rgb(L, C, h)
 
 
+hue_shift_rgb = _hue_shift_rgb      # public alias (used by compute.ldt_physical)
+
+
 # Maximum shadow hue rotation (degrees at hue_shift_amount = 1.0). Was 15, "per spec", back when
 # _hue_shift_rgb had a swapped-tuple bug that exaggerated every shift into garbage colours. With the
 # correct rotation, 15 deg * the default amount 0.35 = 5 deg of a near-black, low-chroma shadow, which is
@@ -84,6 +87,21 @@ def _compute_temp_bias(temp_k, hue_shift_amount):
     return shift * hue_shift_amount
 
 
+def shadow_hue_shift_deg(temp_k, hue_shift_amount, hue_shift_grid_mode):
+    """Shared shadow hue-shift in OKLCH degrees (Shading Ramp + Physical LDT cube).
+
+    hue_shift_grid_mode overrides the temp-based calculation:
+    0 = auto from temp_k, 1 = ☀️ force cool shadows, 2 = ● neutral, 3 = 🌙 force warm shadows.
+    """
+    if hue_shift_grid_mode == 1:              # ☀️ warm light -> cool shadows
+        return -TEMP_SHIFT_MAX_DEG * hue_shift_amount
+    if hue_shift_grid_mode == 3:              # 🌙 cool light -> warm shadows
+        return TEMP_SHIFT_MAX_DEG * hue_shift_amount
+    if hue_shift_grid_mode == 2:              # ● neutral
+        return 0.0
+    return _compute_temp_bias(temp_k, hue_shift_amount)   # 0 = auto from temp
+
+
 def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
                       ground_rgb, bounce_intensity, exposure_ev, ior,
                       tonemap_mode, roughness, metallic, subsurface, ao_factor,
@@ -119,17 +137,9 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
     if steps < 2:
         steps = 2
 
-    # Compute temperature bias for shadows
-    # hue_shift_grid_mode overrides temp-based calculation:
-    # 0 = auto from temp_k, 1 = force cool shadows (☀️), 2 = neutral, 3 = force warm shadows (🌙)
-    if hue_shift_grid_mode == 1:  # ☀️ Warm light → Cool shadows
-        temp_bias = -TEMP_SHIFT_MAX_DEG * hue_shift_amount
-    elif hue_shift_grid_mode == 3:  # 🌙 Cool light → Warm shadows
-        temp_bias = TEMP_SHIFT_MAX_DEG * hue_shift_amount
-    elif hue_shift_grid_mode == 2:  # ● Neutral
-        temp_bias = 0.0
-    else:  # 0 = auto from temperature
-        temp_bias = _compute_temp_bias(temp_k, hue_shift_amount)
+    # Shared with compute.ldt_physical: the cube's front faces must hue-shift
+    # exactly like this ramp, so both call the same bias calculation.
+    temp_bias = shadow_hue_shift_deg(temp_k, hue_shift_amount, hue_shift_grid_mode)
 
     key_gain = 2.0 ** exposure_ev
     spec_extra = 0.0

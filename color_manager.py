@@ -2966,6 +2966,7 @@ class ColorManager(QWidget):
                         self.app.shadow_chroma_compression,
                         self.app.highlight_expansion,
                         self.app.value_range_mode,
+                        self.app.atmospheric_depth,
                     )
                     if _sig == _prev_sig:
                         return
@@ -3056,6 +3057,7 @@ class ColorManager(QWidget):
                         self.app.shadow_chroma_compression,
                         self.app.highlight_expansion,
                         self.app.value_range_mode,
+                        self.app.atmospheric_depth,
                     )
                 except Exception:
                     pass

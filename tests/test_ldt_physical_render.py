@@ -23,7 +23,8 @@ def _real_ramp(base, lt, steps=12):
         base, key_rgb=lt.key_rgb, key_i=lt.key_i, amb_rgb=lt.amb_rgb, amb_i=lt.amb_i, ground_rgb=lt.ground_rgb,
         bounce_intensity=lt.bounce_i, exposure_ev=lt.exposure_ev, ior=lt.ior, tonemap_mode=lt.tonemap,
         roughness=lt.roughness, metallic=lt.metallic, subsurface=0.0, ao_factor=lt.ao, rim_strength=lt.rim,
-        steps=steps, to_p3=lt.to_p3, hue_shift_amount=0.0, hue_shift_grid_mode=2)
+        steps=steps, to_p3=lt.to_p3, atmospheric_depth=lt.depth, temp_k=lt.temp_k,
+        hue_shift_amount=lt.hue_shift_amount, hue_shift_grid_mode=lt.hue_shift_grid_mode)
 
 
 def exact(base, lt, nx, ny):
@@ -51,6 +52,24 @@ def test_top_edge_equals_shading_ramp_with_rim_and_p3():
     assert worst < 1e-9, worst
 
 
+def test_shadow_modes_match_ramp_and_invalidate_render_cache():
+    for temp in (2700.0, 5500.0, 9000.0):
+        for amount in (0.0, 0.35, 1.0):
+            images = []
+            for mode in (0, 1, 2, 3):
+                lt = _with(DAY, temp_k=temp, hue_shift_amount=amount, hue_shift_grid_mode=mode,
+                           rim=0.6, to_p3=True)
+                for base in BASES:
+                    for i, ref in enumerate(_real_ramp(base, lt)):
+                        got = cube_rgb(base, *G.front_unit(-1 + 2 * i / 11, 0.0), lt)
+                        assert max(abs(a - b) for a, b in zip(ref, got)) < 1e-9
+                images.append(render_bgra(BASES[0], lt, 16, 14))
+            if amount > 0.0:
+                assert images[1] != images[2] != images[3]
+            else:
+                assert all(img == images[0] for img in images)
+
+
 def test_rim_only_touches_the_lit_edge():
     base = BASES[0]; on = _with(DAY, rim=0.6)
     for xn in (-1.0, -0.5, 0.0, 0.5, 0.55):                 # t <= 0.775: before the rim starts
@@ -67,7 +86,8 @@ def test_p3_changes_the_cube_and_widens_saturated_colours():
 
 def test_fast_render_matches_exact_within_interpolation_error():
     worst = 0
-    for lt in (DAY, _with(TUNG, rim=0.6, to_p3=True)):
+    for lt in (DAY, _with(TUNG, rim=0.6, to_p3=True),
+               _with(DAY, temp_k=2700.0, hue_shift_amount=1.0, hue_shift_grid_mode=1)):
         for base in BASES[:3]:
             a, b = render_bgra(base, lt, 36, 32), exact(base, lt, 36, 32)
             worst = max(worst, max(abs(x - y) for x, y in zip(a, b)))
