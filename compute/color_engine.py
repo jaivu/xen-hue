@@ -6,10 +6,10 @@ Handles the color rendering pipeline and color mix computation.
 try:
     from ..lib_xen import hue_shift_uv, to_hsv
 except ImportError:
-    import colorsys
+    from colorsys import rgb_to_hsv
 
     def to_hsv(rgb):
-        return colorsys.rgb_to_hsv(*rgb)
+        return rgb_to_hsv(*rgb)
 
     def hue_shift_uv(rgb, h):
         return rgb
@@ -22,7 +22,6 @@ from ..core.utils import (
 
 from .color_kernel import (
     light_radiance,
-    bounce_radiance,
     rgb_to_oklch,
     oklch_to_rgb,
     gamut_max_chroma,
@@ -34,20 +33,6 @@ from .color_kernel import (
 # phantom chroma (sat boost / SSS warm tint) and render as brown.
 NEUTRAL_CHROMA = 0.12
 
-# Shadow lightening floor (fraction of the local's OKLCH lightness). The
-# ambient-only multiply pulls shadows near-black, and sRGB cannot hold chroma
-# at near-black lightness — that is the "muddy shadow". Lifting to this floor
-# keeps the shadow a readable, colorful dark instead.
-SHADOW_LIFT_FLOOR = 0.55
-
-# Fraction of the sRGB gamut-max chroma (at the lifted shadow lightness) the
-# shadow is pushed to, so it reads as a rich dark rather than a grey one.
-SHADOW_CHROMA_RICH = 0.8
-
-# The shadow must always read darker than the bounce fill. The lift floor is
-# relative to the local's own lightness, so it can exceed the bounce in some
-# lighting setups; cap the shadow lightness at this fraction of the bounce's.
-SHADOW_BOUNCE_CAP = 0.8
 
 
 class ColorEngine:
@@ -76,10 +61,10 @@ class ColorEngine:
                 pass
         return tuple(rgba)
     
-    def get_current_color_mix(self) -> tuple:
+    def get_current_color_mix(self, rim_boost=0.0) -> tuple:
         """Compute 4-color rendering pipeline.
         
-        Returns: (base_color, illuminated_color, shadow_color, bounce_color)
+        Returns: (base_color, illuminated_color, shadow_color, rim_color)
         
         This is the core color computation - where the base color is transformed
         into 4 variations based on lighting and material properties.
@@ -105,7 +90,7 @@ class ColorEngine:
             self.state.ao_factor,
             self.state.hue_shift_amount,
             self.state.hue_shift_warmth,
-            self.state.bounce_intensity,
+            self.state.bounce_intensity, rim_boost,
             self.state.shadow_chroma_compression,
             self.state.highlight_expansion,
             self.state.atmospheric_depth,
@@ -146,25 +131,24 @@ class ColorEngine:
         )
         illuminated_color = self._color_like(managed_color, (ill_r, ill_g, ill_b, a))
 
-        # ── Bounce ────────────────────────────────────────────────────────────
-        # Ground-colored indirect bleed into the shadow. Exposed at the same
-        # gain as the key light so it reads as light reflecting up (brighter
-        # than the ambient-only shadow), tinted by the ground color.
-        bo_r, bo_g, bo_b = bounce_radiance(
-            (r, g, b), ground_rgb, self.state.bounce_intensity,
-            exposure=key_gain, tone_mode=tone_mode,
+        # Rim chip previews the fully lit edge with the third source added.
+        # Existing ground/bounce state names are compatibility aliases.
+        bo_r, bo_g, bo_b = light_radiance(
+            (r, g, b), key_rgb, key_i, amb_rgb, amb_i,
+            1.0, 1.0, roughness, metallic, ao,
+            key_gain=key_gain, ior=ior, tone_mode=tone_mode,
+            spec_extra=(highlight_exp - 1.0),
+            rim_rgb=ground_rgb, rim_i=self.state.bounce_intensity, rim_factor=1.0 + max(0.0, rim_boost),
         )
 
         # ── Shadow ────────────────────────────────────────────────────────────
         # Ambient-only irradiance (no key reaches the shadow side); AO blocks it.
-        # Computed after bounce so the lift can be capped below the bounce fill.
+        # Independent of the third source; disabling rim must not crush shadows.
         sh_r, sh_g, sh_b = light_radiance(
             (r, g, b), key_rgb, key_i, amb_rgb, amb_i,
             0.0, 1.0, roughness, metallic, ao,
             key_gain=key_gain, ior=ior, tone_mode=tone_mode,
         )
-        metallic_curve = metallic ** 1.5
-
         if self.state.subsurface_scattering > 0.01 and local_s > NEUTRAL_CHROMA:
             sss_curve = self.state.subsurface_scattering ** 1.2
             boost = 1.0 + sss_curve * 0.25
@@ -172,28 +156,12 @@ class ColorEngine:
             sh_g = min(1.0, sh_g * boost * (1.0 + sss_curve * 0.05))
             sh_b = max(0.0, sh_b * boost * (1.0 - sss_curve * 0.10))
 
-        if local_s > NEUTRAL_CHROMA:
-            # Chroma-preserving shadow. The ambient multiply darkens toward
-            # black, and sRGB's low-lightness gamut cannot hold chroma there —
-            # that is the muddy shadow. Lift toward a floor and push chroma to
-            # a fraction of the gamut max at that lightness, keeping the
-            # sky-tinted hue from the physical multiply. Metals stay dark and
-            # low-chroma (they absorb diffuse light). Capped below the bounce.
-            Lb, _, _ = rgb_to_oklch(r, g, b)
+        # Optional material color adjustments preserve the ambient-only
+        # lightness and never manufacture light when ambient is black/off.
+        if any(c > 0.0 for c in (sh_r, sh_g, sh_b)) and local_s > NEUTRAL_CHROMA:
             Ls, Hs, Cs = rgb_to_oklch(sh_r, sh_g, sh_b)
-            bo_L = rgb_to_oklch(bo_r, bo_g, bo_b)[0]
-            metallic_atten = 1.0 - metallic_curve * 0.8
-            lift = max(Ls, Lb * SHADOW_LIFT_FLOOR * metallic_atten)
-            lift = min(lift, bo_L * SHADOW_BOUNCE_CAP)
-            target_c = gamut_max_chroma(lift, Hs) * SHADOW_CHROMA_RICH * metallic_atten * shadow_chroma
-            if lift > Ls + 1e-6 or target_c > Cs + 1e-6:
-                sh_r, sh_g, sh_b = oklch_to_rgb(lift, target_c, Hs)
-        else:
-            # Neutral local: keep it achromatic, but never brighter than bounce.
-            Ls, Hs, _ = rgb_to_oklch(sh_r, sh_g, sh_b)
-            bo_L = rgb_to_oklch(bo_r, bo_g, bo_b)[0]
-            if Ls > bo_L * SHADOW_BOUNCE_CAP:
-                sh_r, sh_g, sh_b = oklch_to_rgb(bo_L * SHADOW_BOUNCE_CAP, 0.0, Hs)
+            target_c = min(gamut_max_chroma(Ls, Hs), Cs * shadow_chroma)
+            sh_r, sh_g, sh_b = oklch_to_rgb(Ls, target_c, Hs)
 
         if self.state.hue_shift_amount > 0.01 and local_s > NEUTRAL_CHROMA:
             strength = self.state.hue_shift_amount ** 1.6
@@ -205,16 +173,11 @@ class ColorEngine:
                              * self.state.subsurface_scattering * 20.0)
                 sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), sss_shift)
 
-        # ── Atmospheric depth ─────────────────────────────────────────────────
-        # Veils the finished shadow and bounce toward the ambient colour, like
-        # the ramps' haze; base and illuminated stay clear. Applied last so it
-        # sits on top of the lift/hue-shift, and clamped with the ramps at 85%.
-        depth = float(getattr(self.state, "atmospheric_depth", 0.0))
+        # Apply haze after material and hue adjustments.
+        depth = min(self.state.atmospheric_depth, 0.85)
         if depth > 0.0:
-            haze = min(depth, 0.85)
-            sh_r, sh_g, sh_b = atmospheric_perspective((sh_r, sh_g, sh_b), amb_rgb, haze)
-            bo_r, bo_g, bo_b = atmospheric_perspective((bo_r, bo_g, bo_b), amb_rgb, haze)
-
+            sh_r, sh_g, sh_b = atmospheric_perspective((sh_r, sh_g, sh_b), amb_rgb, depth)
+            bo_r, bo_g, bo_b = atmospheric_perspective((bo_r, bo_g, bo_b), amb_rgb, depth)
         shadow_color = self._color_like(managed_color, (sh_r, sh_g, sh_b, a))
         bounce_color = self._color_like(managed_color, (bo_r, bo_g, bo_b, a))
 

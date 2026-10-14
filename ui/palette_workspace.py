@@ -1,0 +1,35 @@
+"""Keep rendering swatches and artist targets together at any dock width."""
+try:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QWidget, QBoxLayout, QSizePolicy
+except ImportError:
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QWidget, QBoxLayout, QSizePolicy
+
+
+class PaletteWorkspace(QWidget):
+    SIDE_BY_SIDE_WIDTH = 600
+
+    def __init__(self, swatches, journey, parent=None):
+        super().__init__(parent)
+        self.swatches = swatches
+        self.journey = journey
+        self._wide = False
+        self._layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(8)
+        self._layout.addWidget(swatches, 0, Qt.AlignmentFlag.AlignTop)
+        self._layout.addWidget(journey, 0, Qt.AlignmentFlag.AlignTop)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        wide = self.width() >= self.SIDE_BY_SIDE_WIDTH
+        if wide == self._wide:
+            return
+        self._wide = wide
+        direction = QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom
+        self._layout.setDirection(direction)
+        self._layout.setStretch(0, 3 if wide else 0)
+        self._layout.setStretch(1, 2 if wide else 0)
+        self.updateGeometry()

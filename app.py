@@ -80,6 +80,7 @@ class App(QObject):
 
     def __init__(self, dock_widget: DockWidget, current_color: ManagedColor = None, settings=None):
         super().__init__()
+        self.rim_boost = 0.0  # Session-only RIM+ toggle, shared by all previews
         # Create the state foundation
         self._state = ApplicationState(dock_widget, current_color, settings)
         
@@ -145,6 +146,14 @@ class App(QObject):
     def metallic(self, value: float):
         self._state.metallic = value
     
+    @property
+    def hue_journey_settings(self) -> str:
+        return self._state.hue_journey_settings
+
+    @hue_journey_settings.setter
+    def hue_journey_settings(self, value: str):
+        self._state.hue_journey_settings = value
+
     @property
     def hue_shift_amount(self) -> float:
         return self._state.hue_shift_amount
@@ -614,7 +623,7 @@ class App(QObject):
     
     @property
     def current_color_mix(self) -> tuple:
-        return self._color_engine.get_current_color_mix()
+        return self._color_engine.get_current_color_mix(rim_boost=self.rim_boost)
     
     # ── Krita Integration ──────────────────────────────────────────────────
     

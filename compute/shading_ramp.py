@@ -1,26 +1,16 @@
-"""Render-style shading ramp generator.
+"""Continuous palette sweep of key + ambient + an independent rim source.
 
-Combines the plugin's physically-based 4-color lighting model (key + ambient +
-local color, with IOR/Fresnel specular, tonemapping, ground bounce, and AO) into
-a single continuous ramp the artist can paint with — so a picked local color reads
-as a 3D-lit surface rather than a flat fill.
-
-This is the "missing link" between the existing engines and the canvas:
-  * ColorEngine.get_current_color_mix() already bakes the lighting model into 4
-    discrete colors (base / illuminated / shadow / bounce).
-  * generate_hue_journey() already produces a material-driven chromatic journey
-    (highlight -> anchor -> shadow -> bounce -> deep terminator).
-  * This module sweeps that same physics continuously (t = shadow -> key-lit) so
-    the artist gets a full, painter-ready shaded ramp in one call.
-
-Respects the kernel-import rule: all color math routes through compute.color_kernel.
+Rim radiance is added before the shared tonemapping step, only at the fixed lit
+edge of this abstract form. Legacy ground_rgb / bounce_intensity argument names
+now carry rim color/intensity for compatibility with saved caller code.
+All color conversion goes through compute.color_kernel.
 """
 
 import math
 
 from .color_kernel import (
     light_radiance,
-    bounce_radiance,
+    rim_edge_factor,
     rgb_to_oklch,
     oklch_to_rgb,
     oklch_to_p3_array,
@@ -40,9 +30,6 @@ def _hue_shift_rgb(rgb, shift_degrees):
     L, h, C = rgb_to_oklch(*rgb)
     h = (h + math.radians(shift_degrees)) % (2.0 * math.pi)
     return oklch_to_rgb(L, C, h)
-
-
-hue_shift_rgb = _hue_shift_rgb      # public alias (used by compute.ldt_physical)
 
 
 # Maximum shadow hue rotation (degrees at hue_shift_amount = 1.0). Was 15, "per spec", back when
@@ -87,19 +74,26 @@ def _compute_temp_bias(temp_k, hue_shift_amount):
     return shift * hue_shift_amount
 
 
-def shadow_hue_shift_deg(temp_k, hue_shift_amount, hue_shift_grid_mode):
-    """Shared shadow hue-shift in OKLCH degrees (Shading Ramp + Physical LDT cube).
+def apply_shadow_temperature_bias(rgb, t, *, temp_k=5500.0,
+                                  hue_shift_amount=0.0, hue_shift_grid_mode=0):
+    """Shared shadow hue rotation for the shading ramp and physical cube."""
+    if t >= 0.5 or hue_shift_amount <= 0.0:
+        return rgb
+    # Compute temperature bias for shadows
+    # hue_shift_grid_mode overrides temp-based calculation:
+    # 0 = auto from temp_k, 1 = force cool shadows (☀️), 2 = neutral, 3 = force warm shadows (🌙)
+    if hue_shift_grid_mode == 1:  # ☀️ Warm light → Cool shadows
+        temp_bias = -TEMP_SHIFT_MAX_DEG * hue_shift_amount
+    elif hue_shift_grid_mode == 3:  # 🌙 Cool light → Warm shadows
+        temp_bias = TEMP_SHIFT_MAX_DEG * hue_shift_amount
+    elif hue_shift_grid_mode == 2:  # ● Neutral
+        temp_bias = 0.0
+    else:  # 0 = auto from temperature
+        temp_bias = _compute_temp_bias(temp_k, hue_shift_amount)
 
-    hue_shift_grid_mode overrides the temp-based calculation:
-    0 = auto from temp_k, 1 = ☀️ force cool shadows, 2 = ● neutral, 3 = 🌙 force warm shadows.
-    """
-    if hue_shift_grid_mode == 1:              # ☀️ warm light -> cool shadows
-        return -TEMP_SHIFT_MAX_DEG * hue_shift_amount
-    if hue_shift_grid_mode == 3:              # 🌙 cool light -> warm shadows
-        return TEMP_SHIFT_MAX_DEG * hue_shift_amount
-    if hue_shift_grid_mode == 2:              # ● neutral
-        return 0.0
-    return _compute_temp_bias(temp_k, hue_shift_amount)   # 0 = auto from temp
+    if temp_bias == 0.0:
+        return rgb
+    return _hue_shift_rgb(rgb, temp_bias * (1.0 - t / 0.5))
 
 
 def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
@@ -110,8 +104,8 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
     """Build a render-style shading ramp from a single local color.
 
     Returns a list of (r, g, b) tuples in [0, 1]. The ramp runs from the shadow
-    terminator (t=0) to the fully key-lit highlight (t=1), with ground bounce
-    filling the shadow side and an optional rim/edge light at the lit edge. Uses
+    terminator (t=0) to the fully key-lit highlight (t=1), with the third source
+    concentrated at the lit edge. Black or zero intensity is an exact no-op. Uses
     the same lighting physics as ``ColorEngine.get_current_color_mix``, so the
     colors stay consistent with the picker's 4-color mix.
 
@@ -119,14 +113,14 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
         anchor_rgb: the local/base color (sRGB [0, 1]).
         key_rgb / key_i: key (direct) light color + intensity.
         amb_rgb / amb_i: ambient (fill) light color + intensity.
-        ground_rgb: ground/bounce color (surface the key reflects off).
-        bounce_intensity: strength of the ground bounce fill.
+        ground_rgb: third/rim light color (legacy parameter name).
+        bounce_intensity: third/rim light intensity (legacy parameter name).
         exposure_ev: scene exposure in EV stops (2.32 ≈ default).
         ior: dielectric specular strength (1.0-2.5).
         tonemap_mode: "reinhard" | "reinhard_lum" | "aces".
         roughness / metallic / subsurface / ao_factor: material params.
         atmospheric_depth: float [0.0, 1.0] for atmospheric perspective (0=none, 1=far).
-        rim_strength: 0 disables the rim; >0 adds an edge-light bump.
+        rim_strength: optional RIM+ boost; independent color/intensity control actual emission.
         steps: number of swatches in the ramp.
         to_p3: widen gamut via Display P3 (more vibrant, super-sRGB chroma).
         temp_k: light temperature in Kelvin (2000-10000) for temperature bias.
@@ -136,10 +130,6 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
     """
     if steps < 2:
         steps = 2
-
-    # Shared with compute.ldt_physical: the cube's front faces must hue-shift
-    # exactly like this ramp, so both call the same bias calculation.
-    temp_bias = shadow_hue_shift_deg(temp_k, hue_shift_amount, hue_shift_grid_mode)
 
     key_gain = 2.0 ** exposure_ev
     spec_extra = 0.0
@@ -152,36 +142,18 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
             t, 1.0, roughness, metallic, ao_factor,
             key_gain=key_gain, ior=ior, tone_mode=tonemap_mode,
             spec_extra=spec_extra,
+            rim_rgb=ground_rgb, rim_i=bounce_intensity, rim_factor=rim_edge_factor(t, rim_strength),
         )
-        # Apply temperature bias to shadows (t < 0.5, approximately R1-R6)
-        # Bias is strongest at deepest shadow (t=0) and fades to 0 at t=0.5
-        if temp_bias != 0.0 and t < 0.5:
-            bias_strength = 1.0 - (t / 0.5)  # 1.0 at t=0, 0.0 at t=0.5
-            col = _hue_shift_rgb(col, temp_bias * bias_strength)
-        # Ground bounce fills the penumbra (where the key is weak but the
-        # surface still catches ground-reflected light). It must stay subtle
-        # and vanish at the deepest contact (t->0) so shadows read dark
-        # instead of washed-out — otherwise the ramp compresses into midtones.
-        if 0.1 <= t < 0.7:
-            bcol = bounce_radiance(
-                anchor_rgb, ground_rgb, bounce_intensity,
-                exposure=key_gain, tone_mode=tonemap_mode,
-            )
-            wb = (1.0 - t - 0.1) * 0.35
-            col = tuple(_lerp(col[j], bcol[j], wb) for j in range(3))
-        # Rim / edge light at the lit edge (Fresnel-style additive key tint).
-        if rim_strength > 0.0 and t > 0.78:
-            ramp = (t - 0.78) / 0.22
-            amt = rim_strength * ramp * ramp * 0.5
-            col = tuple(min(1.0, col[j] + key_rgb[j] * amt) for j in range(3))
+        col = apply_shadow_temperature_bias(
+            col, t, temp_k=temp_k, hue_shift_amount=hue_shift_amount,
+            hue_shift_grid_mode=hue_shift_grid_mode,
+        )
         # Atmospheric perspective: stronger in shadows, weaker in lit areas.
         if atmospheric_depth > 0.0:
             depth_factor = atmospheric_depth * (1.0 - t * 0.3)
             depth_factor = min(depth_factor, 0.85)  # clamp R1 haze at 85%
             col = atmospheric_perspective(col, amb_rgb, depth_factor)
-            # Debug
-            L_dbg, h_dbg, C_dbg = rgb_to_oklch(*col)
-            print(f"Depth {atmospheric_depth:.2f} t={t:.2f} -> C_mod {C_dbg:.3f}")
+
         out.append(col)
     if to_p3:
         out = [_srgb_to_p3_widened(c) for c in out]
@@ -212,7 +184,7 @@ def _srgb_to_p3_widened(srgb):
 srgb_to_p3_widened = _srgb_to_p3_widened      # public alias (used by compute.ldt_physical)
 
 
-def render_ramp_from_app(app, steps=16, to_p3=False, rim_strength=0.0):
+def render_ramp_from_app(app, steps=16, to_p3=False, rim_strength=None):
     """Convenience wrapper: build the ramp from the live ApplicationState.
 
     Reads key/ambient/ground lights, exposure, IOR, tonemap mode, material
@@ -224,6 +196,8 @@ def render_ramp_from_app(app, steps=16, to_p3=False, rim_strength=0.0):
         r, g, b, _ = get_managed_color_comps(mc)
         return (r, g, b)
 
+    if rim_strength is None:
+        rim_strength = getattr(app, "rim_boost", 0.0)
     anchor = tuple(app.active_local_srgb[:3])
     return build_render_ramp(
         anchor,

@@ -20,7 +20,7 @@ from .utils import (
 )
 from .models import MaterialProfile, LocalColorSlot, MATERIAL_LIBRARY, get_material_profile
 try:
-    from ..compute.color_kernel import oklch_to_rgb
+    from ..compute.color_kernel import oklch_to_rgb, kelvin_to_rgb
 except Exception:
     oklch_to_rgb = None
 import json
@@ -59,9 +59,9 @@ class ApplicationState:
     - Session import/export (.zpk files)
     """
     
-    default_light_color   = QColor.fromRgb(255, 243, 225)
+    default_light_color   = QColor.fromRgbF(*kelvin_to_rgb(5500.0))
     default_ambient_color = QColor.fromRgb(184, 220, 255)
-    default_ground_color  = QColor.fromRgb(255, 235, 210)
+    default_ground_color  = QColor.fromRgb(0, 0, 0)  # legacy name: third/rim source
     
     def __init__(self, dock_widget: DockWidget, current_color: ManagedColor = None, settings=None):
         krita_instance = Krita.instance()
@@ -96,12 +96,13 @@ class ApplicationState:
         self.__picked_srgb: tuple = None
         self.__contrast         = 1.0
         self.__value_range      = (0.0, 1.0)
-        self.__bounce_intensity = 0.20
+        self.__bounce_intensity = 0.0  # legacy name: independent rim intensity
         self.__slot_profiles: dict = {}  # Maps slot index to color profile string
 
         # Material properties
         self.__surface_roughness = 0.5
         self.__metallic = 0.0
+        self.__hue_journey_settings = "{}"
         self.__hue_shift_amount = 0.35
         self.__hue_shift_warmth = -0.2
         self.__hue_shift_grid_mode = 0  # 0=auto, 1=☀️, 2=●, 3=🌙
@@ -202,6 +203,14 @@ class ApplicationState:
     @metallic.setter
     def metallic(self, value: float):
         self.__metallic = max(0.0, min(1.0, value))
+
+    @property
+    def hue_journey_settings(self) -> str:
+        return self.__hue_journey_settings
+
+    @hue_journey_settings.setter
+    def hue_journey_settings(self, value: str):
+        self.__hue_journey_settings = value
 
     @property
     def hue_shift_amount(self) -> float:
@@ -862,11 +871,11 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "amb_g", str(ag))
             k.writeSetting(SETTINGS_KEY, "amb_b", str(ab))
             k.writeSetting(SETTINGS_KEY, "amb_i", str(self.__ambient_light.intensity))
-            k.writeSetting(SETTINGS_KEY, "bounce_i", str(self.__bounce_intensity))
+            k.writeSetting(SETTINGS_KEY, "rim_i_v1", str(self.__bounce_intensity))
             gr, gg, gb, _ = get_managed_color_comps(self.__ground_color)
-            k.writeSetting(SETTINGS_KEY, "ground_r", str(gr))
-            k.writeSetting(SETTINGS_KEY, "ground_g", str(gg))
-            k.writeSetting(SETTINGS_KEY, "ground_b", str(gb))
+            k.writeSetting(SETTINGS_KEY, "rim_r_v1", str(gr))
+            k.writeSetting(SETTINGS_KEY, "rim_g_v1", str(gg))
+            k.writeSetting(SETTINGS_KEY, "rim_b_v1", str(gb))
             k.writeSetting(SETTINGS_KEY, "exposure_ev", str(self.__exposure_ev))
             k.writeSetting(SETTINGS_KEY, "ior", str(self.__ior))
             k.writeSetting(SETTINGS_KEY, "tonemap_mode", self.__tonemap_mode)
@@ -874,6 +883,7 @@ class ApplicationState:
             k.writeSetting(SETTINGS_KEY, "light_tint", str(self.__light_tint))
             k.writeSetting(SETTINGS_KEY, "roughness", str(self.__surface_roughness))
             k.writeSetting(SETTINGS_KEY, "metallic", str(self.__metallic))
+            k.writeSetting(SETTINGS_KEY, "hue_journey", self.__hue_journey_settings)
             k.writeSetting(SETTINGS_KEY, "hue_shift_amt", str(self.__hue_shift_amount))
             k.writeSetting(SETTINGS_KEY, "hue_shift_warm", str(self.__hue_shift_warmth))
             k.writeSetting(SETTINGS_KEY, "hue_shift_grid_mode", str(self.__hue_shift_grid_mode))
@@ -979,10 +989,10 @@ class ApplicationState:
             ag    = float(k.readSetting(SETTINGS_KEY, "amb_g", str(da.greenF())))
             ab    = float(k.readSetting(SETTINGS_KEY, "amb_b", str(da.blueF())))
             amb_i = float(k.readSetting(SETTINGS_KEY, "amb_i", "0.20"))
-            self.__bounce_intensity = float(k.readSetting(SETTINGS_KEY, "bounce_i", "0.20"))
-            gr = float(k.readSetting(SETTINGS_KEY, "ground_r", str(self.default_ground_color.redF())))
-            gg = float(k.readSetting(SETTINGS_KEY, "ground_g", str(self.default_ground_color.greenF())))
-            gb = float(k.readSetting(SETTINGS_KEY, "ground_b", str(self.default_ground_color.blueF())))
+            self.bounce_intensity = float(k.readSetting(SETTINGS_KEY, "rim_i_v1", "0.0"))
+            gr = float(k.readSetting(SETTINGS_KEY, "rim_r_v1", str(self.default_ground_color.redF())))
+            gg = float(k.readSetting(SETTINGS_KEY, "rim_g_v1", str(self.default_ground_color.greenF())))
+            gb = float(k.readSetting(SETTINGS_KEY, "rim_b_v1", str(self.default_ground_color.blueF())))
             self.__exposure_ev = max(0.0, min(6.0, float(k.readSetting(SETTINGS_KEY, "exposure_ev", "2.32"))))
             self.__ior = max(1.0, min(2.5, float(k.readSetting(SETTINGS_KEY, "ior", "1.5"))))
             _tm = k.readSetting(SETTINGS_KEY, "tonemap_mode", "reinhard")
@@ -991,6 +1001,7 @@ class ApplicationState:
             self.__light_tint = max(-1.0, min(1.0, float(k.readSetting(SETTINGS_KEY, "light_tint", "0.0"))))
             self.__surface_roughness = float(k.readSetting(SETTINGS_KEY, "roughness", "0.5"))
             self.__metallic = float(k.readSetting(SETTINGS_KEY, "metallic", "0.0"))
+            self.__hue_journey_settings = k.readSetting(SETTINGS_KEY, "hue_journey", "{}")
             self.__hue_shift_amount = float(k.readSetting(SETTINGS_KEY, "hue_shift_amt", "0.35"))
             self.__hue_shift_warmth = float(k.readSetting(SETTINGS_KEY, "hue_shift_warm", "-0.2"))
             self.__hue_shift_grid_mode = int(k.readSetting(SETTINGS_KEY, "hue_shift_grid_mode", "0"))

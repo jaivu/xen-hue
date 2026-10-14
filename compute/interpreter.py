@@ -13,10 +13,7 @@ from ..prof import P as _P
 try:
     from ..lib_xen import to_hsv
 except ImportError:
-    import colorsys as _colorsys
-
-    def to_hsv(rgb):
-        return _colorsys.rgb_to_hsv(*rgb)
+    to_hsv = None
 
 from ..core.utils import get_managed_color_comps
 

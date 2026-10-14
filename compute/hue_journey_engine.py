@@ -10,9 +10,10 @@ metallic, subsurface_scattering) rather than hardcoded presets.
 
 import math
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from .color_kernel import rgb_to_oklch as _rgb_to_oklch_raw, oklch_to_rgb as _oklch_to_rgb
+from .hue_journey_targets import _ease_cubic, _interpolate_curve, apply_zone_targets
 
 
 @dataclass
@@ -29,6 +30,14 @@ class HueJourneyParams:
     hue_shift_amount: float = 0.35
     rim_strength: float = 0.0
     steps: int = 16
+    # Optional artist targets in internal (L, C, hue-radians) order.
+    highlight_target: Optional[Tuple[float, float, float]] = None
+    shadow_target: Optional[Tuple[float, float, float]] = None
+    bounce_target: Optional[Tuple[float, float, float]] = None
+    highlight_target_strength: float = 0.0
+    shadow_target_strength: float = 0.0
+    bounce_target_strength: float = 0.0
+    preserve_value: bool = True
 
 
 def _srgb_to_oklch(r: float, g: float, b: float) -> Tuple[float, float, float]:
@@ -40,40 +49,6 @@ def _srgb_to_oklch(r: float, g: float, b: float) -> Tuple[float, float, float]:
 def oklch_to_srgb(L: float, C: float, h: float) -> Tuple[float, float, float]:
     """Wrapper matching internal (L, C, h) parameter order."""
     return _oklch_to_rgb(L, C, h)
-
-
-# ═══════════════════════════════════════════════════════════════════════
-# Curve interpolation
-# ═══════════════════════════════════════════════════════════════════════
-
-def _ease_cubic(t: float) -> float:
-    return t * t * (3.0 - 2.0 * t) if 0.0 <= t <= 1.0 else t
-
-
-def _interpolate_curve(keyframes: List[Tuple[float, float]], steps: int) -> List[float]:
-    if not keyframes:
-        return [0.0] * steps
-    if len(keyframes) == 1:
-        return [keyframes[0][1]] * steps
-
-    keyframes = sorted(keyframes, key=lambda kv: kv[0])
-    result = []
-    for i in range(steps):
-        t = i / (steps - 1) if steps > 1 else 0.0
-        if t <= keyframes[0][0]:
-            result.append(keyframes[0][1])
-            continue
-        if t >= keyframes[-1][0]:
-            result.append(keyframes[-1][1])
-            continue
-        for j in range(len(keyframes) - 1):
-            t0, v0 = keyframes[j]
-            t1, v1 = keyframes[j + 1]
-            if t0 <= t <= t1:
-                local_t = _ease_cubic((t - t0) / (t1 - t0))
-                result.append(v0 + (v1 - v0) * local_t)
-                break
-    return result
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -286,4 +261,20 @@ def generate_hue_journey(
     C_vals = _interpolate_curve(c_keys, params.steps)
     H_vals = _interpolate_curve(h_keys, params.steps)
 
-    return list(zip(L_vals, C_vals, H_vals))
+    journey = list(zip(L_vals, C_vals, H_vals))
+    return _apply_zone_targets(journey, params)
+
+
+def _apply_zone_targets(
+    journey: List[Tuple[float, float, float]], params: HueJourneyParams,
+) -> List[Tuple[float, float, float]]:
+    return apply_zone_targets(
+        journey,
+        highlight_target=getattr(params, "highlight_target", None),
+        shadow_target=getattr(params, "shadow_target", None),
+        bounce_target=getattr(params, "bounce_target", None),
+        highlight_target_strength=getattr(params, "highlight_target_strength", 0.0),
+        shadow_target_strength=getattr(params, "shadow_target_strength", 0.0),
+        bounce_target_strength=getattr(params, "bounce_target_strength", 0.0),
+        preserve_value=getattr(params, "preserve_value", True),
+    )

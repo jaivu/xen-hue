@@ -47,14 +47,26 @@ def test_lightness_is_monotonic_from_darks_to_lights():
 
 
 def test_vertical_axis_is_saturation_bottom_edge_is_the_lit_grey_ramp():
-    saturated = [b for b in BASES if K.rgb_to_oklch(*b)[2] > 0.05]               # nearly-grey Locals gain chroma from tinted light
+    saturated = [b for b in BASES if K.rgb_to_oklch(*b)[2] > 0.05]
     assert len(saturated) >= 3
-    for lt in (DAY, TUNG, MOON):
-        for base in saturated:
+    for base in saturated:
+        # This axis desaturates the albedo BEFORE lighting. With colored fill,
+        # complementary hues can cancel and then return as the local becomes
+        # gray, so the rendered chroma is not required to be monotonic.
+        locals_ = [P.desaturate(base, r / 8) for r in range(9)]
+        local_cs = [lch(c)[1] for c in locals_]
+        assert all(b <= a + 1e-6 for a, b in zip(local_cs, local_cs[1:]))
+        assert local_cs[-1] < 1e-6
+        for lt in (DAY, TUNG, MOON):
             for xn in (-0.6, 0.0, 0.7):
-                Cs = [lch(P.cube_rgb(base, *G.front_unit(xn, r / 8), lt))[1] for r in range(9)]
-                assert all(b <= a + 0.003 for a, b in zip(Cs, Cs[1:])), (xn, Cs)   # chroma only goes down
-                assert Cs[-1] < Cs[0]
+                bottom = P.cube_rgb(base, *G.front_unit(xn, 1.0), lt)
+                expected = P.ramp_rgb(locals_[-1], (xn + 1) / 2, lt)
+                assert max(abs(a-b) for a, b in zip(bottom, expected)) < 1e-9
+        # Under neutral light, rendered chroma must decrease as well.
+        white = Lighting((1, 1, 1), .7, (1, 1, 1), .2, (0, 0, 0), 0)
+        for xn in (-0.6, 0.0, 0.7):
+            cs = [lch(P.cube_rgb(base, *G.front_unit(xn, r / 8), white))[1] for r in range(9)]
+            assert all(b <= a + .003 for a, b in zip(cs, cs[1:])), (xn, cs)
     # under neutral-ish light the bottom edge is a grey ramp; a warm light tints it (physics, not a bug)
     assert lch(P.cube_rgb(BASES[2], *G.front_unit(0.0, 1.0), MOON))[1] < 0.02
     assert lch(P.cube_rgb(BASES[2], *G.front_unit(0.0, 1.0), TUNG))[1] > lch(P.cube_rgb(BASES[2], *G.front_unit(0.0, 1.0), MOON))[1]

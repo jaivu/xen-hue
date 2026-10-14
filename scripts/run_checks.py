@@ -22,8 +22,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 CHECKS = [
+    ("palette layout", ["python3", "tests/test_palette_workspace.py"]),
+    ("lighting sources", ["python3", "tests/test_lighting_sources.py"]),
+    ("shading ramp", ["python3", "tests/test_shading_ramp.py"]),
     ("kernel audit",     ["python3", "scripts/audit_color_kernel.py"]),
     ("material bias",    ["python3", "scripts/validate_material_bias.py"]),
+    ("hue journey panel", ["python3", "tests/test_hue_journey_panel.py"]),
     ("hue journey tests", ["python3", "tests/test_hue_journey_engine.py"]),
     ("multi-anchor sweep", ["python3", "tests/multi_anchor_sweep.py"]),
     ("perceptual amp",   ["python3", "tests/perceptual_amplitude_audit.py"]),

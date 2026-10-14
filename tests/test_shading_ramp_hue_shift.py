@@ -45,11 +45,17 @@ def test_sun_and_moon_shift_shadows_in_opposite_directions_and_leave_the_lit_end
         assert sun[-1] == neu[-1] == moon[-1]                                           # highlights untouched
 
 
-def test_default_strength_is_visible():
-    """At the default strength (0.35) the buttons must change the ramp by more than a few JND."""
+def test_default_strength_preserves_requested_rotation():
+    """Default .35 strength rotates by 21 degrees; perceptual distance depends
+    on the available shadow chroma (colored ambient can cancel local chroma)."""
     for name, base in BASES.items():
-        d = max(math.dist(lab(a), lab(b)) for a, b in zip(ramp(base, 1), ramp(base, 2)))
-        assert d >= 0.012, f"{name}: sun vs neutral changes the ramp by only dE {d:.4f} (invisible)"
+        shifted, neutral = ramp(base, 1), ramp(base, 2)
+        rotation = wrap(hue(shifted[0]) - hue(neutral[0]))
+        assert abs(rotation + 21.0) < .1, (name, rotation)
+        d = max(math.dist(lab(a), lab(b)) for a, b in zip(shifted, neutral))
+        assert d > 0.001, (name, d)
+        strong = max(math.dist(lab(a), lab(b)) for a, b in zip(ramp(base, 1, 1.0), neutral))
+        assert strong > d, (name, d, strong)
 
 
 if __name__ == "__main__":

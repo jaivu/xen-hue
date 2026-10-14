@@ -199,5 +199,84 @@ class TestMaterialHelpers(unittest.TestCase):
         self.assertGreater(deep_scale, 0.0)
 
 
+class TestZoneTargets(unittest.TestCase):
+    def setUp(self):
+        self.anchor = (0.6, 0.12, math.radians(35))
+        self.base = generate_hue_journey(self.anchor, HueJourneyParams(steps=11))
+        self.target = (0.25, 0.1, math.radians(230))
+
+    def test_zero_strength_retains_original_output(self):
+        params = HueJourneyParams(steps=11, highlight_target=self.target,
+                                  shadow_target=self.target, bounce_target=self.target)
+        self.assertEqual(generate_hue_journey(self.anchor, params), self.base)
+
+    def test_zones_and_anchor_are_independent(self):
+        for zone, index, other in (("highlight", 0, (7, 9, 10)),
+                                   ("shadow", 7, (0, 9)), ("bounce", 9, (0, 7, 10))):
+            with self.subTest(zone=zone):
+                params = HueJourneyParams(steps=11, preserve_value=False,
+                    **{zone + "_target": self.target, zone + "_target_strength": 1.0})
+                result = generate_hue_journey(self.anchor, params)
+                self.assertAlmostEqual(result[index][0], self.target[0])
+                self.assertAlmostEqual(result[index][1], self.target[1])
+                self.assertAlmostEqual(math.cos(result[index][2]), math.cos(self.target[2]))
+                self.assertAlmostEqual(math.sin(result[index][2]), math.sin(self.target[2]))
+                self.assertEqual(result[3], self.base[3], "local anchor must remain unchanged")
+                for i in other:
+                    self.assertEqual(result[i], self.base[i])
+                if zone == "shadow":
+                    self.assertAlmostEqual(result[10][0], self.target[0])
+
+    def test_preserve_value_keeps_entire_lightness_curve_including_rendered_rgb(self):
+        for preserve in (True, False):
+            params = HueJourneyParams(steps=11, highlight_target=self.target,
+                shadow_target=self.target, bounce_target=self.target,
+                highlight_target_strength=.8, shadow_target_strength=.7,
+                bounce_target_strength=.9, preserve_value=preserve)
+            result = generate_hue_journey(self.anchor, params)
+            if preserve:
+                self.assertEqual([c[0] for c in result], [c[0] for c in self.base])
+                for lch in result:
+                    rgb = _hje.oklch_to_srgb(*lch)
+                    self.assertTrue(all(0 <= c <= 1 for c in rgb))
+                    rendered_L, _, _ = _ck.rgb_to_oklch(*rgb)
+                    self.assertAlmostEqual(rendered_L, lch[0], places=5)
+            else:
+                self.assertNotEqual([c[0] for c in result], [c[0] for c in self.base])
+
+    def test_target_blending_crosses_hue_seam_through_red(self):
+        params = HueJourneyParams(steps=11, light_dir=0,
+            highlight_target=(.6, .12, math.radians(1)), highlight_target_strength=.5)
+        result = generate_hue_journey((.6, .12, math.radians(359)), params)
+        self.assertLess(abs(result[0][2]), math.radians(1))
+
+    def test_neutral_targets_remove_chroma_without_inventing_hue(self):
+        params = HueJourneyParams(steps=11, shadow_target=(.5, 0, 2),
+                                  shadow_target_strength=1)
+        result = generate_hue_journey(self.anchor, params)
+        self.assertEqual(result[7][1], 0)
+        self.assertTrue(all(math.isfinite(c) for color in result for c in color))
+
+    def test_neutral_anchor_can_receive_target_chroma(self):
+        params = HueJourneyParams(steps=11, shadow_target=self.target,
+                                  shadow_target_strength=.5)
+        result = generate_hue_journey((.6, 0, 0), params)
+        self.assertAlmostEqual(result[7][1], self.target[1] * .5)
+        self.assertEqual(result[3], (.6, 0, 0))
+
+    def test_strength_is_bounded(self):
+        negative = HueJourneyParams(steps=11, shadow_target=self.target, shadow_target_strength=-1)
+        self.assertEqual(generate_hue_journey(self.anchor, negative), self.base)
+        high = HueJourneyParams(steps=11, shadow_target=self.target, shadow_target_strength=2)
+        full = HueJourneyParams(steps=11, shadow_target=self.target, shadow_target_strength=1)
+        self.assertEqual(generate_hue_journey(self.anchor, high), generate_hue_journey(self.anchor, full))
+
+    def test_empty_and_single_step_with_targets(self):
+        for steps in (0, 1):
+            result = generate_hue_journey(self.anchor, HueJourneyParams(steps=steps,
+                highlight_target=self.target, highlight_target_strength=.5))
+            self.assertEqual(len(result), steps)
+
+
 if __name__ == "__main__":
     unittest.main()

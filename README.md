@@ -10,7 +10,7 @@ A production-grade color picker for digital painting with physically-based light
 - **Base** — your local color
 - **Illuminated** — full key + ambient + specular
 - **Shadow** — ambient-only with chroma preservation, SSS lift, hue shift
-- **Bounce** — ground-colored indirect fill
+- **Rim** — full key + ambient + the independent third light at the edge
 
 ### Material System
 - 49 built-in material presets (metals, skin, cloth, wood, stone, glass, organic, plastic)
@@ -20,16 +20,52 @@ A production-grade color picker for digital painting with physically-based light
 ### Lighting Controls
 - **Key Light** — color, intensity, Kelvin temperature + green/magenta tint
 - **Ambient Fill** — color, intensity
-- **Ground Bounce** — color, intensity
-- **Exposure (EV)** — scene brightness in stops
+- **Rim / Third Light** — independent color and intensity; defaults to black + 0%
+- **Exposure (EV)** — scene brightness in stops; scales key, ambient and rim equally
 - **Tonemapping** — Reinhard / Reinhard Luminance / ACES
 - **IOR** — dielectric specular strength
 
+The Rim source adds light in linear RGB before tonemapping. Black or 0% adds
+nothing and leaves key/ambient unchanged. To enable it, pick a foreground color,
+Ctrl+click the **Rim** color chip, then raise **Rim** intensity. The fourth output
+chip previews key + ambient + rim; while rim is off it matches the Key chip.
+
+The render ramp and cube use a fixed lit-edge approximation, not a directional
+3D light solver. **RIM+** applies a 60% radiance boost to the same source in the
+main Rim chip, ramp edge and cube; it is disabled when Rim is black or off. Old ground/bounce settings are not migrated
+to the new source, so an update starts with the third light disabled.
+
+Presets share the Temp slider's Kelvin conversion, update temperature/tint before
+rendering and saving, and preserve your third light settings. Custom lighting is
+retained on restart. Ambient choices are artistic lighting setups.
+
 ### Shading Ramps
 - **12-step Render Ramp** — continuous shadow→key sweep using same physics as 4-color mix
-- **7-step Physical Shading Ramp** — key irradiance steps (shadow→highlight) with specular peek
-- **Value Range** — HSV value sweep with rim toggle
-- **Halftone Grid** — material-driven chromatic journey (highlight→anchor→shadow→bounce→deep terminator)
+- **Value Tools** (collapsed by default) — 7-step Value Ladder plus 9-step grayscale reference. Lighting uses the key/ambient lightness ladder; Stylized adds material hue/chroma variation. Rim does not affect this value-planning ladder.
+- **Color Variations** — optional fixed hue alternatives across a value range; collapsed by default. − → + and + → − describe rotation direction, not guaranteed warm/cool shifts.
+
+### Palette layout
+- **Color Swatches + Hue Journey** share a workspace: side by side at widths of 600px or more, stacked in narrower docks.
+- The lower container (Local Palette, Color Swatches with optional Value Tools, Hue Journey and Color Variations) stays sticky. Only the upper controls scroll.
+- Compact target chips and influence sliders retain the saved Hue Journey settings; click the 16-step palette to paint.
+- **Shadow hue** beside the Shading Ramp controls the ramp and physical LDT cube: Auto follows key temperature, −Hue/None/+Hue force negative/no/positive shadow rotation. The bias fades toward the lit side.
+- **Shift** is shared with Hue Journey's baseline variation strength. Hue Journey target influence sliders remain separate; Color Variations uses a fixed comparison.
+- Auto adds no rotation at 4500–6500K. Rotation direction alone does not guarantee a warm or cool tint.
+- Rim color capture updates the Rim chip, ramp edge and cube. Choose a foreground color, Ctrl+click the Lighting Rim chip, then raise its intensity above 0%. Normal click picks the current light color. RIM+ is a session toggle shared across these previews.
+- The HUD keeps the palettes together and restores the dock's previous expanded/collapsed states when closed.
+
+### Hue Journey
+- **16-step palette** — highlight → local anchor → shadow → bounce → deep shadow, following the active local color and material controls.
+- Click the Highlight, Shadow or Bounce target swatch to choose a color. Raise its strength above **0%** to tint that zone; the local anchor stays unchanged.
+- **Preserve Value** (on by default) keeps the original journey's OKLab lightness curve while blending hue and chroma. Turn it off to also blend target lightness.
+- Targets blend in OKLab; display colors use the shared kernel's sRGB gamut mapping.
+- Click a generated palette swatch to set Krita's foreground color. Target colors, strengths and Preserve Value are saved with plugin settings; **Reset** restores zero target influence.
+- These controls affect the Hue Journey palette. Its Bounce target is a reflected-color palette zone, independent of the Lighting panel’s Rim source.
+
+If updating an existing installation, fully close Krita before copying all
+source files into its `pykrita/xen_hue` folder, then reopen Krita. Keep an existing
+compatible `lib_xen.so` when using a source ZIP. The panel supports the older
+Hue Journey parameter schema while keeping target colors and Preserve Value active.
 
 ### Atmospheric Perspective (NEW in v1.0)
 - **Depth Slider (0–100%)** — realistic aerial haze:
@@ -37,7 +73,7 @@ A production-grade color picker for digital painting with physically-based light
   - Hue lerped 40% toward ambient color
   - Lightness lifted toward 0.75
   - Stronger in shadows (t→0), subtle in highlights
-- Applied to: 4-color mix (shadow/bounce), 12-step ramp, 7-step physical ramp, shading ramp swatches
+- Applied to: 4-color mix (shadow/rim), 12-step ramp and LDT cube
 
 ### Local Palette
 - Up to 24 local color chips with optional material binding
@@ -45,7 +81,7 @@ A production-grade color picker for digital painting with physically-based light
 - Lock swatches to prevent accidental changes
 
 ### Advanced
-- **Hue Shift** — shadow hue rotation (warm/cool) with strength
+- **Hue Shift** — artistic shadow hue rotation with strength; see Shadow hue beside the ramp
 - **Shadow Chroma Compression / Highlight Expansion** — perceptual controls
 - **Tonemap Modes** — Reinhard / Reinhard Luminance / ACES
 - **Value Colorize** — preserve tonal value while coloring (grayscale-first workflow)

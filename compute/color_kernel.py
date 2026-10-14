@@ -92,15 +92,13 @@ def rgb_to_hsv(r: float, g: float, b: float) -> Tuple[float, float, float]:
 # Physically-plausible lighting — linear working space, shared by the 4-color
 # chips and the value/physical-range pickers so they can never drift.
 #
-# Model: two-light Lambertian diffuse + rough specular, computed in linear RGB.
+# Model: key + ambient + independent rim, with diffuse and rough specular in linear RGB.
 #   reflected = albedo × irradiance          (diffuse, energy-linear)
 #   specular  = light × F0 × (1-roughness)^2 (metals tint F0 with albedo)
 # Tone-mapped with Reinhard (no hard clipping, highlights preserved).
 # ══════════════════════════════════════════════════════════════════════════════
 
-# Scene exposure: the key (direct) light is HDR — a gain lifts it so a mid-gray
-# albedo under full white key reads near-white. Ambient fill stays at unit gain,
-# so shadows keep a physically-plausible depth instead of washing out.
+# Default scene exposure, applied equally to key, ambient and rim radiance.
 LIGHT_EXPOSURE = 5.0
 
 DIELECTRIC_F0 = 0.04
@@ -202,20 +200,21 @@ def _tone_map(rgb, exposure, mode="reinhard"):
 def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
                    kf, af, roughness, metallic, ao,
                    spec_extra=0.0, key_gain=LIGHT_EXPOSURE,
-                   ior=1.5, tone_mode="reinhard"):
-    """Linear-space two-light radiance (diffuse + rough specular).
+                   ior=1.5, tone_mode="reinhard",
+                   rim_rgb=(0.0, 0.0, 0.0), rim_i=0.0, rim_factor=0.0):
+    """Linear-space three-light radiance (diffuse + rough specular).
 
     base/key/amb in sRGB [0,1]. `kf`/`af` scale the key/ambient irradiance per
     step (0→1). AO dims ambient. Metallic kills diffuse (metals reflect rather
     than scatter) and tints specular via F0. Returns tone-mapped sRGB.
 
-    The key light is treated as HDR (×`key_gain`) — direct sunlight is bright —
-    while ambient fill stays at unit gain so shadows keep real depth. `ior`
-    drives dielectric specular strength. `tone_mode` selects the tonemapper.
-    With no light (kf=af=0) returns the base albedo unchanged.
+    `key_gain` is the legacy API name for scene exposure (2**EV), applied to
+    the sum of all sources before tonemapping. The independent rim uses an
+    explicit edge factor. A black light or zero intensity contributes nothing;
+    no illumination returns black. `ior` controls dielectric specular strength.
     """
     bl = _srgb_to_linear(base_rgb)
-    kl = tuple(srgb_to_linear(c) * key_i * kf * key_gain for c in key_rgb)
+    kl = tuple(srgb_to_linear(c) * key_i * kf for c in key_rgb)
     # AO (ambient occlusion) is a SHADOW effect: it only blocks the ambient term,
     # and only where the surface isn't already key-lit. Scoping it by (1 - kf) ** 3
     # concentrates the darkening in the deep-shadow / contact region and leaves the
@@ -224,9 +223,10 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
     ao_eff = 1.0 - (1.0 - ao) * ((1.0 - kf) ** 3)
     al = tuple(srgb_to_linear(c) * amb_i * af * ao_eff for c in amb_rgb)
 
-    irr = (kl[0] + al[0], kl[1] + al[1], kl[2] + al[2])
-    if irr[0] <= 1e-6 and irr[1] <= 1e-6 and irr[2] <= 1e-6:
-        return tuple(base_rgb)
+    rl = tuple(srgb_to_linear(c) * max(0.0, rim_i) * max(0.0, rim_factor) for c in rim_rgb)
+    irr = tuple(kl[i] + al[i] + rl[i] for i in range(3))
+    if not any(c > 0.0 for c in irr):
+        return (0.0, 0.0, 0.0)
 
     diffuse_factor = 1.0 - max(0.0, min(1.0, metallic))
     diff = tuple(bl[i] * irr[i] * diffuse_factor for i in range(3))
@@ -238,12 +238,26 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
         energy = smoothness * smoothness
         s = SPECULAR_SCALE * energy * (1.0 + spec_extra)
         spec = tuple(
-            kl[i] * f0[i] * s + al[i] * f0[i] * s * SPECULAR_AMBIENT_FACTOR
+            (kl[i] + rl[i]) * f0[i] * s + al[i] * f0[i] * s * SPECULAR_AMBIENT_FACTOR
             for i in range(3)
         )
 
     rad = tuple(diff[i] + spec[i] for i in range(3))
-    return _linear_to_srgb(_tone_map(rad, 1.0, tone_mode))
+    mapped = _tone_map(rad, key_gain, tone_mode)
+    # Luminance Reinhard can leave individual saturated channels above 1.
+    # Scale them together into display range, preserving linear RGB ratios.
+    peak = max(1.0, max(mapped))
+    return _linear_to_srgb(tuple(c / peak for c in mapped))
+
+
+def rim_edge_factor(t, boost=0.0):
+    """Fixed lit-edge profile for the palette/cube's abstract surface sweep.
+
+    This is an artist-directed edge approximation, not a geometric light solver.
+    RIM+ boosts an existing third source; it cannot create light by itself.
+    """
+    edge = max(0.0, min(1.0, (t - 0.78) / 0.22))
+    return edge * edge * (1.0 + max(0.0, boost))
 
 
 def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,

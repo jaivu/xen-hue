@@ -463,7 +463,7 @@ class ZenDocker(DockWidget):
         self.color_manager._debounce_save_settings()
 
 # ═════════════════════════════════════════════════════════════════════════════
-    # HUD / POPUP (compact Color Swatches + Hue Shift Grid at cursor)
+    # HUD / POPUP (compact Palettes + Color Variations at cursor)
     # ═════════════════════════════════════════════════════════════════════════════
 
     def _toggle_hud(self):
@@ -488,11 +488,12 @@ class ZenDocker(DockWidget):
         # Create HUD widget if not exists
         if not getattr(self, '_hud_widget', None):
             # Use ToolTip flag - doesn't steal focus, stays on top, no taskbar entry
-            self._hud_widget = QWidget(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-            self._hud_widget.setAttribute(Qt.WA_DeleteOnClose, False)
-            self._hud_widget.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            # (scoped enums: Qt.ToolTip / Qt.WA_* don't exist on PyQt6)
+            self._hud_widget = QWidget(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+            self._hud_widget.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
+            self._hud_widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
             # Prevent focus stealing
-            self._hud_widget.setFocusPolicy(Qt.NoFocus)
+            self._hud_widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._hud_widget.setStyleSheet("""
                 QWidget { background: #1E2326; border: 1px solid #2D353B; border-radius: 8px; }
                 QLabel { color: #D3C6AA; font-size: 10px; }
@@ -502,19 +503,23 @@ class ZenDocker(DockWidget):
             hud_layout.setSpacing(8)
 
             # Title
-            title = QLabel("Xen-Hue HUD  \u2014  Color Swatches + Hue Shift Grid")
+            title = QLabel("Xen-Hue HUD  \u2014  Palettes + Color Variations")
             title.setStyleSheet("color: #A7C080; font-size: 10px; font-weight: bold; letter-spacing: 0.8px;")
             hud_layout.addWidget(title)
 
             # Move sections from toolbar to HUD layout
-            self._toolbar_layout.removeWidget(self.color_manager.color_swatches_section)
+            self._hud_section_states = [(section, section.is_expanded()) for section in (
+                self.color_manager.color_swatches_section,
+                self.color_manager.hue_journey_section,
+                self.color_manager.grid_section,
+            )]
+            self._toolbar_layout.removeWidget(self.palette_workspace)
             self._toolbar_layout.removeWidget(self.color_manager.grid_section)
-            hud_layout.addWidget(self.color_manager.color_swatches_section)
+            hud_layout.addWidget(self.palette_workspace)
             hud_layout.addWidget(self.color_manager.grid_section)
-
-            # Ensure sections are expanded
-            self.color_manager.color_swatches_section.set_expanded(True)
-            self.color_manager.grid_section.set_expanded(True)
+            self._hud_widget.resize(420, 1)
+            for section, _expanded in self._hud_section_states:
+                section.set_expanded(True)
 
             # Add leaveEvent/enterEvent to auto-hide when mouse leaves HUD
             self._hud_widget.leaveEvent = lambda e: self._schedule_hud_hide()
@@ -586,10 +591,13 @@ class ZenDocker(DockWidget):
                     # Get the HUD layout
                     hud_layout = self._hud_widget.layout()
                     if hud_layout:
-                        hud_layout.removeWidget(self.color_manager.color_swatches_section)
+                        hud_layout.removeWidget(self.palette_workspace)
                         hud_layout.removeWidget(self.color_manager.grid_section)
-                        self._toolbar_layout.addWidget(self.color_manager.color_swatches_section)
+                        self._toolbar_layout.addWidget(self.palette_workspace)
                         self._toolbar_layout.addWidget(self.color_manager.grid_section)
+                        for section, expanded in getattr(self, '_hud_section_states', []):
+                            section.set_expanded(expanded)
+                        self._hud_section_states = []
             except Exception:
                 pass
             self._hud_widget.hide()
@@ -716,8 +724,12 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_layout.addLayout(toolbar_row)
         
         toolbar_layout.addWidget(self.color_manager.local_palette_section)
-        toolbar_layout.addWidget(self.color_manager.color_swatches_section)
+        from .ui.palette_workspace import PaletteWorkspace
+        self.palette_workspace = PaletteWorkspace(
+            self.color_manager.color_swatches_section, self.color_manager.hue_journey_section)
+        toolbar_layout.addWidget(self.palette_workspace)
         toolbar_layout.addWidget(self.color_manager.grid_section)
+        # Keep the painting palettes sticky below the scrollable upper controls.
         top_layout.addLayout(toolbar_layout)
 
         # Store reference to toolbar layout for HUD reparenting

@@ -14,8 +14,7 @@ Same layout as the reference LDT cube: the two front faces share ONE continuous 
                              whole sweep, so the top face always answers "what if my light were warmer
                              or cooler than it is now?".
 
-Every colour is rendered by the same physics as the Shading / Physical ramps (light_radiance + ground
-bounce + RIM + atmosphere + the P3 widening) from the live Lighting state, so Key / Ambient / Temp /
+Every colour is rendered by the same physics as the Shading / Physical ramps (light_radiance + independent rim + atmosphere + the P3 widening) from the live Lighting state, so Key / Ambient / Temp /
 Tint / Exposure / IOR / Tonemap / material / RIM / P3 move the cube exactly like they move the ramps.
 
 Kernel-import rule: ALL colour math comes from compute.color_kernel.
@@ -31,10 +30,10 @@ from typing import Optional, Tuple
 
 from ..geometry import UNIT_Y_MAX, UNIT_Y_MIN, EDGE_RATIO, clamp_unit, cube_coords
 from .color_kernel import (
-    light_radiance, bounce_radiance, atmospheric_perspective, kelvin_to_rgb,
+    light_radiance, rim_edge_factor, atmospheric_perspective, kelvin_to_rgb,
     rgb_to_oklch, oklch_to_rgb_clipped,
 )
-from .shading_ramp import srgb_to_p3_widened, hue_shift_rgb, shadow_hue_shift_deg
+from .shading_ramp import srgb_to_p3_widened, apply_shadow_temperature_bias
 
 RGB = Tuple[float, float, float]
 T_TOP = 0.75                  # lit tone the top face shows (below the rim, above the penumbra)
@@ -49,8 +48,8 @@ class Lighting:
     key_i: float
     amb_rgb: RGB
     amb_i: float
-    ground_rgb: RGB
-    bounce_i: float
+    ground_rgb: RGB          # legacy name for third/rim RGB
+    bounce_i: float          # legacy name for third/rim intensity
     exposure_ev: float = 2.32
     ior: float = 1.5
     tonemap: str = "reinhard"
@@ -58,18 +57,20 @@ class Lighting:
     metallic: float = 0.0
     ao: float = 1.0
     depth: float = 0.0          # atmospheric perspective
-    rim: float = 0.0            # RIM button: 0.6 when on (same value the Shading Ramp uses)
+    rim: float = 0.0            # RIM+ boost: 0.6 when on, applied to the third source
     to_p3: bool = False         # P3 button: widen the gamut exactly like the Shading Ramp
     tint: float = 0.0           # Tint slider (green <-> magenta), used by the top-face Kelvin sweep
     temp_k: float = 5500.0      # current Temp (K) slider value: the centre of the top-face sweep
-    hue_shift_amount: float = 0.0   # Hue Shift Grid strength (same value the Shading Ramp reads)
-    hue_shift_grid_mode: int = 0    # 0=auto from temp, 1=☀️ cool shadows, 2=● neutral, 3=🌙 warm shadows
+    hue_shift_amount: float = 0.0
+    hue_shift_grid_mode: int = 0
 
 
-def lighting_from_app(app, rim: float = 0.0, to_p3: bool = False) -> Lighting:
+def lighting_from_app(app, rim=None, to_p3: bool = False) -> Lighting:
     """Build the snapshot from the live app (same fields _refresh_shading_ramp reads).
-    rim / to_p3 are UI toggles (the RIM and P3 buttons), not app state: pass them in."""
+    Rim defaults to the shared session boost. P3 remains an explicit UI toggle."""
     from ..core.utils import get_managed_color_comps
+    if rim is None:
+        rim = getattr(app, "rim_boost", 0.0)
 
     def srgb(mc):
         r, g, b, _ = get_managed_color_comps(mc)
@@ -95,7 +96,7 @@ def _lerp(a: float, b: float, t: float) -> float:
 
 def ramp_rgb(base: RGB, t: float, lt: Lighting) -> RGB:
     """One Shading-Ramp sample. Mirrors compute.shading_ramp.build_render_ramp, per t instead of
-    per list (light + bounce + RIM + atmosphere, then the P3 widening last)."""
+    per list (key + ambient + rim + atmosphere, then the P3 widening last)."""
     return _ramp_cached(tuple(base), t, lt)
 
 
@@ -105,21 +106,12 @@ def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
     col = light_radiance(base, lt.key_rgb, lt.key_i, lt.amb_rgb, lt.amb_i,
                          t, 1.0, lt.roughness, lt.metallic, lt.ao,
                          key_gain=key_gain, ior=lt.ior, tone_mode=lt.tonemap,
-                         spec_extra=0.0)
-    # Shadow hue shift, same math and position in the chain as shading_ramp.build_render_ramp:
-    # strongest at t=0, gone by t=0.5, before bounce/rim/atmosphere so both stay identical.
-    temp_bias = shadow_hue_shift_deg(lt.temp_k, lt.hue_shift_amount, lt.hue_shift_grid_mode)
-    if temp_bias != 0.0 and t < 0.5:
-        col = hue_shift_rgb(col, temp_bias * (1.0 - (t / 0.5)))
-    if 0.1 <= t < 0.7:                                    # ground bounce in the penumbra
-        bcol = bounce_radiance(base, lt.ground_rgb, lt.bounce_i,
-                               exposure=key_gain, tone_mode=lt.tonemap)
-        wb = (1.0 - t - 0.1) * 0.35
-        col = tuple(_lerp(col[j], bcol[j], wb) for j in range(3))
-    if lt.rim > 0.0 and t > 0.78:                         # rim light
-        ramp = (t - 0.78) / 0.22
-        amt = lt.rim * ramp * ramp * 0.5
-        col = tuple(min(1.0, col[j] + lt.key_rgb[j] * amt) for j in range(3))
+                         spec_extra=0.0, rim_rgb=lt.ground_rgb, rim_i=lt.bounce_i,
+                         rim_factor=rim_edge_factor(t, lt.rim))
+    col = apply_shadow_temperature_bias(
+        col, t, temp_k=lt.temp_k, hue_shift_amount=lt.hue_shift_amount,
+        hue_shift_grid_mode=lt.hue_shift_grid_mode,
+    )
     if lt.depth > 0.0:                                    # atmospheric perspective
         depth_factor = min(lt.depth * (1.0 - t * 0.3), 0.85)
         col = atmospheric_perspective(col, lt.amb_rgb, depth_factor)

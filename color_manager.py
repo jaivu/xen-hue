@@ -104,27 +104,15 @@ from .ui.components.color_widgets import (
 )
 from .ui.components.color_health_visual import ColorHealthVisual
 
-# Light presets — scientifically accurate color temperatures
-# Key colors from CIE standard illuminants, ambient from sky/blackbody.
+# Artistic lighting presets. Key colors use the Temp slider conversion.
 # Tag: "natural" = sky/sun sources, "studio" = fixture-based lighting.
 # Final two fields = nominal blackbody temp (K) + tint (−1..1) so the Temp/Tint
 # sliders snap to the preset when it is applied.
-RAMP_RIM_STRENGTH = 0.6   # RIM button strength (Shading Ramp and LDT cube share it)
+RAMP_RIM_STRENGTH = 0.6   # Shared third-light boost for Rim chip, ramp and cube
 
-LIGHT_PRESETS = [
-    ("sun",   (1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.000), 0.20, "Daylight",    "natural", 5500, 0.0),
-    ("cloud", (0.912, 0.946, 1.000), 0.50, (0.826, 0.904, 1.000), 0.35, "Overcast",    "natural", 6500, 0.0),
-    ("moon",  (1.000, 0.979, 1.000), 0.18, (0.662, 0.841, 1.000), 0.08, "Moonlight",   "natural", 7000, 0.0),
-    ("bulb",  (1.000, 0.680, 0.390), 0.60, (1.000, 0.780, 0.550), 0.25, "Tungsten",    "natural", 2700, 0.0),
-    ("softbox", (1.000, 0.980, 0.940), 0.80, (0.820, 0.870, 0.950), 0.30, "Softbox",    "studio", 5000, 0.0),
-    ("ring",    (1.000, 0.960, 0.920), 0.70, (0.880, 0.910, 0.950), 0.35, "Ring Light", "studio", 5200, 0.0),
-    ("fluor",   (0.900, 0.940, 1.000), 0.60, (0.820, 0.880, 1.000), 0.25, "Fluorescent", "studio", 4500, 0.0),
-    ("led",     (1.000, 0.970, 0.930), 0.85, (0.860, 0.890, 0.940), 0.30, "LED Panel",  "studio", 5000, 0.0),
-    ("spot",    (1.000, 0.800, 0.550), 0.90, (0.650, 0.680, 0.760), 0.15, "Spotlight",  "studio", 3200, 0.0),
-    ("hmi",     (1.000, 0.985, 0.950), 0.90, (0.780, 0.860, 1.000), 0.25, "HMI",        "studio", 5600, 0.0),
-]
+from .compute.lighting_presets import LIGHT_PRESETS
 
-SWATCH_LABELS = ["Local", "Key", "Shadow", "Bounce"]
+SWATCH_LABELS = ["Local", "Key", "Shadow", "Rim"]
 DUPLICATE_SLOT_THRESHOLD = 1.5
 
 
@@ -609,9 +597,9 @@ class ColorManager(QWidget):
         self.ambient_light_color_btn.setMinimumWidth(60)
         self.ambient_light_color_btn.clicked.connect(lambda: self.app.try_set_foreground_color(self.app.ambient_light.color))
         self.ambient_light_color_btn.ctrl_clicked.connect(self.slot_set_ambient_light)
-        self.ground_color_btn = ColorBtn(_safe_color(self.app.ground_color, QColor.fromRgbF(1.0, 0.92, 0.82)), "Ground")
+        self.ground_color_btn = ColorBtn(_safe_color(self.app.ground_color, QColor.fromRgbF(0.0, 0.0, 0.0)), "Rim")
         self.ground_color_btn.setMinimumWidth(60)
-        self.ground_color_btn.setToolTip("Ground/Bounce color — the surface the key light reflects off into the shadow (Ctrl+Click to capture foreground)")
+        self.ground_color_btn.setToolTip("Third light / rim color. Black emits no light. Ctrl+Click captures foreground; raise Rim intensity to enable.")
         self.ground_color_btn.clicked.connect(lambda: self.app.try_set_foreground_color(self.app.ground_color))
         self.ground_color_btn.ctrl_clicked.connect(self.slot_set_ground_light)
         top_row.addWidget(self.color_lock_btn)
@@ -681,7 +669,7 @@ class ColorManager(QWidget):
         lighting_section.add_layout(key_row)
         amb_row = self._make_slider_row_with_icon("moon", "Ambient light intensity", int(self.app.ambient_light.intensity * 100), "amb_intensity_slider", "amb_intensity_label", self.slot_amb_intensity_changed)
         lighting_section.add_layout(amb_row)
-        bounce_row = self._make_slider_row("↗️", "Bounce light intensity", int(self.app.bounce_intensity * 100), "bounce_intensity_slider", "bounce_intensity_label", self.slot_bounce_intensity_changed, label_text="Bounce")
+        bounce_row = self._make_slider_row("↗️", "Third light / rim intensity (black or 0% = off)", int(self.app.bounce_intensity * 100), "bounce_intensity_slider", "bounce_intensity_label", self.slot_bounce_intensity_changed, label_text="Rim")
         lighting_section.add_layout(bounce_row)
 
         # Physical lighting: Kelvin temperature + green/magenta tint set the KEY
@@ -709,7 +697,7 @@ class ColorManager(QWidget):
         self.physical_ldt_btn.setChecked(True)
         self.physical_ldt_btn.setFixedHeight(18)
         self.physical_ldt_btn.setStyleSheet(_phys_btn_style)
-        self.physical_ldt_btn.setToolTip("Physical LDT: cube responds to live lighting (key/ambient/bounce, material, tonemap, atmosphere). OFF = classic hardcoded geometry.")
+        self.physical_ldt_btn.setToolTip("Physical LDT: cube responds to live lighting (key/ambient/rim, material, tonemap, atmosphere). OFF = classic hardcoded geometry.")
         self.physical_ldt_btn.clicked.connect(self.slot_physical_ldt_toggled)
         phys_row.addWidget(self.physical_ldt_btn)
         phys_row.addStretch()
@@ -724,7 +712,7 @@ class ColorManager(QWidget):
 
         exp_row = QHBoxLayout()
         self.exposure_slider = ParameterSlider(label="Exposure", min=0.0, max=6.0, value=float(self.app.exposure_ev), decimals=2, suffix=" EV")
-        self.exposure_slider.setToolTip("Scene exposure in EV stops — each +1 EV doubles the key light (2.32 ≈ default)")
+        self.exposure_slider.setToolTip("Scene exposure in EV stops — each +1 EV doubles all light sources (2.32 ≈ default)")
         self.exposure_slider.valueChanged.connect(self.slot_exposure_changed)
         exp_row.addWidget(self.exposure_slider, 1)
         lighting_section.add_layout(exp_row)
@@ -788,16 +776,16 @@ class ColorManager(QWidget):
         self._ramp_p3_btn.setStyleSheet(_phys_btn_style)
         self._ramp_p3_btn.toggled.connect(lambda _c=False: self._refresh_shading_ramp(force=True))
         ramp_ctrl_row.addWidget(self._ramp_p3_btn)
-        self._ramp_rim_btn = QPushButton("RIM")
-        self._ramp_rim_btn.setFixedSize(40, 22)
+        self._ramp_rim_btn = QPushButton("RIM+")
+        self._ramp_rim_btn.setFixedSize(44, 22)
         self._ramp_rim_btn.setCheckable(True)
-        self._ramp_rim_btn.setToolTip("Add a rim/edge light to the ramp")
+        self._ramp_rim_btn.setToolTip("Boost Rim radiance by 60% in the Rim chip, ramp edge and LDT cube")
         self._ramp_rim_btn.setStyleSheet(_phys_btn_style)
-        self._ramp_rim_btn.toggled.connect(lambda _c=False: self._refresh_shading_ramp(force=True))
+        self._ramp_rim_btn.setChecked(self.app.rim_boost > 0.0)
+        self._ramp_rim_btn.toggled.connect(self.slot_rim_boost_toggled)
         ramp_ctrl_row.addWidget(self._ramp_rim_btn)
         ramp_ctrl_row.addStretch()
-        # ramp_row / ramp_ctrl_row are added into the COLOR SWATCHES section
-        # (directly below Physical Shading) later, once swatches_section exists.
+        # Add the ramp to Color Swatches once the section exists.
 
         # ── MATERIAL PROPERTIES ──────────────────────────────────────────────
         material_section = CollapsibleSection("MATERIAL PROPERTIES")
@@ -990,19 +978,23 @@ class ColorManager(QWidget):
             col.addWidget(btn)
             swatches_row.addLayout(col, 1)
         swatches_section.add_layout(swatches_row)
+        self.value_tools_section = CollapsibleSection("VALUE TOOLS")
+        self.value_tools_section.content_layout.setContentsMargins(0, 4, 0, 4)
         vrange_header = QHBoxLayout()
         vrange_header.setSpacing(4)
-        vrange_lbl = QLabel("Value Range (7 steps)")
+        vrange_lbl = QLabel("Value Ladder · 7 steps")
         vrange_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; margin-top: 6px;")
         vrange_header.addWidget(vrange_lbl)
         _vr_btn_style = "QPushButton { font-size: 8px; padding: 1px 6px; border: 1px solid #475258; border-radius: 3px; background: #343F44; color: #859289; } QPushButton:checked { background: #3D484D; color: #D3C6AA; border-color: #A7C080; }"
-        self._vr_off_btn = QPushButton("OFF")
+        self._vr_off_btn = QPushButton("Lighting")
+        self._vr_off_btn.setToolTip("Even lightness steps between Shadow and Key; no added hue styling")
         self._vr_off_btn.setCheckable(True)
         self._vr_off_btn.setChecked(self.app.value_range_mode != "auto")
         self._vr_off_btn.setFixedHeight(18)
         self._vr_off_btn.setStyleSheet(_vr_btn_style)
         self._vr_off_btn.clicked.connect(lambda: self._set_value_range_mode("off"))
-        self._vr_auto_btn = QPushButton("AUTO")
+        self._vr_auto_btn = QPushButton("Stylized")
+        self._vr_auto_btn.setToolTip("Add material hue/chroma styling to the interior ladder steps")
         self._vr_auto_btn.setCheckable(True)
         self._vr_auto_btn.setChecked(self.app.value_range_mode == "auto")
         self._vr_auto_btn.setFixedHeight(18)
@@ -1011,36 +1003,15 @@ class ColorManager(QWidget):
         vrange_header.addWidget(self._vr_off_btn)
         vrange_header.addWidget(self._vr_auto_btn)
         vrange_header.addStretch()
-        swatches_section.add_layout(vrange_header)
+        self.value_tools_section.add_layout(vrange_header)
         vrange_row = QHBoxLayout()
         vrange_row.setSpacing(0)
         for btn in self.vrange_btns:
             vrange_row.addWidget(btn, 1)
-        swatches_section.add_layout(vrange_row)
+        self.value_tools_section.add_layout(vrange_row)
         self.color_swatches_section = swatches_section
 
-        # ── PHYSICAL SHADING ROW (7 STEP BRDF) ───────────────────────────────
-        self.phys_range_btns = [ColorBtn(QColor.fromRgbF(0.1*i, 0.1*i, 0.1*i), f"P{i+1}", self) for i in range(7)]
-        for btn in self.phys_range_btns:
-            btn.setFixedHeight(20)
-            btn.clicked.connect(lambda b=btn: self._set_fg(b))
-            btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
-
-        phys_header = QHBoxLayout()
-        phys_header.setSpacing(4)
-        phys_lbl = QLabel("Physical Shading (7 steps)")
-        phys_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; margin-top: 6px;")
-        phys_header.addWidget(phys_lbl)
-        phys_header.addStretch()
-        swatches_section.add_layout(phys_header)
-        phys_row = QHBoxLayout()
-        phys_row.setSpacing(0)
-        for btn in self.phys_range_btns:
-            phys_row.addWidget(btn, 1)
-        swatches_section.add_layout(phys_row)
-        self.physical_shading_section = phys_row
-
-        # ── SHADING RAMP ROW (render-style, sits directly below Physical) ─────
+        # ── SHADING RAMP ──────────────────────────────────────────────────
         ramp_header = QHBoxLayout()
         ramp_header.setSpacing(4)
         ramp_hdr_lbl = QLabel("Shading Ramp (12 steps · R1–R12)")
@@ -1050,6 +1021,7 @@ class ColorManager(QWidget):
         swatches_section.add_layout(ramp_header)
         swatches_section.add_layout(ramp_row)
         swatches_section.add_layout(ramp_ctrl_row)
+        shadow_bias_index = swatches_section.content_layout.count()
         self.shading_ramp_section = ramp_row
 
         # ── Atmospheric Depth Falloff Indicator ───────────────────────────────
@@ -1087,74 +1059,78 @@ class ColorManager(QWidget):
 
         value_scale_header = QHBoxLayout()
         value_scale_header.setSpacing(4)
-        value_scale_lbl = QLabel("Value Scale (9 steps · 1=white 9=black)")
+        value_scale_lbl = QLabel("Grayscale · 9 steps (white → black)")
         value_scale_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0; margin-top: 6px;")
         value_scale_header.addWidget(value_scale_lbl)
         value_scale_header.addStretch()
-        swatches_section.add_layout(value_scale_header)
+        self.value_tools_section.add_layout(value_scale_header)
         value_scale_row = QHBoxLayout()
         value_scale_row.setSpacing(0)
         for btn in self.value_scale_btns:
             value_scale_row.addWidget(btn, 1)
-        swatches_section.add_layout(value_scale_row)
+        self.value_tools_section.add_layout(value_scale_row)
+        self.value_tools_section.set_expanded(False)
+        swatches_section.add_widget(self.value_tools_section)
         self.value_scale_section = value_scale_row
 
         # ── HUE SHIFT GRID (RIGHT - 40%) ─────────────────────────────────────
-        self.grid_section = CollapsibleSection("HUE SHIFT GRID")
+        self.grid_section = CollapsibleSection("COLOR VARIATIONS")
         self.grid_section.content_layout.setContentsMargins(0, 6, 0, 6)
         grid_header = QHBoxLayout()
-        grid_lbl = QLabel("Marco Bucci Style")
+        grid_lbl = QLabel("Optional hue alternatives • click to paint")
         grid_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")
         help_btn = HoverIconBtn(self.icons, "help", 13)
         help_btn.setFixedSize(16, 16)
-        help_btn.setToolTip("<b>Marco Bucci Hue Shifting</b><br><br>☀️ <b>Warm Light</b> → Shadows shift COOL<br>● <b>Neutral</b> → Pure value gradient<br>🌙 <b>Cool Light</b> → Shadows shift WARM")
+        help_btn.setToolTip("Fixed hue rotations across a value range. These alternatives are independent of Shadow hue mode and Shift strength. Rotation direction does not guarantee warmer or cooler colors.")
         grid_header.addWidget(grid_lbl)
         grid_header.addWidget(help_btn)
         grid_header.addStretch()
-        # Reset button for Hue Shift Grid
-        reset_grid_btn = HoverIconBtn(self.icons, "reset", 16)
-        reset_grid_btn.setFixedSize(23, 23)
-        reset_grid_btn.setToolTip("Reset hue shift grid to defaults")
-        reset_grid_btn.clicked.connect(self.slot_reset_grid_defaults)
-        self._chip_effect.apply(reset_grid_btn)
-        grid_header.addWidget(reset_grid_btn)
         self.grid_section.add_layout(grid_header)
         
-        # Grid mode selector: ☀️ Warm light→cool shadows, ● Neutral, 🌙 Cool light→warm shadows
+        # Shadow bias belongs to rendering, separate from the fixed alternatives.
+        bias_label = QLabel("Shadow hue")
+        bias_label.setStyleSheet("font-size: 9px; color: #9DA9A0;")
         mode_row = QHBoxLayout()
         mode_row.setSpacing(4)
+        mode_row.addWidget(bias_label)
         self._grid_mode_btns = []
+        self._grid_mode_values = [0, 1, 2, 3]
         for mode_idx, (mode_val, emoji, label, color) in enumerate([
-            (1, "☀️", "Warm Light → Cool Shadows", "#DBBC7F"),
-            (2, "●", "Neutral", "#9DA9A0"),
-            (3, "🌙", "Cool Light → Warm Shadows", "#7FBBB3"),
+            (0, "", "Auto", "#9DA9A0"),
+            (1, "", "−Hue", "#7FBBB3"),
+            (2, "", "None", "#9DA9A0"),
+            (3, "", "+Hue", "#DBBC7F"),
         ]):
             btn = QPushButton(f"{label}")
             btn.setCheckable(True)
             btn.setFixedHeight(24)
+            btn.setMinimumWidth(36)
             btn.setStyleSheet(f"""
                 QPushButton {{ 
                     font-size: 10px; color: #888; background: #181818; 
-                    border: 1px solid #252525; border-radius: 6px; padding: 0 10px; 
+                    border: 1px solid #252525; border-radius: 6px; padding: 0 4px;
                 }}
                 QPushButton:checked {{ 
                     background: #2a2218; border-color: #ff8c42; color: #ff8c42; 
                 }}
                 QPushButton:hover {{ border-color: #333; color: #aaa; }}
             """)
-            btn.setToolTip(f"{emoji} {label}")
+            btn.setToolTip({
+                0: "Follow key temperature: negative rotation below 4500K, positive above 6500K; no bias between them",
+                1: "Rotate shadow hue negatively; fades toward the lit side. This is an artistic bias, not a guaranteed cool tint.",
+                2: "Disable added shadow hue rotation; keep the lighting colors",
+                3: "Rotate shadow hue positively; fades toward the lit side. This is an artistic bias, not a guaranteed warm tint.",
+            }[mode_val])
             btn.clicked.connect(lambda checked, m=mode_val: self._set_grid_mode(m))
             mode_row.addWidget(btn)
             self._grid_mode_btns.append(btn)
         mode_row.addStretch()
-        self.grid_section.add_layout(mode_row)
+        swatches_section.content_layout.insertLayout(shadow_bias_index, mode_row)
+        # Move the existing shared strength slider out of the hidden legacy panel.
+        self.hueshift_amt_slider.setToolTip("Hue variation strength: controls ramp/cube shadow bias and the Hue Journey baseline. Color Variations remains a fixed comparison.")
+        swatches_section.content_layout.insertWidget(shadow_bias_index + 1, self.hueshift_amt_slider)
         
-        # Set initial checked state
-        # Buttons at indices 0,1,2 correspond to modes 1,2,3 (0=auto has no button)
-        initial_mode = self.app.hue_shift_grid_mode
-        btn_idx = initial_mode - 1  # mode 1->idx 0, mode 2->idx 1, mode 3->idx 2
-        if 0 <= btn_idx < len(self._grid_mode_btns):
-            self._grid_mode_btns[btn_idx].setChecked(True)
+        self._refresh_grid_mode_buttons()
         
         GRID_COLS, GRID_ROWS = 7, 3
         self.grid_btns = []
@@ -1164,11 +1140,11 @@ class ColorManager(QWidget):
         labels_layout = QVBoxLayout()
         labels_layout.setSpacing(3)
         labels_layout.setContentsMargins(0, 0, 0, 0)
-        for emoji, color in [("☀️", "#DBBC7F"), ("●", "#9DA9A0"), ("🌙", "#7FBBB3")]:
+        for emoji, color in [("− → +", "#7FBBB3"), ("Local", "#9DA9A0"), ("+ → −", "#DBBC7F")]:
             lbl = QLabel(emoji)
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl.setStyleSheet(f"font-size: 15px; color: {color};")
-            lbl.setFixedSize(28, 18)
+            lbl.setStyleSheet(f"font-size: 9px; color: {color};")
+            lbl.setFixedSize(42, 20)
             labels_layout.addWidget(lbl)
         grid_layout = QVBoxLayout()
         grid_layout.setSpacing(0)
@@ -1180,7 +1156,8 @@ class ColorManager(QWidget):
             row_btns = []
             for col in range(GRID_COLS):
                 btn = ColorBtn(QColor.fromRgbF(0.5, 0.5, 0.5), f"R{row+1}C{col+1}", self)
-                btn.setFixedHeight(18)
+                btn.setFixedHeight(20)
+                btn.setToolTip(f"Hue alternative row {row+1}, step {col+1} — click to paint")
                 btn.clicked.connect(lambda b=btn: self._set_fg(b))
                 btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
                 row_layout.addWidget(btn, 1)
@@ -1190,6 +1167,7 @@ class ColorManager(QWidget):
         grid_container.addLayout(labels_layout)
         grid_container.addLayout(grid_layout)
         self.grid_section.add_layout(grid_container)
+        self.grid_section.set_expanded(False)
 
         # ── COLOR HEALTH (RIGHT - 40%) ───────────────────────────────────────
         self.health_visual = ColorHealthVisual()
@@ -1351,9 +1329,11 @@ class ColorManager(QWidget):
         # for re-enable by removing the hide() call below).
         self._color_wheel_section.hide()
 
-        # self.hue_journey_section = CollapsibleSection("HUE JOURNEY")
-        # self._build_hue_journey_ui()
-        # left_side.addWidget(self.hue_journey_section)
+        from .ui.hue_journey_panel import HueJourneyPanel
+        self.hue_journey_section = HueJourneyPanel(self.app.hue_journey_settings)
+        self.hue_journey_section.colorSelected.connect(self._set_fg_from_qcolor)
+        self.hue_journey_section.settingsChanged.connect(self._on_journey_settings_changed)
+        self._refresh_hue_journey()
         # ── COLOR ATLAS ───────────────────────────────────────────────────
         self._color_atlas_section = CollapsibleSection("COLOR ATLAS")
         # Add header with reset button
@@ -1387,7 +1367,6 @@ class ColorManager(QWidget):
         right_side.addWidget(lighting_section)
         right_side.addWidget(create_divider())
         right_side.addWidget(hueshift_section)
-        right_side.addWidget(self.grid_section)
         right_side.addWidget(self.health_visual)
         self.right_container = QWidget()
         self.right_container.setLayout(right_side)
@@ -1546,6 +1525,29 @@ class ColorManager(QWidget):
             sec.content_area.installEventFilter(w)
             sec._section_watcher = w
 
+    def _on_journey_settings_changed(self):
+        self.app.hue_journey_settings = self.hue_journey_section.settings_json()
+        self._debounce_save_settings()
+
+    def _refresh_hue_journey(self):
+        panel = getattr(self, "hue_journey_section", None)
+        if panel is None:
+            return
+        from .compute.hue_journey_engine import HueJourneyParams
+        panel.update_palette(tuple(self.app.active_local_srgb[:3]), HueJourneyParams(
+            light_dir=max(0.0, min(1.0, self.app.main_light.intensity)),
+            shadow_strength=max(0.0, min(1.0, self.app.ao_factor)),
+            bounce_strength=0.3,  # artistic journey zone, independent of the scene rim
+
+            warm_cool_bias=self.app.hue_shift_warmth,
+            roughness=self.app.surface_roughness,
+            metallic=self.app.metallic,
+            subsurface_scattering=self.app.subsurface_scattering,
+            shadow_chroma_compression=self.app.shadow_chroma_compression,
+            highlight_expansion=self.app.highlight_expansion,
+            hue_shift_amount=self.app.hue_shift_amount,
+        ))
+
     def _recompute_clusters(self):
         """Recompute color clusters without the (hidden) hue-journey UI.
         Keeps the cluster indicator dots on LOCAL PALETTE chips live."""
@@ -1577,6 +1579,8 @@ class ColorManager(QWidget):
         try:
             new_color = self.app.try_update_main_light()
             self.main_light_color_btn.color = get_managed_color_comps(new_color)
+            self._sync_light_preset_selection()
+            self._debounce_save_settings()
             self.update_color_row(force=True)
             self._show_status("✓ Key light updated", level="success")
         except Exception:
@@ -1587,6 +1591,8 @@ class ColorManager(QWidget):
         try:
             new_color = self.app.try_update_ambient_light()
             self.ambient_light_color_btn.color = get_managed_color_comps(new_color)
+            self._sync_light_preset_selection()
+            self._debounce_save_settings()
             self.update_color_row(force=True)
             self._show_status("✓ Ambient light updated", level="success")
         except Exception:
@@ -1610,12 +1616,14 @@ class ColorManager(QWidget):
         self.app.value_range_mode = mode
         self._vr_off_btn.setChecked(mode != "auto")
         self._vr_auto_btn.setChecked(mode == "auto")
-        self.update_color_row()
+        self._force_next_color_update = True
+        self._debounce_update_colors()
         self._debounce_save_settings()
 
     @pyqtSlot(float)
     def slot_key_intensity_changed(self, value):
         self.app.main_light.intensity = value / 100.0
+        self._sync_light_preset_selection()
         # ⚡ DEBOUNCE: Queue update instead of blocking
         self._force_next_color_update = True
         self._debounce_update_colors()
@@ -1624,6 +1632,7 @@ class ColorManager(QWidget):
     @pyqtSlot(float)
     def slot_amb_intensity_changed(self, value):
         self.app.ambient_light.intensity = value / 100.0
+        self._sync_light_preset_selection()
         # ⚡ DEBOUNCE: Queue update instead of blocking
         self._force_next_color_update = True
         self._debounce_update_colors()
@@ -1632,26 +1641,47 @@ class ColorManager(QWidget):
     @pyqtSlot(float)
     def slot_bounce_intensity_changed(self, value):
         self.app.bounce_intensity = value / 100.0
-        # ⚡ DEBOUNCE: Queue update instead of blocking
+        self._force_next_color_update = True
         self._debounce_update_colors()
         self._debounce_save_settings()
+
+    @pyqtSlot(bool)
+    def slot_rim_boost_toggled(self, checked):
+        self.app.rim_boost = RAMP_RIM_STRENGTH if checked else 0.0
+        self._force_next_color_update = True
+        self._debounce_update_colors()
+        self._refresh_shading_ramp(force=True)
+
+    def _sync_rim_controls(self):
+        button = getattr(self, "_ramp_rim_btn", None)
+        if button is None:
+            return
+        rgb = get_managed_color_comps(self.app.ground_color)[:3]
+        active = self.app.bounce_intensity > 0.0 and any(c > 0.0 for c in rgb)
+        button.setEnabled(active)
+        button.setToolTip(
+            "Boost Rim radiance by 60% in the Rim chip, R10–R12 and LDT cube"
+            if active else "Rim is off: Ctrl+click the Lighting Rim chip to capture a nonblack color, then raise Rim intensity")
+        self.color_btns[3].setToolTip("Key + ambient + rim at the lit edge; RIM+ boosts the same source. Black or 0% contributes no rim light.")
 
     @pyqtSlot()
     def slot_set_ground_light(self):
         try:
             new_color = self.app.try_update_ground_light()
             self.ground_color_btn.color = get_managed_color_comps(new_color)
-            self.update_color_row(force=True)
-            self._show_status("✓ Ground/Bounce color updated", level="success")
+            self._force_next_color_update = True
+            self._debounce_update_colors()
+            self._refresh_shading_ramp(force=True)
+            self._show_status("✓ Rim light color updated", level="success")
         except Exception:
             pass
 
     def _apply_key_rgb(self, r, g, b):
         try:
-            if self.app.canvas is not None:
-                self.app.main_light.color = q_to_managed_color(
-                    self.app.canvas, QColor.fromRgbF(r, g, b))
+            self.app.main_light.color = q_to_managed_color(
+                self.app.canvas, QColor.fromRgbF(r, g, b))
             self.main_light_color_btn.color = [r, g, b, 1.0]
+            self._sync_light_preset_selection()
             self._force_next_color_update = True
             self._debounce_update_colors()
             self._debounce_save_settings()
@@ -1953,11 +1983,8 @@ class ColorManager(QWidget):
         self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
-        # Always refresh physical range regardless of color_lock
-        self._refresh_physical_range_ao()
-        # Keep the Shading Ramp (R1-R12) in lock-step with AO: it shares the same
-        # light_radiance ground truth, so AO must re-render the ramp too. Bypass
-        # color_lock to match the physical-range refresh above.
+        # Explicit lighting edits refresh the painting previews even when locked.
+        self._force_next_color_update = True
         self._refresh_shading_ramp(force=True)
 
     def _slot_kl_ao_toggled(self, checked):
@@ -1976,7 +2003,7 @@ class ColorManager(QWidget):
     def nudge_ao(self, step):
         """Adjust AO by `step` slider units (e.g. ±10) — K/L binding target.
 
-        Moves the AO slider and re-renders the physical range + Shading Ramp,
+        Moves the AO slider and re-renders the lighting previews,
         bypassing color_lock (consistent with slot_ao_changed).
         """
         try:
@@ -2017,23 +2044,21 @@ class ColorManager(QWidget):
         self._debounce_save_settings()
         self._refresh_shading_ramp(force=True)
         # Update button checked states
-        for i, btn in enumerate(getattr(self, '_grid_mode_btns', [])):
-            btn.blockSignals(True)
-            btn.setChecked(i == mode - 1)  # buttons 0,1,2 correspond to modes 1,2,3
-            btn.blockSignals(False)
+        self._refresh_grid_mode_buttons()
 
     def _refresh_grid_mode_buttons(self):
         """Refresh the checked state of grid mode buttons based on current mode."""
         mode = self.app.hue_shift_grid_mode
-        for i, btn in enumerate(getattr(self, '_grid_mode_btns', [])):
+        for value, btn in zip(getattr(self, '_grid_mode_values', []),
+                              getattr(self, '_grid_mode_btns', [])):
             btn.blockSignals(True)
-            btn.setChecked(i == mode - 1)
+            btn.setChecked(value == mode)
             btn.blockSignals(False)
 
     @pyqtSlot()
     def slot_reset_defaults(self):
-        self.apply_preset((1.000, 0.953, 0.881), 0.70, (0.723, 0.864, 1.0), 0.20)
-        self.bounce_intensity_slider.setValue(20)
+        self.app.bounce_intensity = 0.0
+        self.bounce_intensity_slider.setValue(0)
         self.app.exposure_ev = 2.32
         self.exposure_slider.setValue(2.32)
         self.app.ior = 1.5
@@ -2045,10 +2070,11 @@ class ColorManager(QWidget):
         self.light_temp_slider.setValue(5500.0)
         self.light_tint_slider.setValue(0)
         self._update_temp_qualifier()
-        if self.app.canvas is not None:
-            self.app.ground_color = q_to_managed_color(
-                self.app.canvas, QColor.fromRgb(255, 235, 210))
-        self.ground_color_btn.color = [1.0, 0.92, 0.82, 1.0]
+        self.app.ground_color = q_to_managed_color(
+            self.app.canvas, QColor.fromRgb(0, 0, 0))
+        self.ground_color_btn.color = [0.0, 0.0, 0.0, 1.0]
+        self._ramp_rim_btn.setChecked(False)
+        self.apply_preset(kelvin_to_rgb(5500.0), 0.70, (0.723, 0.864, 1.0), 0.20)
         self.app.active_category = "metals"
         self.app.active_material_index = 0
         self.category_btn.set_category("metals")
@@ -2111,15 +2137,9 @@ class ColorManager(QWidget):
 
     @pyqtSlot()
     def slot_reset_swatches_defaults(self):
-        # Reset color swatches to defaults
-        self.app.value_range_mode = "off"
-        self._vr_off_btn.setChecked(True)
-        self._vr_auto_btn.setChecked(False)
         self._set_value_range_mode("off")
-        # Reset value scale
-        for i in range(7):
-            val = 0.1 * i
-            self.vrange_btns[i].color = [val, val, val, 1.0]
+        self.value_tools_section.set_expanded(False)
+        self._ramp_rim_btn.setChecked(False)
         self._show_status("✓ Swatches reset", level="success")
         self._recompute_clusters()
 
@@ -2182,11 +2202,10 @@ class ColorManager(QWidget):
         """Lighting snapshot for the LDT cube: live app lighting + the ramp's RIM / P3 buttons,
         so the cube renders exactly what the Shading Ramp renders."""
         from .compute.ldt_physical import lighting_from_app
-        rim_btn = getattr(self, "_ramp_rim_btn", None)
         p3_btn = getattr(self, "_ramp_p3_btn", None)
         return lighting_from_app(
             self.app,
-            rim=RAMP_RIM_STRENGTH if rim_btn is not None and rim_btn.isChecked() else 0.0,
+            rim=self.app.rim_boost,
             to_p3=bool(p3_btn is not None and p3_btn.isChecked()),
         )
 
@@ -2198,6 +2217,7 @@ class ColorManager(QWidget):
         not feed back while the foreground color is changing. Forced refreshes
         (lighting changes, explicit P3/RIM toggles) always run.
         """
+        self._sync_rim_controls()
         if not getattr(self, "_has_shading_ramp", False):
             return
         if not force and getattr(self, "color_lock", False):
@@ -2210,7 +2230,7 @@ class ColorManager(QWidget):
                 return (r, g, b)
 
             to_p3 = self._ramp_p3_btn.isChecked()
-            rim = RAMP_RIM_STRENGTH if self._ramp_rim_btn.isChecked() else 0.0
+            rim = self.app.rim_boost
             try:
                 anchor = tuple(self.app.active_local_srgb[:3])
             except Exception:
@@ -2303,9 +2323,8 @@ class ColorManager(QWidget):
             pass
 
     def apply_preset(self, key_rgb, key_i, amb_rgb, amb_i):
-        if self.app.canvas is not None:
-            self.app.main_light.color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(*key_rgb))
-            self.app.ambient_light.color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(*amb_rgb))
+        self.app.main_light.color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(*key_rgb))
+        self.app.ambient_light.color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(*amb_rgb))
         self.app.main_light.intensity = key_i
         self.app.ambient_light.intensity = amb_i
         self.main_light_color_btn.color = [*key_rgb, 1.0]
@@ -2316,6 +2335,7 @@ class ColorManager(QWidget):
         self.amb_intensity_slider.setValue(int(amb_i * 100))
         self.key_intensity_slider.blockSignals(False)
         self.amb_intensity_slider.blockSignals(False)
+        self._sync_light_preset_selection()
         self.main_light_color_btn.set_border("#A7C080", 3)
         QTimer.singleShot(400, lambda: self.main_light_color_btn.clear_border())
         # Lighting changes bypass color_lock (lock only freezes swatches on
@@ -2324,7 +2344,6 @@ class ColorManager(QWidget):
         self.app.save_settings()
 
     def _apply_light_preset(self, btn, key_rgb, key_i, amb_rgb, amb_i, name="", temp_k=None, tint=None):
-        self.apply_preset(key_rgb, key_i, amb_rgb, amb_i)
         if temp_k is not None:
             self.app.light_temp_k = float(temp_k)
             self.light_temp_slider.blockSignals(True)
@@ -2336,6 +2355,8 @@ class ColorManager(QWidget):
             self.light_tint_slider.blockSignals(True)
             self.light_tint_slider.setValue(int(tint * 100))
             self.light_tint_slider.blockSignals(False)
+        # Metadata must be committed before rendering and saving the preset.
+        self.apply_preset(key_rgb, key_i, amb_rgb, amb_i)
         self._show_status(f"{name} preset applied", level="success")
 
     def _on_light_preset_toggled(self, btn, checked):
@@ -2348,14 +2369,18 @@ class ColorManager(QWidget):
         """Check the preset button matching the current lighting. Returns True
         when a preset was matched (button checked), False otherwise."""
         try:
+            for button in self._light_preset_btns:
+                button.blockSignals(True)
+                button.setChecked(False)
+                button.blockSignals(False)
             kr, kg, kb, _ = get_managed_color_comps(self.app.main_light.color)
             ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
             ki = self.app.main_light.intensity
             ai = self.app.ambient_light.intensity
             for i, (_, krp, kip, arp, aip, _, _, _, _) in enumerate(LIGHT_PRESETS):
-                cmatch = all(abs(a - b) < 0.02 for a, b in zip((kr, kg, kb), krp)) \
-                     and all(abs(a - b) < 0.02 for a, b in zip((ar, ag, ab), arp))
-                imatch = abs(ki - kip) < 0.05 and abs(ai - aip) < 0.05
+                cmatch = all(abs(a - b) < 0.004 for a, b in zip((kr, kg, kb), krp)) \
+                     and all(abs(a - b) < 0.004 for a, b in zip((ar, ag, ab), arp))
+                imatch = abs(ki - kip) < 0.005 and abs(ai - aip) < 0.005
                 if cmatch and imatch:
                     self._light_preset_btns[i].setChecked(True)
                     return True
@@ -2364,24 +2389,9 @@ class ColorManager(QWidget):
         return False
 
     def _ensure_launch_light_default(self):
-        """At Krita launch the LIGHTING default is the Daylight preset with its
-        active indicator shown. If the loaded state already matches a preset,
-        that one is kept (persistence respected); otherwise the lighting is
-        defaulted to Daylight so the launch state is never left unmarked."""
-        try:
-            if self._sync_light_preset_selection():
-                return
-            idx = next((i for i, p in enumerate(LIGHT_PRESETS) if p[5] == "Daylight"), 0)
-            icon_name, key_rgb, key_i, amb_rgb, amb_i, name, tag, temp_k, tint = LIGHT_PRESETS[idx]
-            btn = self._light_preset_btns[idx] if idx < len(self._light_preset_btns) else None
-            if btn is None:
-                return
-            btn.setChecked(True)
-            self._apply_light_preset(btn, key_rgb, key_i, amb_rgb, amb_i, name, temp_k, tint)
-        except Exception:
-            pass
+        """Show the matching preset without overwriting saved custom lighting."""
+        self._sync_light_preset_selection()
 
-    @pyqtSlot()
     def slot_clear_all_locals(self):
         if not self.app.local_colors:
             self._show_status("○ No local colors to clear", level="warning")
@@ -2962,7 +2972,7 @@ class ColorManager(QWidget):
                         self.app.surface_roughness, self.app.metallic,
                         self.app.subsurface_scattering, self.app.ao_factor,
                         self.app.hue_shift_amount, self.app.hue_shift_warmth,
-                        self.app.bounce_intensity,
+                        self.app.bounce_intensity, self.app.rim_boost,
                         self.app.shadow_chroma_compression,
                         self.app.highlight_expansion,
                         self.app.value_range_mode,
@@ -3023,7 +3033,10 @@ class ColorManager(QWidget):
             _swatch_key = (round(lo_r, 4), round(lo_g, 4), round(lo_b, 4),
                            round(ill_r, 4), round(ill_g, 4), round(ill_b, 4),
                            round(sh_r, 4), round(sh_g, 4), round(sh_b, 4),
-                           self.app.value_range_mode)
+                           self.app.value_range_mode, self.app.hue_shift_amount,
+                           self.app.hue_shift_warmth, self.app.metallic,
+                           self.app.subsurface_scattering, self.app.highlight_expansion,
+                           self.app.shadow_chroma_compression)
             _prev_swatch = getattr(self, '_prev_swatch_key', None)
             _swatch_changed = (_swatch_key != _prev_swatch)
             self._prev_swatch_key = _swatch_key
@@ -3036,7 +3049,7 @@ class ColorManager(QWidget):
                     on_select=self._on_cluster_legend_clicked if hasattr(self, '_on_cluster_legend_clicked') else None,
                 )
             # ── Phase 5: Pass pre-computed values to callees ──
-            if _swatch_changed:
+            if _swatch_changed or force:
                 try:
                     _b = self.app.active_local_srgb[:3]
                     _ml = get_managed_color_comps(self.app.main_light.color)[:3]
@@ -3053,7 +3066,7 @@ class ColorManager(QWidget):
                         self.app.surface_roughness, self.app.metallic,
                         self.app.subsurface_scattering, self.app.ao_factor,
                         self.app.hue_shift_amount, self.app.hue_shift_warmth,
-                        self.app.bounce_intensity,
+                        self.app.bounce_intensity, self.app.rim_boost,
                         self.app.shadow_chroma_compression,
                         self.app.highlight_expansion,
                         self.app.value_range_mode,
@@ -3079,7 +3092,6 @@ class ColorManager(QWidget):
                     lo_hsluv=lo_hsluv, ill_hsluv=ill_hsluv, sh_hsluv=sh_hsluv,
                     lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
                 )
-                self._update_physical_range(lo_hsluv=lo_hsluv, lo_rgb=(lo_r, lo_g, lo_b))
                 _t1 = time.perf_counter()
                 self.update_halftone_grid(
                     lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
@@ -3145,6 +3157,7 @@ class ColorManager(QWidget):
         # light-color / material pickers that call update_color_row directly and
         # would otherwise bypass the debounced callback's _refresh_shading_ramp().
         self._refresh_shading_ramp(force=force)
+        self._refresh_hue_journey()
         _P.a("update_color_row", _t_ucr)
 
     def update_health_checker(self, lo_hsluv=None, sh_hsluv=None, ill_hsluv=None,
@@ -3334,93 +3347,6 @@ class ColorManager(QWidget):
         except Exception:
             pass
 
-    def _update_physical_range(self, lo_hsluv, lo_rgb):
-        try:
-            if lo_hsluv is None:
-                return
-            lo_h, lo_s, lo_v = lo_hsluv
-            lo_r, lo_g, lo_b = lo_rgb
-
-            if lo_s < NEUTRAL_CHROMA:
-                lo_r, lo_g, lo_b = value_shift(
-                    saturation_shift((lo_r, lo_g, lo_b), 0.0), lo_v)
-                lo_s = 0.0
-
-            kr, kg, kb, _ = get_managed_color_comps(self.app.main_light.color)
-            ar, ag, ab, _ = get_managed_color_comps(self.app.ambient_light.color)
-            ki = self.app.main_light.intensity
-            ai = self.app.ambient_light.intensity
-            roughness = self.app.surface_roughness
-            metallic = self.app.metallic
-            sss = self.app.subsurface_scattering
-            ao = self.app.ao_factor
-            atmospheric_depth = self.app.atmospheric_depth
-            key_gain = 2.0 ** self.app.exposure_ev
-            ior = self.app.ior
-            tone_mode = self.app.tonemap_mode
-            key_rgb = (kr, kg, kb)
-            amb_rgb = (ar, ag, ab)
-
-            # Key irradiance ramp: step 0 == shadow chip, step 5 == illuminated
-            # chip, step 6 adds a specular highlight. Ambient is full at all steps.
-            step_kf = [0.0, 0.15, 0.30, 0.50, 0.70, 1.0, 1.0]
-
-            steps = []
-            for i, kf in enumerate(step_kf):
-                spec_extra = 0.6 if i == 6 else 0.0
-                r, g, b = light_radiance(
-                    (lo_r, lo_g, lo_b), key_rgb, ki, amb_rgb, ai,
-                    kf, 1.0, roughness, metallic, ao, spec_extra=spec_extra,
-                    key_gain=key_gain, ior=ior, tone_mode=tone_mode,
-                )
-
-                if sss > 0.01 and lo_s > NEUTRAL_CHROMA:
-                    sss_curve = sss ** 1.2
-                    boost = 1.0 + sss_curve * 0.25
-                    r = min(1.0, r * boost * (1.0 + sss_curve * 0.15))
-                    g = min(1.0, g * boost * (1.0 + sss_curve * 0.05))
-                    b = max(0.0, b * boost * (1.0 - sss_curve * 0.10))
-
-                # Apply atmospheric perspective: stronger in shadows (low kf)
-                if atmospheric_depth > 0.0:
-                    depth_factor = atmospheric_depth * (1.0 - kf * 0.5)
-                    r, g, b = atmospheric_perspective((r, g, b), amb_rgb, depth_factor)
-
-                steps.append([r, g, b, 1.0])
-
-            for btn, comps in zip(self.phys_range_btns, steps):
-                cur = btn.color
-                if (abs(comps[0] - cur.redF()) > 0.001 or
-                        abs(comps[1] - cur.greenF()) > 0.001 or
-                        abs(comps[2] - cur.blueF()) > 0.001):
-                    btn.color = comps
-        except Exception:
-            pass
-
-    def _refresh_physical_range_ao(self):
-        """Refresh physical range + hue shift grid (for AO changes), bypasses color_lock."""
-        try:
-            self.app._state.clear_color_mix_cache()
-            managed_colors = self.app.current_color_mix
-            if not managed_colors:
-                return
-            lo_comps = get_managed_color_comps(managed_colors[0])
-            ill_comps = get_managed_color_comps(managed_colors[1])
-            sh_comps = get_managed_color_comps(managed_colors[2])
-            lo_r, lo_g, lo_b, _ = lo_comps
-            ill_r, ill_g, ill_b, _ = ill_comps
-            sh_r, sh_g, sh_b, _ = sh_comps
-            lo_hsluv = to_hsluv((lo_r, lo_g, lo_b))
-            sh_hsluv = to_hsluv((sh_r, sh_g, sh_b))
-            ill_hsluv = to_hsluv((ill_r, ill_g, ill_b))
-            self._update_physical_range(lo_hsluv=lo_hsluv, lo_rgb=(lo_r, lo_g, lo_b))
-            self.update_halftone_grid(
-                lo_hsluv=lo_hsluv, sh_hsluv=sh_hsluv, ill_hsluv=ill_hsluv,
-                lo_rgb=(lo_r, lo_g, lo_b), sh_rgb=(sh_r, sh_g, sh_b), ill_rgb=(ill_r, ill_g, ill_b),
-            )
-        except Exception:
-            pass
-
     def render_row(self):
         for btn in self.color_btns:
             btn.clicked.connect(lambda b=btn: self._set_fg(b))
@@ -3437,9 +3363,6 @@ class ColorManager(QWidget):
         for vr_btn in self.vrange_btns:
             if vr_btn != btn:
                 vr_btn.clear_border()
-        for pr_btn in self.phys_range_btns:
-            if pr_btn != btn:
-                pr_btn.clear_border()
         for vs_btn in self.value_scale_btns:
             if vs_btn != btn:
                 vs_btn.clear_border()

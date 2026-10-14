@@ -90,6 +90,41 @@ class ColorEngineRegressions(unittest.TestCase):
                     self.assertEqual(actual, near)
                 self.assertIs(self.engine.get_current_color_mix(), actual)
 
+    def test_rim_is_independent_of_key_and_shadow_chips(self):
+        self.state.bounce_intensity = 0
+        base = self.engine.get_current_color_mix()
+        self.assertEqual(base[3], base[1], "off rim preview is the key+ambient result")
+        for color, intensity in (((0, 0, 0, 1), 1), ((.1, .2, 1, 1), .8)):
+            self.state.ground_color = color
+            self.state.bounce_intensity = intensity
+            result = self.engine.get_current_color_mix()
+            self.assertEqual(result[:3], base[:3])
+            if color[:3] == (0, 0, 0):
+                self.assertEqual(result[3], base[3])
+            else:
+                self.assertNotEqual(result[3], base[3])
+
+    def test_rim_boost_updates_only_rim_and_invalidates_cache(self):
+        self.state.ground_color = (.1, .3, 1, 1)
+        self.state.bounce_intensity = .7
+        normal = self.engine.get_current_color_mix()
+        boosted = self.engine.get_current_color_mix(rim_boost=.6)
+        self.assertEqual(boosted[:3], normal[:3])
+        self.assertNotEqual(boosted[3], normal[3])
+        self.assertIs(self.engine.get_current_color_mix(rim_boost=.6), boosted)
+        self.assertEqual(self.engine.get_current_color_mix(), normal)
+        for color, intensity in (((0, 0, 0, 1), .7), ((.1, .3, 1, 1), 0)):
+            self.state.ground_color, self.state.bounce_intensity = color, intensity
+            self.assertEqual(self.engine.get_current_color_mix(rim_boost=.6),
+                             self.engine.get_current_color_mix())
+
+    def test_no_lights_leave_only_local_albedo_chip(self):
+        self.state.main_light.intensity = self.state.ambient_light.intensity = 0
+        self.state.bounce_intensity = 0
+        colors = self.engine.get_current_color_mix()
+        self.assertEqual(colors[0], self.state.active_local_srgb)
+        self.assertTrue(all(color[:3] == (0, 0, 0) for color in colors[1:]))
+
     def test_live_lighting_snapshot_carries_shadow_controls(self):
         lt = lighting_from_app(self.state)
         self.assertEqual(lt.hue_shift_amount, self.state.hue_shift_amount)
