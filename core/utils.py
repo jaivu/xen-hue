@@ -70,9 +70,9 @@ def copy_managed_color(color: ManagedColor) -> ManagedColor:
     color_profile = color.colorProfile()
 
     new = ManagedColor(color_model, color_depth, color_profile)
-    comps = get_managed_color_comps(color)
-
-    new = set_managed_color_comps(new, comps)
+    # Copy native channels in native order, including alpha and every model
+    # channel. Display-order RGBA/BGR conversion corrupts float RGB and CMYK.
+    new.setComponents(color.components())
     return new
 
 def get_managed_color_comps(color):

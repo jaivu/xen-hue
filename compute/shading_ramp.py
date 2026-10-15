@@ -17,7 +17,6 @@ from .color_kernel import (
     gamut_max_chroma,
     linear_to_srgb,
     _oklch_to_linear_p3,
-    atmospheric_perspective,
 )
 
 
@@ -142,18 +141,13 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
             t, 1.0, roughness, metallic, ao_factor,
             key_gain=key_gain, ior=ior, tone_mode=tonemap_mode,
             spec_extra=spec_extra,
+            atmospheric_depth=atmospheric_depth,
             rim_rgb=ground_rgb, rim_i=bounce_intensity, rim_factor=rim_edge_factor(t, rim_strength),
         )
         col = apply_shadow_temperature_bias(
             col, t, temp_k=temp_k, hue_shift_amount=hue_shift_amount,
             hue_shift_grid_mode=hue_shift_grid_mode,
         )
-        # Atmospheric perspective: stronger in shadows, weaker in lit areas.
-        if atmospheric_depth > 0.0:
-            depth_factor = atmospheric_depth * (1.0 - t * 0.3)
-            depth_factor = min(depth_factor, 0.85)  # clamp R1 haze at 85%
-            col = atmospheric_perspective(col, amb_rgb, depth_factor)
-
         out.append(col)
     if to_p3:
         out = [_srgb_to_p3_widened(c) for c in out]
@@ -190,10 +184,10 @@ def render_ramp_from_app(app, steps=16, to_p3=False, rim_strength=None):
     Reads key/ambient/ground lights, exposure, IOR, tonemap mode, material
     params, and the active local color directly from ``app``.
     """
-    from ..core.utils import get_managed_color_comps
+    from ..core.display_color import display_rgba
 
     def _srgb(mc):
-        r, g, b, _ = get_managed_color_comps(mc)
+        r, g, b, _ = display_rgba(mc, getattr(app, "canvas", None))
         return (r, g, b)
 
     if rim_strength is None:

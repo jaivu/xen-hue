@@ -17,27 +17,82 @@ A production-grade color picker for digital painting with physically-based light
 - 6 material parameters: roughness, metallic, subsurface scattering, AO, hue shift amount/warmth
 - Favorites, recents, per-category memory, import/export profiles
 
+### Local palette persistence
+
+Pinning, removing, clearing and selecting local colors save immediately. Palette
+imports support Append and Replace, validate finite display RGB/alpha in [0,1],
+and enforce 24 local colors. A failed import keeps the existing palette; invalid
+rows are reported when valid rows can still be imported. Deleting another swatch
+preserves the selected color; deleting the selected swatch restores the chosen
+neighbor's material binding. Native color copies preserve the original channel
+layout/profile, including float RGB and CMYK.
+
 ### Lighting Controls
-- **Key Light** — color, intensity, Kelvin temperature + green/magenta tint
-- **Ambient Fill** — color, intensity
-- **Rim / Third Light** — independent color and intensity; defaults to black + 0%
-- **Exposure (EV)** — scene brightness in stops; scales key, ambient and rim equally
-- **Tonemapping** — Reinhard / Reinhard Luminance / ACES
-- **IOR** — dielectric specular strength
+- **Key / Ambient / Rim intensity** — independent linear radiance strengths, 0–100%; these are not lumens, lux, blend opacity or perceptual brightness. The track has extra travel near zero, shows 0.1% precision, and arrow keys adjust 0.1%. Presets and saved percentages retain their meaning.
+- **Temp (1000–20000 K)** — approximate blackbody RGB for the Key. Moving Temp or Tint replaces a manually captured Key color.
+- **Exposure (−6…+6 stops)** — `gain = 2**EV`, applied once to total scene radiance. +1 doubles radiance; −1 halves it. This is exposure compensation, not photographic absolute EV. Default 2.32 retains the legacy gain of about 5.
+- **Lighting Options** (collapsed) — useful optional Tint, Haze and tonemap controls.
+- **Tint** — artistic green (+) / magenta (−) offset; not measured Duv or a calibrated camera correction.
+- **Tonemap** — per-channel Reinhard, luminance Reinhard with display peak normalization, or Narkowicz filmic approximation (saved `aces` mode). Filmic is not the full ACES pipeline.
+- **IOR** (Material Properties) — normal-incidence dielectric Fresnel `F0 = ((IOR−1)/(IOR+1))²`; assumes air outside the material. Metals use a tinted reflectance approximation.
 
-The Rim source adds light in linear RGB before tonemapping. Black or 0% adds
-nothing and leaves key/ambient unchanged. To enable it, pick a foreground color,
-Ctrl+click the **Rim** color chip, then raise **Rim** intensity. The fourth output
-chip previews key + ambient + rim; while rim is off it matches the Key chip.
+Light capture, chips, ramps, LDT snapshots and saved light RGB use the same
+canvas-rendered QColor values as foreground picking. Native Krita channels
+(`componentsOrdered`) are not display RGB; wide-gamut/linear RGB, CMYK and Lab
+must pass through Krita's display renderer first. Computed chips stay canonical
+RGBA until picked; they are not written into a copy of the document's native
+color model. This follows the plugin's display-referred sRGB palette convention;
+it is not an ICC-managed, monitor-independent scene-linear renderer.
 
-The render ramp and cube use a fixed lit-edge approximation, not a directional
-3D light solver. **RIM+** applies a 60% radiance boost to the same source in the
-main Rim chip, ramp edge and cube; it is disabled when Rim is black or off. Old ground/bounce settings are not migrated
-to the new source, so an update starts with the third light disabled.
+A small Ambient percentage can visibly lift a dark shadow. Default Exposure
++2.32 EV multiplies every light by about 5; sRGB and perceived lightness are
+nonlinear. In an isolated neutral diffuse example (50% gray albedo, white ambient,
+IOR1), 3% ambient produces about 19.3% sRGB gray / 31.4% OKLab lightness. This is
+still 3% linear input radiance, not 3% visible brightness. Try 0.1–1% for a subtle
+fill, or lower Exposure to reduce all lights. A bright source color also emits
+more than a dark one at the same intensity. Captured colors are never normalized
+to full saturation/brightness. After updating, recapture lights saved by an old
+version if they already look wrong; those settings did not retain profile metadata.
 
-Presets share the Temp slider's Kelvin conversion, update temperature/tint before
-rendering and saving, and preserve your third light settings. Custom lighting is
-retained on restart. Ambient choices are artistic lighting setups.
+All sources are decoded from sRGB and added in linear RGB. Diffuse reserves the
+Fresnel reflection budget and the specular weight is bounded; AO multiplies only
+ambient surface illumination, independently of the key. Exposure follows source
+addition and haze; tonemapping and sRGB encoding occur once.
+
+The material response remains a palette approximation: no surface normals,
+light positions, microfacet integration, spectral scattering or measured radiometry.
+Roughness controls a bounded highlight approximation with a broad reflection
+baseline so rough metals retain their color; it is not a physically integrated lobe. Artistic hue/SSS adjustments
+and P3 chroma widening are separate styling operations. This is not a calibrated
+3D renderer, even though its linear addition, exposure, Fresnel and haze formulas
+follow their physical models.
+
+Rim starts black at 0%. Pick a foreground color, Ctrl+click the **Rim** color chip,
+then raise its intensity. Black or 0% contributes nothing. The fourth chip previews
+key + ambient + rim; with Rim off it equals Key, including haze.
+The ramp/cube use an artistic fixed edge profile. **RIM+** adds 60% to this source
+in all three previews and is disabled while the source is off. Saved legacy bounce
+settings do not enable the new rim. Hue Journey Bounce remains a separate target.
+
+**Classic** sits beside the LDT cube's expand button. Unchecked (default), the
+cube follows live Lighting. Checked, it uses the classic color model; Lighting
+still affects the swatches/ramp. Returning to live mode reads the latest Lighting
+and Local color. This is a session toggle.
+
+Live LDT performance: activation renders one preview with the latest scene.
+Continuous lighting edits coalesce into 33ms updates. The preview uses a 13×9
+sample grid; after 120ms without another cube update, final rendering runs in a
+background worker. Final sampling and color math are unchanged. Only the newest
+scene can replace the image; intermediate requests and stale results are dropped.
+Foreground marker searches also run in a worker and cache recent results.
+Palette clicks no longer have a 1.5-second cooldown; matching native press/release
+and replay guards remain. Collapsed Value Tools/Color Variations defer their math
+until opened. Python workers still share the GIL, so responsiveness depends on
+hardware and scene settings; P3 can remain more expensive.
+
+Presets share the Temp conversion, update temperature/tint before rendering,
+preserve your third source, and retain custom lighting on restart. Ambient colors
+and relative strengths are artistic setups, not measured illuminant datasets.
 
 ### Shading Ramps
 - **12-step Render Ramp** — continuous shadow→key sweep using same physics as 4-color mix
@@ -47,7 +102,7 @@ retained on restart. Ambient choices are artistic lighting setups.
 ### Palette layout
 - **Color Swatches + Hue Journey** share a workspace: side by side at widths of 600px or more, stacked in narrower docks.
 - The lower container (Local Palette, Color Swatches with optional Value Tools, Hue Journey and Color Variations) stays sticky. Only the upper controls scroll.
-- Compact target chips and influence sliders retain the saved Hue Journey settings; click the 16-step palette to paint.
+- Compact target chips and influence sliders retain the saved Hue Journey settings; click the 16-step palette to paint. Click a Highlight/Shadow/Bounce target to open its color picker, or Ctrl+click to capture the current canvas foreground. Influence stays unchanged; raise it above 0% to affect the journey.
 - **Shadow hue** beside the Shading Ramp controls the ramp and physical LDT cube: Auto follows key temperature, −Hue/None/+Hue force negative/no/positive shadow rotation. The bias fades toward the lit side.
 - **Shift** is shared with Hue Journey's baseline variation strength. Hue Journey target influence sliders remain separate; Color Variations uses a fixed comparison.
 - Auto adds no rotation at 4500–6500K. Rotation direction alone does not guarantee a warm or cool tint.
@@ -67,13 +122,14 @@ source files into its `pykrita/xen_hue` folder, then reopen Krita. Keep an exist
 compatible `lib_xen.so` when using a source ZIP. The panel supports the older
 Hue Journey parameter schema while keeping target colors and Preserve Value active.
 
-### Atmospheric Perspective (NEW in v1.0)
-- **Depth Slider (0–100%)** — realistic aerial haze:
-  - Chroma reduced to 30% at far distance
-  - Hue lerped 40% toward ambient color
-  - Lightness lifted toward 0.75
-  - Stronger in shadows (t→0), subtle in highlights
-- Applied to: 4-color mix (shadow/rim), 12-step ramp and LDT cube
+### Atmospheric Haze
+- **Haze** replaces Depth in Lighting Options; 0% is clear.
+- Homogeneous Beer–Lambert extinction: optical thickness `tau = 3 × amount`, transmission `T = exp(−tau)`.
+- Scene-linear output is `T × surface radiance + (1−T) × airlight`, before exposure/tonemapping.
+- Ambient RGB **and intensity** define the constant airlight. With ambient off, haze absorbs light; it invents no blue tint or gray lift. With all lights off, rendered outputs stay black.
+- 100% means about 5% transmission; it does not mean a distance in meters. No wavelength-dependent scattering or geometry is simulated.
+- The same optical thickness applies to Key/Shadow/Rim outputs, the ramp and cube; Local is the unlit albedo reference. Optional artistic styling can adjust these results afterward.
+- Saved depth amounts are retained, but their visual effect changes to this model. Reset clears haze.
 
 ### Local Palette
 - Up to 24 local color chips with optional material binding

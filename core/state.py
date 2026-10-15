@@ -18,16 +18,19 @@ from .utils import (
     copy_managed_color,
     get_color_idx
 )
+from .display_color import display_rgba
 from .models import MaterialProfile, LocalColorSlot, MATERIAL_LIBRARY, get_material_profile
 try:
     from ..compute.color_kernel import oklch_to_rgb, kelvin_to_rgb
 except Exception:
     oklch_to_rgb = None
 import json
+import math
 from collections import deque
 
 SETTINGS_KEY = "xen_hue_pro"
 VERSION = "2.0.0"
+MAX_LOCAL_COLORS = 24
 
 
 def _fmt_rgba(rgba):
@@ -161,6 +164,7 @@ class ApplicationState:
         self.__shortcut_hud = "Ctrl+Shift+H"
 
         self.load_settings()
+        self.repair()
 
         # ⚡ PERFORMANCE FIX #2: Cache for current_color_mix property
         self.__color_mix_cache = None
@@ -283,7 +287,7 @@ class ApplicationState:
 
     @exposure_ev.setter
     def exposure_ev(self, value: float):
-        self.__exposure_ev = max(0.0, min(6.0, float(value)))
+        self.__exposure_ev = max(-6.0, min(6.0, float(value)))
 
     @property
     def ior(self) -> float:
@@ -508,7 +512,7 @@ class ApplicationState:
                 except Exception:
                     pass
             if slot.color is not None:
-                return tuple(get_managed_color_comps(slot.color))
+                return display_rgba(slot.color, self.canvas)
         if self.__picked_srgb is not None:
             try:
                 from .debug import debug_log
@@ -517,7 +521,7 @@ class ApplicationState:
             except Exception:
                 pass
             return self.__picked_srgb
-        return get_managed_color_comps(self.__current_color)
+        return display_rgba(self.__current_color, self.canvas)
 
     def set_picked_srgb(self, rgba):
         """Store the canonical display-sRGB of the last canvas/FG pick so the
@@ -690,13 +694,14 @@ class ApplicationState:
     # ── Local color slots ───────────────────────────────────────────────────────
 
     def add_local_color(self, color: ManagedColor = None, binding: MaterialProfile = None, oklch: tuple = None, raw_rgba: tuple = None) -> int:
+        if len(self.__local_colors) >= MAX_LOCAL_COLORS:
+            raise ValueError("Max 24 local colors")
         if color is None:
             color = copy_managed_color(self.__current_color)
         profile_str = ""
-        if raw_rgba is None and self.canvas is not None:
+        if raw_rgba is None:
             try:
-                qc = managed_to_q_color(self.canvas, color)
-                raw_rgba = (qc.redF(), qc.greenF(), qc.blueF(), 1.0)
+                raw_rgba = display_rgba(color, self.canvas)
                 doc = Krita.instance().activeDocument()
                 if doc is not None:
                     profile_str = doc.colorProfile() or ""
@@ -733,6 +738,7 @@ class ApplicationState:
 
     def remove_local_color(self, idx: int):
         if 0 <= idx < len(self.__local_colors):
+            previous_active = self.__active_local_idx
             self.__local_colors.pop(idx)
             if idx in self.__slot_profiles:
                 del self.__slot_profiles[idx]
@@ -745,8 +751,10 @@ class ApplicationState:
             self.__slot_profiles = new_profiles
             if not self.__local_colors:
                 self.__active_local_idx = -1
-            else:
-                self.__active_local_idx = max(0, min(idx, len(self.__local_colors) - 1))
+            elif previous_active == idx:
+                self.set_active_local(min(idx, len(self.__local_colors) - 1))
+            elif previous_active > idx:
+                self.__active_local_idx = previous_active - 1
 
     def clear_all_local_colors(self):
         self.__local_colors.clear()
@@ -861,18 +869,18 @@ class ApplicationState:
     def save_settings(self):
         k = self.__krita_instance
         try:
-            kr, kg, kb, _ = get_managed_color_comps(self.__main_light.color)
+            kr, kg, kb, _ = display_rgba(self.__main_light.color, self.canvas)
             k.writeSetting(SETTINGS_KEY, "key_r", str(kr))
             k.writeSetting(SETTINGS_KEY, "key_g", str(kg))
             k.writeSetting(SETTINGS_KEY, "key_b", str(kb))
             k.writeSetting(SETTINGS_KEY, "key_i", str(self.__main_light.intensity))
-            ar, ag, ab, _ = get_managed_color_comps(self.__ambient_light.color)
+            ar, ag, ab, _ = display_rgba(self.__ambient_light.color, self.canvas)
             k.writeSetting(SETTINGS_KEY, "amb_r", str(ar))
             k.writeSetting(SETTINGS_KEY, "amb_g", str(ag))
             k.writeSetting(SETTINGS_KEY, "amb_b", str(ab))
             k.writeSetting(SETTINGS_KEY, "amb_i", str(self.__ambient_light.intensity))
             k.writeSetting(SETTINGS_KEY, "rim_i_v1", str(self.__bounce_intensity))
-            gr, gg, gb, _ = get_managed_color_comps(self.__ground_color)
+            gr, gg, gb, _ = display_rgba(self.__ground_color, self.canvas)
             k.writeSetting(SETTINGS_KEY, "rim_r_v1", str(gr))
             k.writeSetting(SETTINGS_KEY, "rim_g_v1", str(gg))
             k.writeSetting(SETTINGS_KEY, "rim_b_v1", str(gb))
@@ -943,7 +951,7 @@ class ApplicationState:
                         qc = managed_to_q_color(self.canvas, slot.color)
                         r, g, b, a = qc.redF(), qc.greenF(), qc.blueF(), 1.0
                     elif slot.color is not None:
-                        r, g, b, a = get_managed_color_comps(slot.color)
+                        r, g, b, a = display_rgba(slot.color, self.canvas)
                     else:
                         continue
                     k.writeSetting(SETTINGS_KEY, f"local_color_{idx}_r", str(r))
@@ -993,7 +1001,7 @@ class ApplicationState:
             gr = float(k.readSetting(SETTINGS_KEY, "rim_r_v1", str(self.default_ground_color.redF())))
             gg = float(k.readSetting(SETTINGS_KEY, "rim_g_v1", str(self.default_ground_color.greenF())))
             gb = float(k.readSetting(SETTINGS_KEY, "rim_b_v1", str(self.default_ground_color.blueF())))
-            self.__exposure_ev = max(0.0, min(6.0, float(k.readSetting(SETTINGS_KEY, "exposure_ev", "2.32"))))
+            self.__exposure_ev = max(-6.0, min(6.0, float(k.readSetting(SETTINGS_KEY, "exposure_ev", "2.32"))))
             self.__ior = max(1.0, min(2.5, float(k.readSetting(SETTINGS_KEY, "ior", "1.5"))))
             _tm = k.readSetting(SETTINGS_KEY, "tonemap_mode", "reinhard")
             self.__tonemap_mode = _tm if _tm in ("reinhard", "reinhard_lum", "aces") else "reinhard"
@@ -1176,7 +1184,7 @@ class ApplicationState:
                         qc = managed_to_q_color(self.canvas, slot.color)
                         r, g, b, a = qc.redF(), qc.greenF(), qc.blueF(), 1.0
                     elif slot.color is not None:
-                        r, g, b, a = get_managed_color_comps(slot.color)
+                        r, g, b, a = display_rgba(slot.color, self.canvas)
                     else:
                         continue
                     color_dict = {"r": r, "g": g, "b": b, "a": a}
@@ -1203,51 +1211,57 @@ class ApplicationState:
         except Exception:
             return False
 
-    def import_local_colors(self, file_path: str) -> tuple:
-        """Import local colors + bindings from .zpk file.
-
-        Returns: (success: bool, count: int, message: str)
-        """
+    def import_local_colors(self, file_path: str, replace: bool = False) -> tuple:
+        """Validate/stage an import before committing; failure preserves locals."""
         try:
             with open(file_path, 'r') as f:
                 import_data = json.load(f)
-
-            if import_data.get("type") != "xen_hue_local_colors":
+            if not isinstance(import_data, dict) or import_data.get("type") != "xen_hue_local_colors":
                 return False, 0, "Invalid file format"
-
-            local_data = import_data.get("locals", [])
-            imported_count = 0
-
+            local_data = import_data.get("locals")
+            if not isinstance(local_data, list):
+                return False, 0, "Invalid local colors list"
+            capacity = MAX_LOCAL_COLORS - (0 if replace else len(self.__local_colors))
+            staged = []
+            skipped = 0
             for item in local_data:
                 try:
-                    if not isinstance(item, dict):
-                        continue
-                    color_dict = item.get("color", {})
-                    r = float(color_dict.get("r", 0.5))
-                    g = float(color_dict.get("g", 0.5))
-                    b = float(color_dict.get("b", 0.5))
-                    a = float(color_dict.get("a", 1.0))
-                    raw_rgba = (r, g, b, a)
-                    managed_color = None
-                    canvas = self.canvas
-                    if canvas is not None:
-                        try:
-                            managed_color = q_to_managed_color(
-                                canvas, QColor.fromRgbF(r, g, b, a)
-                            )
-                        except Exception:
-                            pass
+                    color_dict = item["color"]
+                    raw_rgba = tuple(float(color_dict[key]) for key in ("r", "g", "b")) + (float(color_dict.get("a", 1.0)),)
+                    if not all(math.isfinite(c) and 0.0 <= c <= 1.0 for c in raw_rgba):
+                        raise ValueError("Invalid color channels")
+                    binding_data = item.get("binding")
                     binding = None
-                    binding_dict = item.get("binding")
-                    if binding_dict:
-                        binding = MaterialProfile.from_dict(binding_dict)
-                    slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba)
-                    self.__local_colors.append(slot)
-                    imported_count += 1
-                except Exception:
-                    pass
-
-            return True, imported_count, f"Imported {imported_count} local colors"
+                    if binding_data is not None:
+                        if not isinstance(binding_data, dict):
+                            raise ValueError("Invalid binding")
+                        binding = MaterialProfile.from_dict(binding_data)
+                        if not all(math.isfinite(v) for v in binding.to_dict().values()):
+                            raise ValueError("Invalid binding values")
+                    managed_color = None
+                    if self.canvas is not None:
+                        try:
+                            managed_color = q_to_managed_color(self.canvas, QColor.fromRgbF(*raw_rgba))
+                        except Exception:
+                            pass  # Reify later; canonical RGBA remains available.
+                    staged.append(LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba))
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    skipped += 1
+                    continue
+                if len(staged) > capacity:
+                    return False, 0, "Import exceeds the maximum of 24 local colors"
+            if not staged:
+                return False, 0, "No valid local colors to import"
+            if replace:
+                self.clear_all_local_colors()
+            self.__local_colors.extend(staged)
+            if replace:
+                self.set_active_local(0)
+            count = len(staged)
+            message = f"Imported {count} local colors"
+            if skipped:
+                message += f"; skipped {skipped} invalid entries"
+            return True, count, message
         except Exception as e:
             return False, 0, f"Error: {str(e)}"
 
@@ -1298,6 +1312,31 @@ class ApplicationState:
     def set_current_color(self, color: ManagedColor):
         self.__current_color = color
 
+    def validate(self) -> list:
+        """Check the documented state invariants without changing the palette."""
+        issues = []
+        if self.__current_color is None:
+            issues.append("Current color is missing")
+        if len(self.__local_colors) > MAX_LOCAL_COLORS:
+            issues.append("Too many local colors")
+        if self.__active_local_idx < -1 or self.__active_local_idx >= len(self.__local_colors):
+            issues.append("Active local index is out of bounds")
+        return issues
+
+    def repair(self) -> bool:
+        """Repair missing current color, palette capacity and selection bounds."""
+        changed = bool(self.validate())
+        if self.__current_color is None:
+            self.__current_color = q_to_managed_color(self.canvas, QColor.fromRgb(0, 0, 0))
+        if len(self.__local_colors) > MAX_LOCAL_COLORS:
+            del self.__local_colors[MAX_LOCAL_COLORS:]
+        self.__slot_profiles = {i: p for i, p in self.__slot_profiles.items() if 0 <= i < len(self.__local_colors)}
+        if self.__active_local_idx < -1 or self.__active_local_idx >= len(self.__local_colors):
+            self.__active_local_idx = -1
+        if changed:
+            self.clear_color_mix_cache()
+        return changed
+
     # ── Cache helpers ───────────────────────────────────────────────────────────
 
     def get_color_mix_cache_key(self):
@@ -1315,8 +1354,8 @@ class ApplicationState:
             color_key,
             self.__main_light.intensity,
             self.__ambient_light.intensity,
-            tuple(round(c, 5) for c in get_managed_color_comps(self.__main_light.color)[:3]),
-            tuple(round(c, 5) for c in get_managed_color_comps(self.__ambient_light.color)[:3]),
+            tuple(round(c, 5) for c in display_rgba(self.__main_light.color, self.canvas)[:3]),
+            tuple(round(c, 5) for c in display_rgba(self.__ambient_light.color, self.canvas)[:3]),
             self.__surface_roughness,
             self.__metallic,
             self.__subsurface_scattering,

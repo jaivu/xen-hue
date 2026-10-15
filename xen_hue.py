@@ -635,15 +635,15 @@ class ZenDocker(DockWidget):
 
         # Create LDT Cube widget (hybrid) - place ABOVE COLOR ATLAS in left panel
         self.cube_widget = LdtCubeWidget()
+        self.cube_widget.interactive_updates = True
         self.cube_widget.setMinimumSize(160, 160)
         self.cube_widget.setMaximumSize(400, 400)
 
-        # Link cube_widget to color_manager so Physical LDT button works
+        # Live lighting is the default; Classic is beside the cube's expand button.
         self.color_manager.cube_widget = self.cube_widget
-        try:    # Physical LDT is the default (the button can still switch to classic)
-            self.color_manager.slot_physical_ldt_toggled(True)
-        except Exception as exc:
-            print(f"[ldt] physical mode init failed: {exc}")
+        self.cube_widget.set_physical(tuple(self.app.active_local_srgb[:3]),
+                                      self.color_manager.current_lighting())
+        self.cube_widget.physical_mode = True
 
         # Insert cube widget into color_manager's left panel, ABOVE COLOR ATLAS
         self._insert_cube_above_atlas()
@@ -844,6 +844,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
     def _connect_color_sync(self):
         """Connect color sync between app and cube_widget."""
+        self.cube_widget.physicalModeChanged.connect(
+            lambda enabled: self._on_lighting_changed({}) if enabled else None)
         # Ring picked (hue change) -> re-base ramps
         print("[ldt] Connecting cube_widget.ringPicked to _on_ring_picked")
         self.cube_widget.ringPicked.connect(self._on_ring_picked)
@@ -981,4 +983,3 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         # Add a subtle separator
         from .ui.components import create_divider
         left_layout.insertWidget(index + 1, create_divider())
-

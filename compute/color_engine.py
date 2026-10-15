@@ -14,18 +14,13 @@ except ImportError:
     def hue_shift_uv(rgb, h):
         return rgb
 
-from ..core.utils import (
-    get_managed_color_comps,
-    set_managed_color_comps,
-    copy_managed_color,
-)
+from ..core.display_color import display_rgba
 
 from .color_kernel import (
     light_radiance,
     rgb_to_oklch,
     oklch_to_rgb,
     gamut_max_chroma,
-    atmospheric_perspective,
 )
 
 # Below this HSLuv chroma a local color is treated as neutral gray: it must
@@ -48,23 +43,18 @@ class ColorEngine:
         self.state = state
 
     def _color_like(self, managed_color, rgba):
-        """Return a ManagedColor copy of the base tinted with rgba, or a raw
-        (r, g, b, a) tuple when no ManagedColor exists yet (canvas/profile not
-        ready). The UI falls back to raw comps via get_managed_color_comps, so
-        the 4-color pipeline renders instead of crashing on a None base."""
-        if managed_color is not None:
-            try:
-                out = copy_managed_color(managed_color)
-                set_managed_color_comps(out, list(rgba))
-                return out
-            except Exception:
-                pass
+        """Keep computed palette RGBA out of the document's native color space.
+
+        Host conversion happens when the UI picks a displayed chip. Writing
+        these values into a copied CMYK/Lab/linear color mislabels their space
+        (and float RGB need not use the integer RGB BGR channel order).
+        """
         return tuple(rgba)
-    
+
     def get_current_color_mix(self, rim_boost=0.0) -> tuple:
         """Compute 4-color rendering pipeline.
         
-        Returns: (base_color, illuminated_color, shadow_color, rim_color)
+        Returns: (base, illuminated, shadow, rim), each a canonical palette RGBA tuple.
         
         This is the core color computation - where the base color is transformed
         into 4 variations based on lighting and material properties.
@@ -75,9 +65,9 @@ class ColorEngine:
             color_key = (round(r, 5), round(g, 5), round(b, 5))
         except Exception:
             color_key = (0.5, 0.5, 0.5)
-        ml_r, ml_g, ml_b, _ = get_managed_color_comps(self.state.main_light.color)
-        al_r, al_g, al_b, _ = get_managed_color_comps(self.state.ambient_light.color)
-        gr_r, gr_g, gr_b, _ = get_managed_color_comps(self.state.ground_color)
+        ml_r, ml_g, ml_b, _ = display_rgba(self.state.main_light.color, getattr(self.state, "canvas", None))
+        al_r, al_g, al_b, _ = display_rgba(self.state.ambient_light.color, getattr(self.state, "canvas", None))
+        gr_r, gr_g, gr_b, _ = display_rgba(self.state.ground_color, getattr(self.state, "canvas", None))
         cache_key = (
             color_key,
             self.state.main_light.intensity, round(ml_r, 5), round(ml_g, 5), round(ml_b, 5),
@@ -128,6 +118,7 @@ class ColorEngine:
             1.0, 1.0, roughness, metallic, ao,
             key_gain=key_gain, ior=ior, tone_mode=tone_mode,
             spec_extra=(highlight_exp - 1.0),
+            atmospheric_depth=self.state.atmospheric_depth,
         )
         illuminated_color = self._color_like(managed_color, (ill_r, ill_g, ill_b, a))
 
@@ -138,6 +129,7 @@ class ColorEngine:
             1.0, 1.0, roughness, metallic, ao,
             key_gain=key_gain, ior=ior, tone_mode=tone_mode,
             spec_extra=(highlight_exp - 1.0),
+            atmospheric_depth=self.state.atmospheric_depth,
             rim_rgb=ground_rgb, rim_i=self.state.bounce_intensity, rim_factor=1.0 + max(0.0, rim_boost),
         )
 
@@ -147,6 +139,7 @@ class ColorEngine:
         sh_r, sh_g, sh_b = light_radiance(
             (r, g, b), key_rgb, key_i, amb_rgb, amb_i,
             0.0, 1.0, roughness, metallic, ao,
+            atmospheric_depth=self.state.atmospheric_depth,
             key_gain=key_gain, ior=ior, tone_mode=tone_mode,
         )
         if self.state.subsurface_scattering > 0.01 and local_s > NEUTRAL_CHROMA:
@@ -158,7 +151,8 @@ class ColorEngine:
 
         # Optional material color adjustments preserve the ambient-only
         # lightness and never manufacture light when ambient is black/off.
-        if any(c > 0.0 for c in (sh_r, sh_g, sh_b)) and local_s > NEUTRAL_CHROMA:
+        if (shadow_chroma != 1.0 and local_s > NEUTRAL_CHROMA
+                and any(c > 0.0 for c in (sh_r, sh_g, sh_b))):
             Ls, Hs, Cs = rgb_to_oklch(sh_r, sh_g, sh_b)
             target_c = min(gamut_max_chroma(Ls, Hs), Cs * shadow_chroma)
             sh_r, sh_g, sh_b = oklch_to_rgb(Ls, target_c, Hs)
@@ -173,11 +167,6 @@ class ColorEngine:
                              * self.state.subsurface_scattering * 20.0)
                 sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), sss_shift)
 
-        # Apply haze after material and hue adjustments.
-        depth = min(self.state.atmospheric_depth, 0.85)
-        if depth > 0.0:
-            sh_r, sh_g, sh_b = atmospheric_perspective((sh_r, sh_g, sh_b), amb_rgb, depth)
-            bo_r, bo_g, bo_b = atmospheric_perspective((bo_r, bo_g, bo_b), amb_rgb, depth)
         shadow_color = self._color_like(managed_color, (sh_r, sh_g, sh_b, a))
         bounce_color = self._color_like(managed_color, (bo_r, bo_g, bo_b, a))
 

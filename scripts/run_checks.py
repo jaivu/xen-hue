@@ -22,6 +22,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 CHECKS = [
+    ("palette state", ["python3", "tests/test_palette_state.py"]),
+    ("lighting color capture", ["python3", "tests/test_lighting_color_capture.py"]),
     ("palette layout", ["python3", "tests/test_palette_workspace.py"]),
     ("lighting sources", ["python3", "tests/test_lighting_sources.py"]),
     ("shading ramp", ["python3", "tests/test_shading_ramp.py"]),

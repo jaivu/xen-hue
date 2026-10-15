@@ -116,9 +116,9 @@ TONEMAP_MODES = ("reinhard", "reinhard_lum", "aces")
 def kelvin_to_rgb(temp_k: float, tint: float = 0.0) -> Tuple[float, float, float]:
     """Blackbody color temperature → sRGB [0,1], plus a green/magenta tint.
 
-    Temperature uses the Tanner Helland / Neil Bartlett approximation (RGB
-    of a blackbody radiator). Tint ∈ [-1,1]: positive pushes green, negative
-    pushes magenta — the standard camera tint axis.
+    Temperature uses the Tanner Helland RGB approximation, not spectral
+    integration or a calibrated illuminant. Tint is an artistic offset:
+    positive pushes green, negative pushes magenta (not a measured Duv).
     """
     t = max(1000.0, min(40000.0, temp_k)) / 100.0
     if t <= 66.0:
@@ -172,10 +172,9 @@ def _reinhard_lum(rgb, exposure):
     """Luminance-preserving Reinhard: tone-map the luminance, scale RGB by the
     ratio — keeps hue/saturation ratios intact (no per-channel hue shift)."""
     y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
-    yt = (y * exposure) / (1.0 + y * exposure)
-    if y < 1e-6:
-        return _reinhard(rgb, exposure)
-    s = yt / y
+    # Algebraically yt/y = exposure/(1+y*exposure), including near black.
+    # Avoid a threshold that silently switches to a different hue response.
+    s = exposure / (1.0 + y * exposure)
     return tuple(c * s for c in rgb)
 
 
@@ -201,7 +200,8 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
                    kf, af, roughness, metallic, ao,
                    spec_extra=0.0, key_gain=LIGHT_EXPOSURE,
                    ior=1.5, tone_mode="reinhard",
-                   rim_rgb=(0.0, 0.0, 0.0), rim_i=0.0, rim_factor=0.0):
+                   rim_rgb=(0.0, 0.0, 0.0), rim_i=0.0, rim_factor=0.0,
+                   atmospheric_depth=0.0):
     """Linear-space three-light radiance (diffuse + rough specular).
 
     base/key/amb in sRGB [0,1]. `kf`/`af` scale the key/ambient irradiance per
@@ -212,37 +212,41 @@ def light_radiance(base_rgb, key_rgb, key_i, amb_rgb, amb_i,
     the sum of all sources before tonemapping. The independent rim uses an
     explicit edge factor. A black light or zero intensity contributes nothing;
     no illumination returns black. `ior` controls dielectric specular strength.
+    The material model is a bounded palette approximation, not a microfacet
+    BRDF. Haze mixes scene radiance before exposure and tonemapping.
     """
     bl = _srgb_to_linear(base_rgb)
-    kl = tuple(srgb_to_linear(c) * key_i * kf for c in key_rgb)
-    # AO (ambient occlusion) is a SHADOW effect: it only blocks the ambient term,
-    # and only where the surface isn't already key-lit. Scoping it by (1 - kf) ** 3
-    # concentrates the darkening in the deep-shadow / contact region and leaves the
-    # lit half (kf > ~0.5) essentially untouched, so lowering AO darkens crevices
-    # and contact shadows without shifting the lit/midtone color.
-    ao_eff = 1.0 - (1.0 - ao) * ((1.0 - kf) ** 3)
-    al = tuple(srgb_to_linear(c) * amb_i * af * ao_eff for c in amb_rgb)
+    kf = max(0.0, min(1.0, kf))
+    af = max(0.0, min(1.0, af))
+    ao = max(0.0, min(1.0, ao))
+    kl = tuple(srgb_to_linear(c) * max(0.0, key_i) * kf for c in key_rgb)
+    # AO is ambient visibility, independent of whether the key is switched on.
+    # It never blocks direct key/rim illumination or atmospheric airlight.
+    al = tuple(srgb_to_linear(c) * max(0.0, amb_i) * af * ao for c in amb_rgb)
 
     rl = tuple(srgb_to_linear(c) * max(0.0, rim_i) * max(0.0, rim_factor) for c in rim_rgb)
     irr = tuple(kl[i] + al[i] + rl[i] for i in range(3))
-    if not any(c > 0.0 for c in irr):
-        return (0.0, 0.0, 0.0)
-
+    f0 = _fresnel_f0(metallic, bl, ior)
     diffuse_factor = 1.0 - max(0.0, min(1.0, metallic))
-    diff = tuple(bl[i] * irr[i] * diffuse_factor for i in range(3))
+    # Reserve the Fresnel reflection fraction instead of adding specular on
+    # top of an already fully reflecting diffuse surface.
+    diff = tuple(bl[i] * irr[i] * diffuse_factor * (1.0 - f0[i]) for i in range(3))
 
-    spec = (0.0, 0.0, 0.0)
     smoothness = 1.0 - max(0.0, min(1.0, roughness))
-    if smoothness > 1e-4:
-        f0 = _fresnel_f0(metallic, bl, ior)
-        energy = smoothness * smoothness
-        s = SPECULAR_SCALE * energy * (1.0 + spec_extra)
-        spec = tuple(
-            (kl[i] + rl[i]) * f0[i] * s + al[i] * f0[i] * s * SPECULAR_AMBIENT_FACTOR
-            for i in range(3)
-        )
+    # Rough surfaces broaden their reflection; they do not stop reflecting.
+    # Retain a broad baseline so a fully rough metal cannot become black just
+    # because this palette has no geometry to integrate a specular lobe over.
+    # These highlight weights are artistic, bounded approximations.
+    weight = 0.25 + 0.75 * smoothness * smoothness
+    s = min(1.0, SPECULAR_SCALE * weight * max(0.0, 1.0 + spec_extra))
+    spec = tuple(
+        (kl[i] + rl[i]) * f0[i] * s + al[i] * f0[i] * s * SPECULAR_AMBIENT_FACTOR
+        for i in range(3)
+    )
 
     rad = tuple(diff[i] + spec[i] for i in range(3))
+    airlight = tuple(srgb_to_linear(c) * max(0.0, amb_i) for c in amb_rgb)
+    rad = atmospheric_radiance(rad, airlight, atmospheric_depth)
     mapped = _tone_map(rad, key_gain, tone_mode)
     # Luminance Reinhard can leave individual saturated channels above 1.
     # Scale them together into display range, preserving linear RGB ratios.
@@ -276,21 +280,37 @@ def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,
     return _linear_to_srgb(_tone_map(rad, exposure, tone_mode))
 
 
-def atmospheric_perspective(base_rgb, ambient_rgb, depth) -> Tuple[float, float, float]:
-    """Apply atmospheric perspective.
-    depth 0.0 = identity (close)
-    depth 1.0 = far: chroma reduced to 45%, hue shifted 15% toward ambient, L lifted to 0.70
-    Exponential depth falloff for softer transition. 45% chroma floor ensures readability.
+def atmosphere_transmittance(depth: float) -> float:
+    """Beer–Lambert T = exp(-tau); normalized Haze [0,1] maps to tau [0,3].
+
+    This is homogeneous, wavelength-independent extinction. The slider controls
+    optical thickness, not physical distance: no scene scale is available.
     """
-    if depth < 0.001:
+    return math.exp(-3.0 * max(0.0, min(1.0, depth)))
+
+
+def atmospheric_radiance(radiance, airlight, depth):
+    """Constant-airlight solution: L = T*L_surface + (1-T)*L_air.
+
+    Both arguments are scene-linear radiance. No artificial lightness lift,
+    hue rotation or shadow-specific depth. Black airlight gives extinction only.
+    """
+    if depth <= 0.0:
+        return radiance
+    transmission = atmosphere_transmittance(depth)
+    return tuple(transmission * c + (1.0 - transmission) * a
+                 for c, a in zip(radiance, airlight))
+
+
+def atmospheric_perspective(base_rgb, ambient_rgb, depth) -> Tuple[float, float, float]:
+    """Compatibility helper for sRGB inputs (unit ambient radiance).
+
+    Live lighting uses atmospheric_radiance before its shared tone mapper.
+    """
+    if depth <= 0.0:
         return base_rgb
-    L1, h1, C1 = rgb_to_oklch(*base_rgb)
-    L2, h2, C2 = rgb_to_oklch(*ambient_rgb)
-    depth_e = 1.0 - math.exp(-depth * 1.5)  # exponential falloff
-    C_mod = C1 * lerp(1.0, 0.45, depth_e)   # 45% chroma at far (was 35%)
-    h_mod = hue_lerp(h1, h2, depth_e * 0.15)  # 15% hue shift toward ambient
-    L_mod = lerp(L1, 0.70, depth_e * 0.10)    # lift toward 0.70, only 10%
-    return oklch_to_rgb(L_mod, C_mod, h_mod)
+    return _linear_to_srgb(atmospheric_radiance(
+        _srgb_to_linear(base_rgb), _srgb_to_linear(ambient_rgb), depth))
 
 
 def hsv_to_oklch(h_deg: float, s: float, v: float) -> Tuple[float, float, float]:

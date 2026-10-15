@@ -55,6 +55,7 @@ class TestPaletteWorkspace(unittest.TestCase):
         sys.modules["xhpkg.ui.components"].HoverIconBtn = self.manager_module.HoverIconBtn
         sys.modules["xhpkg.ui.components"].create_divider = self.manager_module.create_divider
         self.dock_module = importlib.import_module("xhpkg.xen_hue")
+        self._existing_qt_windows = set(H.APP.topLevelWidgets())
         self.app = app_module.App(None, current_color=(*H.ANCHOR, 1))
         self.manager = self.manager_module.ColorManager(self.app, "layout-test")
         self.window = QtWidgets.QWidget()
@@ -63,14 +64,153 @@ class TestPaletteWorkspace(unittest.TestCase):
         self.pair = PaletteWorkspace(self.manager.color_swatches_section, self.manager.hue_journey_section)
         self.toolbar.addWidget(self.pair)
         self.toolbar.addWidget(self.manager.grid_section)
-        self.addCleanup(self.window.close)
-        self.addCleanup(self.manager.close)
+        self.addCleanup(self._destroy_test_widgets)
+
+    def _destroy_test_widgets(self):
+        # Destroy event-filter owners while their modules and synthetic Krita
+        # boundary still exist. Closing alone leaves C++ widgets alive across
+        # patch.dict(sys.modules) rollback and can clear callback globals.
+        for widget in H.APP.topLevelWidgets():
+            if widget not in self._existing_qt_windows:
+                widget.close()
+                widget.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        QtCore.QThreadPool.globalInstance().waitForDone(2000)
+        H.APP.processEvents()
+
+    def test_journey_ctrl_click_captures_each_foreground_and_persists(self):
+        m = self.manager
+        panel = m.hue_journey_section
+        changes = []
+        panel.settingsChanged.connect(lambda: changes.append(True))
+        with patch.object(self.app, "foregroundColor") as foreground, patch.object(
+                self.manager_module, "managed_to_q_color") as convert, patch.object(
+                self.app, "try_set_foreground_color") as set_fg, patch.object(
+                H.QColorDialog, "getColor") as dialog:
+            for zone, name in zip(panel.targets, ("#edcb87", "#456fa0", "#bc6582")):
+                panel.strengths[zone].setValue(65)
+                before = [b.color.name() for b in panel.swatches]
+                strength = panel.strengths[zone].value()
+                convert.return_value = H.QColor(name)
+                panel.targets[zone].ctrl_clicked.emit()
+                convert.assert_called_with(self.app.canvas, foreground.return_value)
+                self.assertEqual(panel.targets[zone].color.name(), name)
+                self.assertEqual(panel.strengths[zone].value(), strength)
+                self.assertNotEqual([b.color.name() for b in panel.swatches], before)
+                self.assertEqual(self.app.hue_journey_settings, panel.settings_json())
+            dialog.assert_not_called()
+            set_fg.assert_not_called()
+        saved = panel.settings_json()
+        self.assertEqual(len(changes), 6)
+        with patch.object(self.app, "foregroundColor", side_effect=ValueError("no canvas")):
+            panel.targets["shadow"].ctrl_clicked.emit()
+        self.assertEqual(panel.settings_json(), saved)
+
+    def test_lighting_sliders_coalesce_without_synchronous_cube_work(self):
+        m = self.manager
+        with patch.object(m, "_emit_lighting_changed") as emit:
+            for value in range(10):
+                m.slot_exposure_changed(value * .08)
+                m.slot_light_temp_changed(4000 + value)
+                m.slot_light_tint_changed(value)
+                m.slot_atmospheric_changed(value)
+            emit.assert_not_called()
+            self.assertTrue(m._update_colors_timer.isActive())
+            m._update_colors_timer.stop()
+            m._last_update_color_row_time = 0
+            m._debounce_update_colors_callback()
+            self.assertEqual(emit.call_count, 1)
+            self.assertAlmostEqual(self.app.exposure_ev, .72)
+            self.assertEqual(self.app.light_temp_k, 4009)
+
+    def test_chips_accept_rapid_valid_clicks_and_reject_replayed_gestures(self):
+        ColorBtn = self.manager_module.ColorBtn
+        chip = ColorBtn(H.QColor("red"), "gesture test")
+        chip.resize(100, 28)
+        self.addCleanup(chip.close)
+        calls = []
+        chip.clicked.connect(lambda: calls.append(True))
+        class Mouse(QtGui.QMouseEvent):
+            def __init__(self, press, stamp, native=True, x=5):
+                kind = QtCore.QEvent.Type.MouseButtonPress if press else QtCore.QEvent.Type.MouseButtonRelease
+                buttons = QtCore.Qt.MouseButton.LeftButton if press else QtCore.Qt.MouseButton.NoButton
+                super().__init__(kind, QtCore.QPointF(x, 5), QtCore.QPointF(x, 5),
+                                 QtCore.Qt.MouseButton.LeftButton, buttons, QtCore.Qt.KeyboardModifier.NoModifier)
+                self.stamp, self.native = stamp, native
+            def spontaneous(self): return self.native
+            def timestamp(self): return self.stamp
+        def gesture(stamp, native=True):
+            chip.mousePressEvent(Mouse(True, stamp, native))
+            chip.mouseReleaseEvent(Mouse(False, stamp + 1, native))
+        with patch.object(self.manager_module.QApplication, "mouseButtons", return_value=QtCore.Qt.MouseButton.LeftButton):
+            self.assertFalse(self.manager._should_defer_render())  # slider/canvas gesture
+            chip.mousePressEvent(Mouse(True, 10))
+            self.assertTrue(self.manager._should_defer_render())
+            chip.mouseReleaseEvent(Mouse(False, 11))
+            self.assertFalse(self.manager._should_defer_render())
+        gesture(20); gesture(30)
+        self.assertEqual(len(calls), 3)
+        gesture(30)  # identical native press replay
+        gesture(40, native=False)
+        chip.mouseReleaseEvent(Mouse(False, 50))  # orphaned release
+        self.assertEqual(len(calls), 3)
+        chip.mousePressEvent(Mouse(True, 60))
+        chip.mouseReleaseEvent(Mouse(False, 61, x=200))
+        self.assertEqual(len(calls), 3)
+
+    def test_optional_tools_do_not_compute_until_opened(self):
+        m = self.manager
+        args = dict(lo_hsluv=(20, .5, .5), sh_hsluv=(20, .5, .2), ill_hsluv=(20, .5, .8),
+                    lo_rgb=(.5, .3, .2), sh_rgb=(.1, .1, .1), ill_rgb=(.8, .7, .6))
+        with patch.object(self.manager_module, "light_radiance") as light:
+            m.update_value_range(**args)
+            light.assert_not_called()
+        with patch.object(self.manager_module, "value_shift") as value:
+            m.update_halftone_grid(**args)
+            value.assert_not_called()
+        m._update_colors_timer.stop()
+        m.value_tools_section.set_expanded(True)
+        self.assertTrue(m._update_colors_timer.isActive())
+        m._update_colors_timer.stop()
+        m.grid_section.set_expanded(True)
+        self.assertTrue(m._update_colors_timer.isActive())
 
     def resize(self, width):
         self.window.resize(width, 750)
         self.window.show()
         for _ in range(3):
             H.APP.processEvents()
+
+    def test_lighting_exposure_and_temperature_ranges_roundtrip_in_settings(self):
+        manager, app = self.manager, self.app
+        self.assertFalse(hasattr(manager, "physical_ldt_btn"))
+        self.assertFalse(manager.lighting_advanced_section.is_expanded())
+        manager.exposure_slider.setValue(-2.75)
+        self.assertEqual(app.exposure_ev, -2.75)
+        manager.light_temp_slider.setValue(1000)
+        self.assertEqual(app.light_temp_k, 1000)
+        app.save_settings()
+        app.exposure_ev = 2.32
+        app.light_temp_k = 5500
+        app._state.load_settings()
+        self.assertEqual(app.exposure_ev, -2.75)
+        self.assertEqual(app.light_temp_k, 1000)
+        manager.light_temp_slider.setValue(20000)
+        self.assertEqual(app.light_temp_k, 20000)
+        app.exposure_ev = -99
+        self.assertEqual(app.exposure_ev, -6)
+        app.exposure_ev = 99
+        self.assertEqual(app.exposure_ev, 6)
+
+    def test_haze_indicator_uses_actual_transmission_and_lighting_reset_clears_it(self):
+        manager, app = self.manager, self.app
+        manager.atmospheric_slider.setValue(100)
+        self.assertEqual(app.atmospheric_depth, 1)
+        self.assertIn("5% transmitted / 95% airlight", manager.depth_falloff_label.text())
+        manager.slot_reset_defaults()
+        self.assertEqual(app.atmospheric_depth, 0)
+        self.assertEqual(manager.atmospheric_slider.value(), 0)
+        self.assertTrue(manager.depth_falloff_container.isHidden())
 
     def test_resize_preserves_settings_and_keeps_controls_inside(self):
         journey = self.manager.hue_journey_section
@@ -205,6 +345,18 @@ class TestPaletteWorkspace(unittest.TestCase):
         self.addCleanup(dock.close)
         with patch.object(self.dock_module, "ColorManager", return_value=self.manager):
             dock.setup_ui()
+        self.assertTrue(dock.cube_widget.physical_mode)
+        self.assertEqual(dock.cube_widget._lighting, self.manager.current_lighting())
+        classic = dock.cube_widget._classic_btn
+        self.assertFalse(classic.isChecked())
+        classic.click()
+        self.assertFalse(dock.cube_widget.physical_mode)
+        self.app.exposure_ev = -2
+        self.manager._emit_lighting_changed()
+        classic.click()
+        self.assertTrue(dock.cube_widget.physical_mode)
+        self.assertEqual(dock.cube_widget._lighting, self.manager.current_lighting())
+        self.assertEqual(dock.cube_widget._lighting.exposure_ev, -2)
         dock.color_manager.right_container.hide()
         dock.show()
         scroll = dock.scroll_area

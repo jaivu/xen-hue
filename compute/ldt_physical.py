@@ -30,15 +30,15 @@ from typing import Optional, Tuple
 
 from ..geometry import UNIT_Y_MAX, UNIT_Y_MIN, EDGE_RATIO, clamp_unit, cube_coords
 from .color_kernel import (
-    light_radiance, rim_edge_factor, atmospheric_perspective, kelvin_to_rgb,
-    rgb_to_oklch, oklch_to_rgb_clipped,
+    light_radiance, rim_edge_factor, kelvin_to_rgb,
+    rgb_to_oklch, oklch_to_rgb_clipped, _srgb_to_linear, _linear_to_srgb,
 )
 from .shading_ramp import srgb_to_p3_widened, apply_shadow_temperature_bias
 
 RGB = Tuple[float, float, float]
 T_TOP = 0.75                  # lit tone the top face shows (below the rim, above the penumbra)
 TOP_SPAN_MIRED = 120.0        # how far the top face sweeps to each side of the current Temp (K)
-K_MIN, K_MAX = 1500.0, 20000.0   # the sweep never leaves this range (kelvin_to_rgb is valid 1000-40000)
+K_MIN, K_MAX = 1000.0, 20000.0   # the sweep never leaves this range (kelvin_to_rgb is valid 1000-40000)
 
 
 @dataclass(frozen=True)
@@ -68,12 +68,12 @@ class Lighting:
 def lighting_from_app(app, rim=None, to_p3: bool = False) -> Lighting:
     """Build the snapshot from the live app (same fields _refresh_shading_ramp reads).
     Rim defaults to the shared session boost. P3 remains an explicit UI toggle."""
-    from ..core.utils import get_managed_color_comps
+    from ..core.display_color import display_rgba
     if rim is None:
         rim = getattr(app, "rim_boost", 0.0)
 
     def srgb(mc):
-        r, g, b, _ = get_managed_color_comps(mc)
+        r, g, b, _ = display_rgba(mc, getattr(app, "canvas", None))
         return (r, g, b)
 
     return Lighting(
@@ -106,15 +106,13 @@ def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
     col = light_radiance(base, lt.key_rgb, lt.key_i, lt.amb_rgb, lt.amb_i,
                          t, 1.0, lt.roughness, lt.metallic, lt.ao,
                          key_gain=key_gain, ior=lt.ior, tone_mode=lt.tonemap,
-                         spec_extra=0.0, rim_rgb=lt.ground_rgb, rim_i=lt.bounce_i,
+                         spec_extra=0.0, atmospheric_depth=lt.depth,
+                         rim_rgb=lt.ground_rgb, rim_i=lt.bounce_i,
                          rim_factor=rim_edge_factor(t, lt.rim))
     col = apply_shadow_temperature_bias(
         col, t, temp_k=lt.temp_k, hue_shift_amount=lt.hue_shift_amount,
         hue_shift_grid_mode=lt.hue_shift_grid_mode,
     )
-    if lt.depth > 0.0:                                    # atmospheric perspective
-        depth_factor = min(lt.depth * (1.0 - t * 0.3), 0.85)
-        col = atmospheric_perspective(col, lt.amb_rgb, depth_factor)
     if lt.to_p3:                                          # P3 button
         col = srgb_to_p3_widened(col)
     return col
@@ -145,12 +143,15 @@ def _swept_key(lt: Lighting, q: float) -> RGB:
     """The current key light shifted warmer/cooler by the colour ratio between kelvin_at(q) and the
     current Temp (K). Relative on purpose: at q = 0.5 the ratio is 1, so the middle of the top face is
     EXACTLY the current lighting even if the key colour came from a preset or a custom pick."""
-    now = kelvin_to_rgb(lt.temp_k, lt.tint)
-    sweep = kelvin_to_rgb(kelvin_at(q, lt.temp_k), lt.tint)
-    key = [c * (w + 1e-3) / (n + 1e-3) for c, w, n in zip(lt.key_rgb, sweep, now)]
+    if q == 0.5:
+        return tuple(lt.key_rgb)
+    now = _srgb_to_linear(kelvin_to_rgb(lt.temp_k, lt.tint))
+    sweep = _srgb_to_linear(kelvin_to_rgb(kelvin_at(q, lt.temp_k), lt.tint))
+    current = _srgb_to_linear(lt.key_rgb)
+    key = [c * (w + 1e-6) / (n + 1e-6) for c, w, n in zip(current, sweep, now)]
     peak = max(key) or 1.0
-    scale = max(lt.key_rgb) / peak                     # keep the key light's brightness
-    return tuple(min(1.0, c * scale) for c in key)
+    scale = max(current) / peak                     # preserve peak linear radiance
+    return _linear_to_srgb(tuple(min(1.0, c * scale) for c in key))
 
 
 def top_rgb(base: RGB, q: float, lt: Lighting) -> RGB:
@@ -236,36 +237,49 @@ def _bilerp(nodes, i: int, w: float, fy: float) -> RGB:
     return (out[0], out[1], out[2])
 
 
-def render_bgra(base: RGB, lt: Lighting, nx: int, ny: int,
-                grid: Tuple[int, int] = (33, 25)) -> bytearray:
-    """Opaque BGRA bytes (QImage.Format_ARGB32, little-endian) for the cube's bounding box
-    (xn in [-1,1], yn in [UNIT_Y_MIN, UNIT_Y_MAX]). The physics is evaluated on a (t, r) grid for the
-    front faces and a 65-sample LUT for the top face, then interpolated (the fields are smooth), so a
-    render costs ~hundreds of light_radiance calls instead of one per pixel. Pixels outside the
-    silhouette repeat the nearest edge colour; the widget clips to the silhouette."""
+@lru_cache(maxsize=8)
+def _raster_plan(nx, ny, grid):
+    """Lighting-independent pixel geometry; shared by previews and final renders."""
     gt, gr = grid
     ts = _t_nodes(gt)
-    nodes = [[front_rgb(base, t, j / (gr - 1), lt) for t in ts] for j in range(gr)]
-    nq = 65
-    top = [top_rgb(base, k / (nq - 1), lt) for k in range(nq)]
-    cols = []                                              # per-column (t-interval, weight)
+    cols = []
     for ix in range(nx):
         t = (-1.0 + 2.0 * (ix + 0.5) / nx + 1.0) / 2.0
         i = max(0, min(len(ts) - 2, bisect_right(ts, t) - 1))
         cols.append((i, (t - ts[i]) / (ts[i + 1] - ts[i])))
-    buf = bytearray(nx * ny * 4)
+    pixels = []
     for iy in range(ny):
         y0 = UNIT_Y_MIN + (UNIT_Y_MAX - UNIT_Y_MIN) * (iy + 0.5) / ny
         for ix in range(nx):
             xn, yn = clamp_unit(-1.0 + 2.0 * (ix + 0.5) / nx, y0)
             face, _p, q, r = cube_coords(xn, yn)
-            if face == "top":
-                col = _lerp1(top, q * (nq - 1))
-            else:
-                col = _bilerp(nodes, cols[ix][0], cols[ix][1], r * (gr - 1))
-            o = (iy * nx + ix) * 4
-            buf[o] = int(max(0.0, min(1.0, col[2])) * 255)
-            buf[o + 1] = int(max(0.0, min(1.0, col[1])) * 255)
-            buf[o + 2] = int(max(0.0, min(1.0, col[0])) * 255)
-            buf[o + 3] = 255
+            pixels.append((face == "top", q * 64 if face == "top" else r * (gr - 1),
+                           cols[ix][0], cols[ix][1]))
+    return tuple(ts), tuple(pixels)
+
+
+@lru_cache(maxsize=64)
+def _desaturated_rows(base, gr):
+    return tuple(desaturate(base, j / (gr - 1)) for j in range(gr))
+
+
+def render_bgra(base: RGB, lt: Lighting, nx: int, ny: int,
+                grid: Tuple[int, int] = (33, 25)) -> bytearray:
+    """Render the unchanged final color field with cached pixel geometry.
+
+    Geometry and desaturated locals are independent of Lighting. Only radiance
+    samples and interpolation run for a new light; caches are bounded.
+    """
+    ts, pixels = _raster_plan(nx, ny, tuple(grid))
+    nodes = [[ramp_rgb(local, t, lt) for t in ts]
+             for local in _desaturated_rows(tuple(base), grid[1])]
+    top = [top_rgb(base, k / 64, lt) for k in range(65)]
+    buf = bytearray(nx * ny * 4)
+    for pixel, (is_top, coord, i, weight) in enumerate(pixels):
+        col = _lerp1(top, coord) if is_top else _bilerp(nodes, i, weight, coord)
+        o = pixel * 4
+        buf[o] = int(max(0.0, min(1.0, col[2])) * 255)
+        buf[o + 1] = int(max(0.0, min(1.0, col[1])) * 255)
+        buf[o + 2] = int(max(0.0, min(1.0, col[0])) * 255)
+        buf[o + 3] = 255
     return buf

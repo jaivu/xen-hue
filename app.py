@@ -564,19 +564,28 @@ class App(QObject):
     # ── Local Color Management (delegated) ──────────────────────────────────
     
     def add_local_color(self, color: ManagedColor = None, binding=None, oklch=None, raw_rgba=None) -> int:
-        return self._state.add_local_color(color, binding, oklch, raw_rgba)
+        index = self._state.add_local_color(color, binding, oklch, raw_rgba)
+        self.save_local_colors()
+        self.save_settings()
+        return index
     
     def remove_local_color(self, idx: int):
         self._state.remove_local_color(idx)
+        self.save_local_colors()
+        self.save_settings()
 
     def clear_all_local_colors(self):
         self._state.clear_all_local_colors()
+        self.save_local_colors()
+        self.save_settings()
 
     def clear_active_local(self):
         self._state.clear_active_local()
 
     def set_active_local(self, idx: int) -> bool:
-        return self._state.set_active_local(idx)
+        restored = self._state.set_active_local(idx)
+        self.save_settings()
+        return restored
     
     def bind_active_local(self, binding=None):
         self._state.bind_active_local(binding)
@@ -601,8 +610,12 @@ class App(QObject):
     def export_local_colors(self, file_path: str) -> bool:
         return self._state.export_local_colors(file_path)
     
-    def import_local_colors(self, file_path: str) -> tuple:
-        return self._state.import_local_colors(file_path)
+    def import_local_colors(self, file_path: str, replace: bool = False) -> tuple:
+        result = self._state.import_local_colors(file_path, replace=replace)
+        if result[0]:
+            self.save_local_colors()
+            self.save_settings()
+        return result
     
     # ── Current Color (delegated) ──────────────────────────────────────────
     
@@ -652,6 +665,8 @@ class App(QObject):
             if canvas is not None:
                 qc = QColor.fromRgbF(r / 255.0, g / 255.0, b / 255.0)
                 return q_to_managed_color(canvas, qc)
+        if self.own_fg_window_active and self._own_fg_managed is not None:
+            return self._own_fg_managed
         return self.foregroundColor()
     
     def sync(self):
@@ -868,14 +883,15 @@ class App(QObject):
             qc = color  # QColor already
         else:
             # ManagedColor already
-            view.setForeGroundColor(color)
+            mc = color
+            view.setForeGroundColor(mc)
             # for internal QColor need
             qc = color.colorForCanvas(self.canvas) if hasattr(color, 'colorForCanvas') else color
 
         self._last_own_fg_time = _time.monotonic()
         try:
-            self._own_fg_rgb = tuple(get_managed_color_comps(color)[:3])
-            self._own_fg_managed = color
+            self._own_fg_rgb = tuple(get_managed_color_comps(mc)[:3])
+            self._own_fg_managed = mc
         except Exception:
             self._own_fg_rgb = None
             self._own_fg_managed = None

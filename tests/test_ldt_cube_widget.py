@@ -132,6 +132,162 @@ def test_marker_hidden_when_colour_not_on_cube():
     assert w._marker_visible is True
 
 
+def test_classic_button_is_beside_expand_and_modes_remain_independent():
+    w = make()
+    header = w._expand_btn.parentWidget().layout()
+    assert header.indexOf(w._classic_btn) + 1 == header.indexOf(w._expand_btn)
+    assert not w._classic_btn.isChecked()
+    w._classic_btn.click()
+    assert w._classic_btn.isChecked() and not w.physical_mode
+    w._expand_btn.click()
+    assert w._expanded and not w.physical_mode
+    w._classic_btn.click()
+    assert w.physical_mode and not w._classic_btn.isChecked() and w._expanded
+    w.physical_mode = False
+    assert w._classic_btn.isChecked()
+    w.close()
+
+
+def wait_until(predicate, timeout=3):
+    import time
+    end = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < end, "Qt work did not settle"
+        loop = QtCore.QEventLoop()
+        QtCore.QTimer.singleShot(5, loop.quit)
+        loop.exec()
+
+
+def test_activation_prepares_latest_snapshot_before_single_preview():
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True; w.physical_mode = False
+    latest = Lighting(**{**LT.__dict__, "exposure_ev": .7})
+    w.physicalModeChanged.connect(lambda enabled: w.set_physical(BASE, latest) if enabled else None)
+    seen = []
+    actual = module.render_physical_bgra
+    def capture(base, light, nx, ny, **kw):
+        seen.append(light)
+        return actual(base, light, nx, ny, **kw)
+    with patch.object(module, "render_physical_bgra", side_effect=capture):
+        w._classic_btn.click()
+    w._final_timer.stop()
+    assert seen == [latest], "activation rendered an old snapshot or rendered twice"
+    assert w._img_key == (BASE, latest, w._phys_preview_res)
+    w.close()
+
+
+def test_background_full_render_coalesces_and_discards_obsolete_results():
+    from threading import Event
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True
+    entered, release = Event(), Event()
+    full = []
+    def compute(base, light, nx, ny, **kw):
+        tag = int(light.exposure_ev)
+        if kw.get("grid", (33, 25)) == (33, 25):
+            assert QtCore.QThread.currentThread() != app.thread()
+            full.append(tag)
+            if len(full) == 1:
+                entered.set(); assert release.wait(3)
+        return bytearray([tag, tag, tag, 255] * (nx * ny))
+    try:
+        with patch.object(module, "render_physical_bgra", side_effect=compute):
+            w.set_physical(BASE, Lighting(**{**LT.__dict__, "exposure_ev": 1}))
+            w._final_timer.stop(); w._render_full()
+            assert entered.wait(1)
+            for tag in (3, 4):
+                w.set_physical(BASE, Lighting(**{**LT.__dict__, "exposure_ev": tag}))
+                w._final_timer.stop(); w._render_full()
+            heartbeat = []
+            QtCore.QTimer.singleShot(0, lambda: heartbeat.append(True))
+            wait_until(lambda: heartbeat)
+            assert full == [1], "queued obsolete renders were started concurrently"
+            assert w._cube_img.pixelColor(0, 0).red() == 4  # latest preview
+            release.set()
+            wait_until(lambda: w._render_job is None and len(full) == 2)
+            assert full == [1, 4]
+            assert w._img_key == (BASE, w._lighting, w._phys_full_res)
+            assert w._cube_img.pixelColor(0, 0).red() == 4
+    finally:
+        release.set(); wait_until(lambda: w._render_job is None); w.close()
+
+
+def test_background_error_preserves_preview_and_can_recover():
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True
+    light = Lighting(**{**LT.__dict__, "exposure_ev": .7})
+    w.set_physical(BASE, light); w._final_timer.stop()
+    preview = w._cube_img.copy()
+    with patch.object(module, "render_physical_bgra", side_effect=ValueError("fixture error")), patch.object(module, "_log_error") as log:
+        w._render_full(); wait_until(lambda: w._render_job is None)
+        assert w._cube_img == preview
+        assert log.call_count == 1
+    w._render_full(); wait_until(lambda: w._render_job is None)
+    assert w._img_key == (BASE, light, w._phys_full_res)
+    w.close()
+
+
+def test_destroyed_widget_does_not_receive_worker_result():
+    from threading import Event
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True
+    entered, release, finished = Event(), Event(), Event()
+    def compute(*args, **kw):
+        entered.set(); release.wait(3); finished.set()
+        return bytearray(80 * 71 * 4)
+    with patch.object(module, "render_physical_bgra", side_effect=compute):
+        w._img_key = None
+        w._render_full(); assert entered.wait(1)
+        w.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        release.set(); assert finished.wait(1)
+        QtCore.QThreadPool.globalInstance().waitForDone(2000)
+        app.processEvents()  # would invoke an unsafe callback if not disconnected
+
+
+def test_marker_search_uses_latest_target_and_reuses_cached_result():
+    from threading import Event
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True
+    entered, release = Event(), Event(); seen = []
+    def search(base, rgb, light):
+        seen.append(rgb)
+        if len(seen) == 1:
+            entered.set(); assert release.wait(3)
+        return (rgb[0], .1, 0)
+    try:
+        with patch.object(module, "nearest_position", side_effect=search):
+            w.set_color(QtGui.QColor.fromRgbF(.1, .2, .3))
+            w._marker_timer.stop(); w._start_marker_search(); assert entered.wait(1)
+            w.set_color(QtGui.QColor.fromRgbF(.3, .2, .3))
+            w.set_color(QtGui.QColor.fromRgbF(.6, .2, .3))
+            release.set()
+            wait_until(lambda: w._marker_job is None and len(seen) == 2 and w._marker_visible)
+            assert len(seen) == 2 and abs(w.xn - .6) < .001
+            assert w._img_key == (BASE, LT, w._phys_full_res)
+            w.set_color(QtGui.QColor.fromRgbF(.6, .2, .3))
+            assert not w._marker_timer.isActive() and len(seen) == 2
+            w.set_color(QtGui.QColor.fromRgbF(.1, .2, .3))
+            w._marker_timer.stop(); w._start_marker_search()
+            assert len(seen) == 2 and abs(w.xn - .1) < .001
+    finally:
+        release.set(); wait_until(lambda: w._marker_job is None); w._marker_timer.stop(); w.close()
+
+
+def test_classic_foreground_is_remapped_when_returning_to_live():
+    w = make(); w.physical_mode = False; w.interactive_updates = True
+    color = QtGui.QColor.fromRgbF(.3, .4, .5)
+    w.set_color(color)
+    w.physical_mode = True
+    assert w._marker_target == (BASE, LT, (color.redF(), color.greenF(), color.blueF()))
+    w._marker_timer.stop(); w._final_timer.stop(); w.close()
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f()

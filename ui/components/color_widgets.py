@@ -16,6 +16,7 @@ except Exception:
     from PyQt5.QtSvg import QSvgRenderer
 
 import math
+import weakref
 import time as _time
 from ...anim_prof import anim as _anim
 from ...frame_prof import fprof as _fprof, _widget_id
@@ -31,17 +32,6 @@ from ...core.utils import get_managed_color_comps
 from ...core.models import (
     CATEGORY_LABELS, MATERIAL_LIBRARY,
 )
-
-# Post-render cooldown: a real mouse press PRECEDES any swatch render, but the
-# phantom feedback-loop press arrives *immediately after* a render repaints the
-# button under the cursor. Presses inside this window are treated as phantom
-# and never arm _pressed, so the re-routed press+release can't fire a click.
-_XH_RENDER_COOLDOWN_UNTIL = 0.0
-
-def set_render_cooldown(seconds):
-    global _XH_RENDER_COOLDOWN_UNTIL
-    _XH_RENDER_COOLDOWN_UNTIL = _time.monotonic() + float(seconds)
-
 
 class RippleEffect:
     """Data class for a single ripple animation."""
@@ -1091,6 +1081,7 @@ class MaterialCycler(QWidget):
 
 
 class CollapsibleSection(QWidget):
+    expandedChanged = pyqtSignal(bool)
     def __init__(self, title: str, parent=None):
         super().__init__(parent)
         self._title = title
@@ -1153,15 +1144,16 @@ class CollapsibleSection(QWidget):
         self.header.update()
 
     def _toggle(self):
-        self._checked = not self._checked
-        self.content_area.setVisible(self._checked)
-        self.header.update()
+        self.set_expanded(not self._checked)
 
     def set_expanded(self, expanded: bool):
-        """Set the expanded/collapsed state."""
+        """Set state and notify consumers only when it changes."""
+        changed = self._checked != expanded
         self._checked = expanded
         self.content_area.setVisible(self._checked)
         self.header.update()
+        if changed:
+            self.expandedChanged.emit(expanded)
 
     def is_expanded(self) -> bool:
         """Return whether the section is expanded."""
@@ -1238,6 +1230,12 @@ class ColorBtn(QWidget, RippleMixin):
     ctrl_clicked = pyqtSignal()
     right_clicked = pyqtSignal(QPoint)
     WARN_THRESHOLD = 0.95
+    _active_press = None
+
+    @classmethod
+    def has_active_press(cls):
+        button = cls._active_press() if cls._active_press else None
+        return button is not None and button._pressed
 
     def __init__(self, color: QColor, label: str = "", parent=None):
         super().__init__(parent)
@@ -1253,7 +1251,7 @@ class ColorBtn(QWidget, RippleMixin):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._hovered = False
         self._pressed = False
-        self._last_click_t = 0.0
+        self._last_press_stamp = None
         self._corner_inset = 4.0
         self._wipe_t = 0.0
         self._hover_scale = 1.0
@@ -1482,16 +1480,13 @@ class ColorBtn(QWidget, RippleMixin):
     def mousePressEvent(self, event):
         try:
             if event.button() == Qt.MouseButton.LeftButton:
-                # Post-render cooldown: a real press precedes any render, but the
-                # phantom loop's synthetic press arrives *right after* a swatch
-                # render repaints the button under the cursor. Swallow presses
-                # inside the window so the re-routed pair can't arm+fire.
-                if _time.monotonic() < _XH_RENDER_COOLDOWN_UNTIL:
-                    super().mousePressEvent(event)
-                    return
                 if not event.spontaneous():
-                    super().mousePressEvent(event)
                     return
+                stamp = event.timestamp()
+                if stamp and stamp == self._last_press_stamp:
+                    return  # Replayed native press, not a new physical gesture.
+                self._last_press_stamp = stamp
+                ColorBtn._active_press = weakref.ref(self)
                 self._pressed = True
                 self.update()
                 event.accept()
@@ -1524,15 +1519,8 @@ class ColorBtn(QWidget, RippleMixin):
                 self._pressed = False
                 self.update()
                 self.start_ripple(event.pos().x(), event.pos().y())
-                # Per-button repeat guard: a real click PRECEDES the render that
-                # repaints this button; the phantom loop's click FOLLOWS it,
-                # re-clicking the *same* button (R1 -> R1) within milliseconds.
-                # Block a 2nd click on the same button within 1.5s — the user
-                # already selected that color, so this only swallows phantoms.
-                _now = _time.monotonic()
-                if _now - self._last_click_t < 1.5:
+                if not self.rect().contains(event.pos()):
                     return
-                self._last_click_t = _now
                 if is_ctrl:
                     self.ctrl_clicked.emit()
                 else:

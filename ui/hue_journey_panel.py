@@ -24,6 +24,7 @@ from ..compute.hue_journey_targets import apply_zone_targets
 class HueJourneyPanel(CollapsibleSection):
     settingsChanged = pyqtSignal()
     colorSelected = pyqtSignal(QColor)
+    targetCaptureRequested = pyqtSignal(str)
     DEFAULTS = {"highlight": "#eac79c", "shadow": "#527a96", "bounce": "#7fbbb3"}
 
     def __init__(self, settings="{}", parent=None):
@@ -67,8 +68,9 @@ class HueJourneyPanel(CollapsibleSection):
             button = ColorBtn(color)
             button.setFixedSize(24, 24)
             button.setAccessibleName(f"{zone.title()} target color")
-            button.setToolTip(f"Choose {zone} target color")
+            button.setToolTip(f"Click: choose {zone} target color\nCtrl+click: use current foreground color")
             button.clicked.connect(lambda z=zone: self._choose_target(z))
+            button.ctrl_clicked.connect(lambda z=zone: self.targetCaptureRequested.emit(z))
             self.targets[zone] = button
             row.addWidget(button)
             slider = ParameterSlider(label=zone.title(), min=0, max=100,

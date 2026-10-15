@@ -1,5 +1,6 @@
 """Four-color regressions without Krita or a native extension. Run as a script."""
 import colorsys
+import math
 import importlib
 import os
 import sys
@@ -22,7 +23,7 @@ utils.set_managed_color_comps = lambda color, rgba: tuple(rgba)
 sys.modules[utils.__name__] = utils
 with patch.dict(sys.modules, {"xhpkg.lib_xen": None}):
     engine_module = importlib.import_module("xhpkg.compute.color_engine")
-from xhpkg.compute.color_kernel import atmospheric_perspective
+from xhpkg.compute.color_kernel import srgb_to_linear, linear_to_srgb
 from xhpkg.compute.ldt_physical import lighting_from_app
 
 
@@ -70,17 +71,24 @@ class ColorEngineRegressions(unittest.TestCase):
                 self.assertEqual(mix[0], (*rgb, .6))
                 self.assertTrue(all(0. <= c <= 1. for color in mix for c in color))
 
-    def test_depth_changes_shadow_and_bounce_and_invalidates_cache(self):
+    def test_haze_changes_all_lit_chips_before_tonemapping_and_invalidates_cache(self):
         near = self.engine.get_current_color_mix()
         self.assertIs(self.engine.get_current_color_mix(), near)
         for depth in (.4, 1., 0.):
             with self.subTest(depth=depth):
                 self.state.atmospheric_depth = depth
                 actual = self.engine.get_current_color_mix()
-                self.assertEqual(actual[:2], near[:2])
-                for i in (2, 3):
-                    expected = atmospheric_perspective(near[i][:3], self.state.ambient_light.color[:3],
-                                                       min(depth, .85))
+                self.assertEqual(actual[0], near[0])
+                transmission = math.exp(-3*depth)
+                gain = 2**self.state.exposure_ev
+                for i in (1, 2, 3):
+                    expected = []
+                    for c, ambient in zip(near[i][:3], self.state.ambient_light.color[:3]):
+                        mapped = srgb_to_linear(c)
+                        radiance = mapped/(1-mapped)/gain
+                        airlight = srgb_to_linear(ambient)*self.state.ambient_light.intensity
+                        hazy = gain*(transmission*radiance + (1-transmission)*airlight)
+                        expected.append(linear_to_srgb(hazy/(1+hazy)))
                     for got, want in zip(actual[i][:3], expected):
                         self.assertAlmostEqual(got, want)
                     self.assertEqual(actual[i][3], .6)
@@ -121,6 +129,7 @@ class ColorEngineRegressions(unittest.TestCase):
     def test_no_lights_leave_only_local_albedo_chip(self):
         self.state.main_light.intensity = self.state.ambient_light.intensity = 0
         self.state.bounce_intensity = 0
+        self.state.atmospheric_depth = 1
         colors = self.engine.get_current_color_mix()
         self.assertEqual(colors[0], self.state.active_local_srgb)
         self.assertTrue(all(color[:3] == (0, 0, 0) for color in colors[1:]))

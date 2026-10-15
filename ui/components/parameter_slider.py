@@ -45,6 +45,8 @@ class _SliderArea(QWidget):
         self._min = 0.0
         self._max = 1.0
         self._ratio = 0.0
+        self._response_exponent = 1.0
+        self._single_step = None
         self._drag = False
         self._hovered = False
 
@@ -80,11 +82,11 @@ class _SliderArea(QWidget):
     def _set_value(self, v):
         self._val = max(self._min, min(self._max, v))
         rng = self._max - self._min
-        self._ratio = 0.0 if rng <= 0 else (self._val - self._min) / rng
+        self._ratio = 0.0 if rng <= 0 else ((self._val - self._min) / rng) ** (1.0 / self._response_exponent)
         self.update()
 
     def _ratio_to_val(self, r):
-        return self._min + r * (self._max - self._min)
+        return self._min + r ** self._response_exponent * (self._max - self._min)
 
     def _cx(self):
         return self.THUMB_D / 2 + self._ratio * (self.width() - self.THUMB_D)
@@ -97,6 +99,10 @@ class _SliderArea(QWidget):
         r = self._xr(x)
         self._ratio = r
         v = self._ratio_to_val(r)
+        if self._single_step is not None:
+            v = self._min + round((v - self._min) / self._single_step) * self._single_step
+            v = max(self._min, min(self._max, v))
+            self._ratio = 0.0 if self._max <= self._min else ((v - self._min) / (self._max - self._min)) ** (1.0 / self._response_exponent)
         if abs(v - self._val) > 0.0001:
             self._val = v
             self.valueChanged.emit(v)
@@ -193,19 +199,17 @@ class _SliderArea(QWidget):
     def keyPressEvent(self, event):
         """Handle arrow keys for precise value adjustment."""
         try:
-            step = (self._max - self._min) / 100.0  # 1% per key press
+            step = self._single_step if self._single_step is not None else (self._max - self._min) / 100.0
             if event.key() == Qt.Key.Key_Right or event.key() == Qt.Key.Key_Up:
                 new_val = min(self._max, self._val + step)
                 if abs(new_val - self._val) > 0.0001:
-                    self._val = new_val
-                    self._ratio = (new_val - self._min) / (self._max - self._min)
+                    self._set_value(new_val)
                     self.valueChanged.emit(new_val)
                     self.update()
             elif event.key() == Qt.Key.Key_Left or event.key() == Qt.Key.Key_Down:
                 new_val = max(self._min, self._val - step)
                 if abs(new_val - self._val) > 0.0001:
-                    self._val = new_val
-                    self._ratio = (new_val - self._min) / (self._max - self._min)
+                    self._set_value(new_val)
                     self.valueChanged.emit(new_val)
                     self.update()
             else:
@@ -294,9 +298,9 @@ class ParameterSlider(QWidget):
     def _fmt_value(self, v):
         is_pct = self._suffix == "%"
         if is_pct and not self._signed:
-            return f"{int(round(v))}%"
+            return f"{v:.{self._decimals}f}%"
         if is_pct and self._signed:
-            return f"{int(round(v)):+d}%"
+            return f"{v:+.{self._decimals}f}%"
         if self._signed:
             sgn = "+" if v >= 0 else ""
             return f"{sgn}{v:.{self._decimals}f}{self._suffix}"
@@ -325,6 +329,18 @@ class ParameterSlider(QWidget):
         self._min = mn
         self._max = mx
         self._slider.setRange(mn, mx)
+
+    def setResponse(self, exponent=1.0, single_step=None):
+        """Change pointer travel only; public values remain in the same units."""
+        if exponent <= 0 or (single_step is not None and single_step <= 0):
+            raise ValueError("Slider response and step must be positive")
+        self._slider._response_exponent = float(exponent)
+        self._slider._single_step = single_step
+        self._slider._set_value(self.value())
+
+    def setDecimals(self, decimals):
+        self._decimals = int(decimals)
+        self._update_value_text(self.value())
 
     def setLabel(self, text):
         self._slider.setLabel(text)

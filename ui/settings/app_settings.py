@@ -131,6 +131,9 @@ class ShortcutEditor(QWidget):
         layout.addStretch()
 
     def _start_capture(self, edit, setting_key, default):
+        timer = getattr(edit, '_cancel_capture_timer', None)
+        if timer is not None:
+            timer.stop()
         edit.setText("Press keys...")
         edit.setStyleSheet("""
             QLineEdit {
@@ -178,13 +181,13 @@ class ShortcutEditor(QWidget):
 
                     if len(parts) < 2:
                         edit.setText("Need modifier!")
-                        QTimer.singleShot(1000, lambda e=edit, sk=setting_key, d=default: self._cancel_capture(e, sk, d))
+                        self._schedule_cancel_capture(edit, setting_key, default)
                         return
 
                     for other_key, (other_edit, _) in self._fields.items():
                         if other_key != setting_key and other_edit.text() == shortcut:
                             edit.setText("Conflict!")
-                            QTimer.singleShot(1000, lambda e=edit, sk=setting_key, d=default: self._cancel_capture(e, sk, d))
+                            self._schedule_cancel_capture(edit, setting_key, default)
                             return
 
                     self.k.writeSetting(SETTINGS_KEY, setting_key, shortcut)
@@ -198,6 +201,16 @@ class ShortcutEditor(QWidget):
         except Exception:
             import traceback as _tbXHP
             _tbXHP.print_exc()
+    def _schedule_cancel_capture(self, edit, setting_key, default):
+        # The edit owns the timer, so closing Settings cancels this callback.
+        timer = getattr(edit, '_cancel_capture_timer', None)
+        if timer is None:
+            timer = QTimer(edit)
+            timer.setSingleShot(True)
+            timer.timeout.connect(lambda: self._cancel_capture(edit, setting_key, default))
+            edit._cancel_capture_timer = timer
+        timer.start(1000)
+
     def _cancel_capture(self, edit, setting_key, default):
         current = self.k.readSetting(SETTINGS_KEY, setting_key, "")
         if not current or current.strip() == "":
@@ -206,6 +219,9 @@ class ShortcutEditor(QWidget):
         self._restore_edit(edit)
 
     def _restore_edit(self, edit):
+        timer = getattr(edit, '_cancel_capture_timer', None)
+        if timer is not None:
+            timer.stop()
         edit.setStyleSheet("""
             QLineEdit {
                 font-size: 10px;
@@ -653,14 +669,15 @@ class AppSettingsUI(object):
                 )
                 if reply == QMessageBox.StandardButton.Cancel:
                     return
-                elif reply == QMessageBox.StandardButton.No:
-                    self.app._App__local_colors = []
-                success, count, message = self.app.import_local_colors(file_path)
+                success, count, message = self.app.import_local_colors(
+                    file_path, replace=reply == QMessageBox.StandardButton.No)
                 if success:
                     docker = self.app.dock_widget
                     if hasattr(docker, 'color_manager') and docker.color_manager:
                         docker.color_manager._rebuild_locals_row()
-                        docker.color_manager.update_color_row()
+                        docker.color_manager._sync_ui_from_app()
+                        docker.color_manager._update_binding_status()
+                        docker.color_manager.update_color_row(force=True)
                     QMessageBox.information(self.main_dialog, "Import Successful", message)
                 else:
                     QMessageBox.critical(self.main_dialog, "Import Failed", message)
