@@ -20,6 +20,7 @@ from .ui.settings.app_settings import AppSettingsUI
 from .ui.components import HoverIconBtn
 from .ui.smooth_scroll import SmoothScrollArea, ScrollRouter
 from .core.utils import q_to_managed_color
+from .core import ring_prof
 from .prof import P as _P
 from .anim_prof import anim as _anim
 from .core.debug import debug_log
@@ -886,31 +887,44 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
     def _on_ring_picked(self, qcolor):
         """Handle hue ring pick - re-base ramps with new hue, keep L&C from local."""
-        print(f"[ldt] _on_ring_picked called with qcolor={qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
-        try:
-            app, cm = self.app, self.color_manager
-            mc = q_to_managed_color(app.canvas, qcolor)
-            prior = app._state.active_local_idx
-            app.clear_active_local()
-            app.set_picked_srgb((qcolor.redF(), qcolor.greenF(), qcolor.blueF(), 1.0))
-            app.last_sample_rgb = None
-            app.try_set_foreground_color(mc)
-            app.set_current_color(mc)
-            
-            # Physical mode: the widget already re-based its Local; refresh with live lighting
-            if hasattr(self, 'cube_widget') and self.cube_widget and self.cube_widget.physical_mode:
-                base_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
-                self.cube_widget.set_physical(base_rgb, self.color_manager.current_lighting())
-            
-            if not cm.color_lock:
-                cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
-                cm._force_next_color_update = True
-                cm._debounce_update_colors()
-            debug_log("[LDT RING]", "hex=", qcolor.name().upper(), "active_local_before=", prior,
-                      "picked_srgb=", app.picked_srgb)
-            self._ldt_diag("[LDT RING DIAG]", qcolor)
-        except Exception as e:
-            print(f"[ldt] _on_ring_picked failed: {e}")
+        with ring_prof.section("ring_total"):
+            with ring_prof.section("print"):
+                print(f"[ldt] _on_ring_picked called with qcolor={qcolor.name() if hasattr(qcolor, 'name') else qcolor}")
+            try:
+                app, cm = self.app, self.color_manager
+                with ring_prof.section("q_to_managed"):
+                    mc = q_to_managed_color(app.canvas, qcolor)
+                prior = app._state.active_local_idx
+                with ring_prof.section("clear_active_local"):
+                    app.clear_active_local()
+                with ring_prof.section("set_picked_srgb"):
+                    app.set_picked_srgb((qcolor.redF(), qcolor.greenF(), qcolor.blueF(), 1.0))
+                app.last_sample_rgb = None
+                with ring_prof.section("try_set_foreground_color"):
+                    app.try_set_foreground_color(mc)
+                with ring_prof.section("set_current_color"):
+                    app.set_current_color(mc)
+
+                # Physical mode: the widget already re-based its Local; refresh with live lighting
+                if hasattr(self, 'cube_widget') and self.cube_widget and self.cube_widget.physical_mode:
+                    base_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+                    with ring_prof.section("current_lighting"):
+                        lighting = self.color_manager.current_lighting()
+                    with ring_prof.section("set_physical"):
+                        self.cube_widget.set_physical(base_rgb, lighting)
+
+                if not cm.color_lock:
+                    cm._last_fg_rgb = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+                    cm._force_next_color_update = True
+                    with ring_prof.section("debounce_update_colors"):
+                        cm._debounce_update_colors()
+                with ring_prof.section("debug_log"):
+                    debug_log("[LDT RING]", "hex=", qcolor.name().upper(), "active_local_before=", prior,
+                              "picked_srgb=", app.picked_srgb)
+                with ring_prof.section("ldt_diag"):
+                    self._ldt_diag("[LDT RING DIAG]", qcolor)
+            except Exception as e:
+                print(f"[ldt] _on_ring_picked failed: {e}")
     
     def _on_cube_face_picked(self, qcolor):
         """Handle cube face pick - paint only (NO re-base)."""
@@ -930,11 +944,12 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     
     def _on_app_color_changed(self, qcolor):
         """Handle color changed in app - update cube marker via nearest_position."""
-        try:
-            if hasattr(self, 'cube_widget') and self.cube_widget and not self.cube_widget.is_dragging:
-                self.cube_widget.set_color(qcolor)
-        except Exception as e:
-            print(f"[ldt] _on_app_color_changed failed: {e}")
+        with ring_prof.section("on_app_color_changed"):
+            try:
+                if hasattr(self, 'cube_widget') and self.cube_widget and not self.cube_widget.is_dragging:
+                    self.cube_widget.set_color(qcolor)
+            except Exception as e:
+                print(f"[ldt] _on_app_color_changed failed: {e}")
     
     def _on_lighting_changed(self, state):
         """Handle lighting changed from LIGHTING panel - update cube physical lighting."""

@@ -14,6 +14,23 @@ from .compute.ldt_physical import (
 )
 from .colormath import get_lut, oklch_to_srgb8, srgb8_to_oklch
 from .config import Config
+try:
+    from .core import ring_prof
+except ImportError:                       # widget-only tests: core/__init__ imports krita
+    from contextlib import nullcontext
+
+    class _NoRingProf:
+        """No-op stand-in so the widget stays importable without the Krita core."""
+        def section(self, _name):
+            return nullcontext()
+
+        def mark_event(self):
+            pass
+
+        def flush(self):
+            pass
+
+    ring_prof = _NoRingProf()
 from .geometry import HexLayout, clamp_unit, contains_unit
 from .qt_compat import (ANTIALIAS, FMT_ARGB32, LEFT_BUTTON, NO_BRUSH, NO_PEN,
                         ODD_EVEN, ROUND_CAP, SMOOTH, QtCore, QtGui, QtWidgets,
@@ -488,20 +505,28 @@ class LdtCubeWidget(QtWidgets.QWidget):
     def _mouse_release_on_cube(self, _ev) -> None:
         if self._drag == "ring":
             self._render_full()
+            ring_prof.flush()                                 # write the last batch now
         self._drag = None
 
     def _apply(self, pt) -> None:
+        if self._drag == "ring":
+            ring_prof.mark_event()                            # one profile event per ring move
         lay = self._layout()
         if self._drag == "ring" and self._physical_mode and self._lighting:
-            h = lay.hue_at(pt.x(), pt.y())
-            L, _, C = rgb_to_oklch(*self._base_rgb)               # keep Local L and C
-            self._base_rgb = oklch_to_rgb_clipped(L, C, math.radians(h))
-            self.hue0 = h
-            self._render(self._phys_preview_res)
-            self._final_timer.start(120)
-            self._cube_area.update()
-            self.hueChanged.emit(self.hue0)
-            self.ringPicked.emit(QtGui.QColor.fromRgbF(*self._base_rgb))
+            with ring_prof.section("apply_total"):
+                with ring_prof.section("oklch_roundtrip"):
+                    h = lay.hue_at(pt.x(), pt.y())
+                    L, _, C = rgb_to_oklch(*self._base_rgb)   # keep Local L and C
+                    self._base_rgb = oklch_to_rgb_clipped(L, C, math.radians(h))
+                self.hue0 = h
+                with ring_prof.section("preview_render"):
+                    self._render(self._phys_preview_res)
+                self._final_timer.start(120)
+                self._cube_area.update()
+                with ring_prof.section("emit_hueChanged"):
+                    self.hueChanged.emit(self.hue0)
+                with ring_prof.section("emit_ringPicked"):
+                    self.ringPicked.emit(QtGui.QColor.fromRgbF(*self._base_rgb))
             return
         if self._drag == "ring":
             h = lay.hue_at(pt.x(), pt.y())

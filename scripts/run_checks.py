@@ -43,6 +43,7 @@ CHECKS = [
     ("ldt widget",       ["python3", "tests/test_ldt_cube_widget.py"]),
     ("hue shift modes",  ["python3", "tests/test_shading_ramp_hue_shift.py"]),
     ("smooth scroll",    ["python3", "tests/test_smooth_scroll.py"]),
+    ("ring prof",        ["python3", "tests/test_ring_prof.py"]),
 ]
 
 
