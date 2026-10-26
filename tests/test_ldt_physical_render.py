@@ -22,9 +22,10 @@ def _real_ramp(base, lt, steps=12):
     return SR.build_render_ramp(
         base, key_rgb=lt.key_rgb, key_i=lt.key_i, amb_rgb=lt.amb_rgb, amb_i=lt.amb_i, ground_rgb=lt.ground_rgb,
         bounce_intensity=lt.bounce_i, exposure_ev=lt.exposure_ev, ior=lt.ior, tonemap_mode=lt.tonemap,
-        roughness=lt.roughness, metallic=lt.metallic, subsurface=0.0, ao_factor=lt.ao, rim_strength=lt.rim,
+        roughness=lt.roughness, metallic=lt.metallic, subsurface=lt.subsurface, ao_factor=lt.ao, rim_strength=lt.rim,
         steps=steps, to_p3=lt.to_p3, atmospheric_depth=lt.depth, temp_k=lt.temp_k,
-        hue_shift_amount=lt.hue_shift_amount, hue_shift_grid_mode=lt.hue_shift_grid_mode)
+        hue_shift_amount=lt.hue_shift_amount, hue_shift_grid_mode=lt.hue_shift_grid_mode,
+        equal_lightness_steps=lt.equal_lightness_steps, subsurface_warmth=lt.subsurface_warmth)
 
 
 def exact(base, lt, nx, ny):
@@ -68,6 +69,33 @@ def test_shadow_modes_match_ramp_and_invalidate_render_cache():
                 assert images[1] != images[2] != images[3]
             else:
                 assert all(img == images[0] for img in images)
+
+
+OPTION_BASES = ((.90, .05, .05), (.95, .45, .02), (.50, .50, .50))   # red, orange, neutral grey
+
+
+def test_equal_lightness_and_subsurface_options_mirror_the_ramp():
+    """Equal-L / SSS buttons: the cube must sample exactly where the ramp puts each step."""
+    for tonemap in ("aces", "reinhard_lum"):
+        off = {base: _real_ramp(base, _with(DAY, tonemap=tonemap, subsurface=0.8)) for base in OPTION_BASES}
+        for equal_l, warm_sss in ((True, False), (False, True), (True, True)):
+            lt = _with(DAY, tonemap=tonemap, subsurface=0.8,
+                       equal_lightness_steps=equal_l, subsurface_warmth=warm_sss)
+            for base in OPTION_BASES:
+                ref = _real_ramp(base, lt, steps=12)
+                assert len(ref) == 12
+                for i, want in enumerate(ref):
+                    got = P.ramp_rgb(base, i / 11, lt)
+                    err = max(abs(a - b) for a, b in zip(want, got))
+                    assert err < 1e-6, (tonemap, equal_l, warm_sss, base, i, err)
+                moved = max(max(abs(a - b) for a, b in zip(x, y)) for x, y in zip(off[base], ref))
+                if equal_l and not warm_sss:
+                    assert moved > 1e-3, "Equal L must move the ramp, not just relabel it"
+                if warm_sss and not equal_l:
+                    if max(base) - min(base) < 1e-6:
+                        assert moved == 0.0, "neutral colours are exempt, like the ramp"
+                    else:
+                        assert moved > 1e-3, "SSS must warm the shadow side"
 
 
 def test_rim_only_touches_the_lit_edge():

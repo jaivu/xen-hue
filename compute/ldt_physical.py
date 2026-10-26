@@ -31,9 +31,13 @@ from typing import Optional, Tuple
 from ..geometry import UNIT_Y_MAX, UNIT_Y_MIN, EDGE_RATIO, clamp_unit, cube_coords
 from .color_kernel import (
     light_radiance, rim_edge_factor, kelvin_to_rgb,
-    rgb_to_oklch, oklch_to_rgb_clipped, _srgb_to_linear, _linear_to_srgb,
+    rgb_to_oklch, rgb_to_hsv, oklch_to_rgb_clipped, _srgb_to_linear, _linear_to_srgb,
 )
-from .shading_ramp import srgb_to_p3_widened, apply_shadow_temperature_bias
+from .shading_ramp import (
+    srgb_to_p3_widened, apply_shadow_temperature_bias,
+    _NEUTRAL_SATURATION, _apply_subsurface_warmth, _oklab_lightness,
+    _solve_t_for_lightness,
+)
 
 RGB = Tuple[float, float, float]
 T_TOP = 0.75                  # lit tone the top face shows (below the rim, above the penumbra)
@@ -63,11 +67,16 @@ class Lighting:
     temp_k: float = 5500.0      # current Temp (K) slider value: the centre of the top-face sweep
     hue_shift_amount: float = 0.0
     hue_shift_grid_mode: int = 0
+    subsurface: float = 0.0     # material SSS amount; only used when subsurface_warmth is on
+    equal_lightness_steps: bool = False   # Equal L button: remap t to equal OKLab lightness
+    subsurface_warmth: bool = False       # SSS button: warm the shadow side like the ramp
 
 
-def lighting_from_app(app, rim=None, to_p3: bool = False) -> Lighting:
+def lighting_from_app(app, rim=None, to_p3: bool = False,
+                      equal_lightness_steps: bool = False,
+                      subsurface_warmth: bool = False) -> Lighting:
     """Build the snapshot from the live app (same fields _refresh_shading_ramp reads).
-    Rim defaults to the shared session boost. P3 remains an explicit UI toggle."""
+    Rim defaults to the shared session boost. P3 / Equal-L / SSS remain explicit UI toggles."""
     from ..core.display_color import display_rgba
     if rim is None:
         rim = getattr(app, "rim_boost", 0.0)
@@ -87,6 +96,9 @@ def lighting_from_app(app, rim=None, to_p3: bool = False) -> Lighting:
         temp_k=float(getattr(app, "light_temp_k", 5500.0)),
         hue_shift_amount=float(getattr(app, "hue_shift_amount", 0.0)),
         hue_shift_grid_mode=int(getattr(app, "hue_shift_grid_mode", 0)),
+        subsurface=float(getattr(app, "subsurface_scattering", 0.0)),
+        equal_lightness_steps=bool(equal_lightness_steps),
+        subsurface_warmth=bool(subsurface_warmth),
     )
 
 
@@ -100,15 +112,48 @@ def ramp_rgb(base: RGB, t: float, lt: Lighting) -> RGB:
     return _ramp_cached(tuple(base), t, lt)
 
 
+def _radiance_sample(base: RGB, t: float, lt: Lighting) -> RGB:
+    """The lit sample the ramp's bisection and the cube share: sRGB before hue bias, SSS and P3.
+    Must stay argument-for-argument identical to build_render_ramp's internal _sample()."""
+    key_gain = 2.0 ** lt.exposure_ev
+    return light_radiance(base, lt.key_rgb, lt.key_i, lt.amb_rgb, lt.amb_i,
+                          t, 1.0, lt.roughness, lt.metallic, lt.ao,
+                          key_gain=key_gain, ior=lt.ior, tone_mode=lt.tonemap,
+                          spec_extra=0.0, atmospheric_depth=lt.depth,
+                          rim_rgb=lt.ground_rgb, rim_i=lt.bounce_i,
+                          rim_factor=rim_edge_factor(t, lt.rim))
+
+
+@lru_cache(maxsize=4096)
+def _endpoint_lightness(base: RGB, lt: Lighting) -> Tuple[float, float]:
+    """OKLab lightness of the t=0 and t=1 samples (before hue bias), cached per (base, lt).
+    The equal-lightness solve needs them for every pixel, so they are not recomputed."""
+    return (_oklab_lightness(_radiance_sample(base, 0.0, lt)),
+            _oklab_lightness(_radiance_sample(base, 1.0, lt)))
+
+
+def _equal_lightness_t(base: RGB, t: float, lt: Lighting) -> float:
+    """Remap the cube's key fraction t to the ramp's equal-lightness step position."""
+    if t <= 0.0:
+        return 0.0
+    if t >= 1.0:
+        return 1.0
+    l_lo, l_hi = _endpoint_lightness(base, lt)
+    if l_hi - l_lo <= 1e-4:                               # flat/black ramp: keep linear t
+        return t
+    target = l_lo + (l_hi - l_lo) * t
+    return _solve_t_for_lightness(
+        lambda u: _radiance_sample(base, u, lt), target, l_lo, l_hi)
+
+
 @lru_cache(maxsize=8192)
 def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
-    key_gain = 2.0 ** lt.exposure_ev
-    col = light_radiance(base, lt.key_rgb, lt.key_i, lt.amb_rgb, lt.amb_i,
-                         t, 1.0, lt.roughness, lt.metallic, lt.ao,
-                         key_gain=key_gain, ior=lt.ior, tone_mode=lt.tonemap,
-                         spec_extra=0.0, atmospheric_depth=lt.depth,
-                         rim_rgb=lt.ground_rgb, rim_i=lt.bounce_i,
-                         rim_factor=rim_edge_factor(t, lt.rim))
+    if lt.equal_lightness_steps:                          # Equal L button
+        t = _equal_lightness_t(base, t, lt)
+    col = _radiance_sample(base, t, lt)
+    if (lt.subsurface_warmth and lt.subsurface > 0.01    # SSS button: same gate as the ramp
+            and rgb_to_hsv(*base)[1] > _NEUTRAL_SATURATION):
+        col = _apply_subsurface_warmth(col, t, lt.subsurface)
     col = apply_shadow_temperature_bias(
         col, t, temp_k=lt.temp_k, hue_shift_amount=lt.hue_shift_amount,
         hue_shift_grid_mode=lt.hue_shift_grid_mode,
