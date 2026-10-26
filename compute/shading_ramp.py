@@ -12,6 +12,7 @@ from .color_kernel import (
     light_radiance,
     rim_edge_factor,
     rgb_to_oklch,
+    rgb_to_hsv,
     oklch_to_rgb,
     oklch_to_p3_array,
     gamut_max_chroma,
@@ -95,11 +96,57 @@ def apply_shadow_temperature_bias(rgb, t, *, temp_k=5500.0,
     return _hue_shift_rgb(rgb, temp_bias * (1.0 - t / 0.5))
 
 
+# Same threshold ColorEngine uses before it applies SSS/hue effects to a local colour.
+_NEUTRAL_SATURATION = 0.12
+_SOLVE_ITERATIONS = 22
+
+
+def _oklab_lightness(rgb):
+    return rgb_to_oklch(*rgb)[0]
+
+
+def _solve_t_for_lightness(sample, target_l, l_lo, l_hi):
+    """Bisection: smallest t in [0, 1] whose sample(t) reaches OKLab lightness ``target_l``.
+
+    ``sample`` maps t -> display sRGB (no hue bias). Lightness is monotonic in t for the
+    key/ambient/rim model; if a tonemap plateau makes it flat the earliest t that reaches
+    the target is returned, so plateau steps spread out instead of repeating one colour.
+    """
+    if target_l <= l_lo:
+        return 0.0
+    if target_l >= l_hi:
+        return 1.0
+    lo, hi = 0.0, 1.0
+    for _ in range(_SOLVE_ITERATIONS):
+        mid = 0.5 * (lo + hi)
+        if _oklab_lightness(sample(mid)) < target_l:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+
+def _apply_subsurface_warmth(rgb, t, subsurface):
+    """Shadow-side subsurface lift, the same channel response ColorEngine uses for the
+    Shadow chip, faded out toward the lit side (full at t=0, gone by t=0.5)."""
+    if subsurface <= 0.01 or t >= 0.5:
+        return rgb
+    w = 1.0 - t / 0.5
+    curve = subsurface ** 1.2
+    boost = 1.0 + curve * 0.25 * w
+    r, g, b = rgb
+    r = min(1.0, r * boost * (1.0 + curve * 0.15 * w))
+    g = min(1.0, g * boost * (1.0 + curve * 0.05 * w))
+    b = max(0.0, b * boost * (1.0 - curve * 0.10 * w))
+    return (r, g, b)
+
+
 def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
                       ground_rgb, bounce_intensity, exposure_ev, ior,
                       tonemap_mode, roughness, metallic, subsurface, ao_factor,
                       atmospheric_depth=0.0, rim_strength=0.0, steps=16, to_p3=False,
-                      temp_k=5500.0, hue_shift_amount=0.0, hue_shift_grid_mode=0):
+                      temp_k=5500.0, hue_shift_amount=0.0, hue_shift_grid_mode=0,
+                      equal_lightness_steps=False, subsurface_warmth=False):
     """Build a render-style shading ramp from a single local color.
 
     Returns a list of (r, g, b) tuples in [0, 1]. The ramp runs from the shadow
@@ -126,17 +173,24 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
         hue_shift_amount: strength of hue shift bias (0.0-1.0).
         hue_shift_grid_mode: 0=auto (from temp), 1=☀️ warm light→cool shadows, 
                              2=● neutral, 3=🌙 cool light→warm shadows.
+        equal_lightness_steps: opt-in. Place the steps at equal OKLab-lightness spacing
+            between the shadow and key-lit endpoints instead of at equal irradiance (t).
+            At high exposure the linear-t ramp jumps from shadow to lit in one step and
+            then crowds the rest into a narrow highlight band (or repeats one colour with
+            ``reinhard_lum``). The endpoints are unchanged; only the spacing differs.
+        subsurface_warmth: opt-in. Apply the ``subsurface`` material value to the
+            shadow side of the ramp, matching the Shadow chip. Off by default so the
+            ramp stays identical to the LDT cube (compute.ldt_physical), which mirrors
+            it and does not model subsurface.
     """
     if steps < 2:
         steps = 2
 
     key_gain = 2.0 ** exposure_ev
     spec_extra = 0.0
-    out = []
-    for i in range(steps):
-        t = i / (steps - 1) if steps > 1 else 1.0  # 0 = shadow, 1 = key-lit
-        # Key factor scales with lit-ness; ambient stays constant (AO dims it).
-        col = light_radiance(
+
+    def _sample(t):
+        return light_radiance(
             anchor_rgb, key_rgb, key_i, amb_rgb, amb_i,
             t, 1.0, roughness, metallic, ao_factor,
             key_gain=key_gain, ior=ior, tone_mode=tonemap_mode,
@@ -144,6 +198,25 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
             atmospheric_depth=atmospheric_depth,
             rim_rgb=ground_rgb, rim_i=bounce_intensity, rim_factor=rim_edge_factor(t, rim_strength),
         )
+
+    # Step positions. Default: equal t, exactly as before.
+    ts = [i / (steps - 1) if steps > 1 else 1.0 for i in range(steps)]
+    if equal_lightness_steps and steps > 2:
+        l_lo = _oklab_lightness(_sample(0.0))
+        l_hi = _oklab_lightness(_sample(1.0))
+        if l_hi - l_lo > 1e-4:           # flat/black ramp: keep linear t
+            ts = [0.0] + [
+                _solve_t_for_lightness(_sample, l_lo + (l_hi - l_lo) * i / (steps - 1), l_lo, l_hi)
+                for i in range(1, steps - 1)
+            ] + [1.0]
+
+    apply_sss = (subsurface_warmth and subsurface > 0.01
+                 and rgb_to_hsv(*anchor_rgb)[1] > _NEUTRAL_SATURATION)
+    out = []
+    for t in ts:  # 0 = shadow, 1 = key-lit
+        col = _sample(t)
+        if apply_sss:
+            col = _apply_subsurface_warmth(col, t, subsurface)
         col = apply_shadow_temperature_bias(
             col, t, temp_k=temp_k, hue_shift_amount=hue_shift_amount,
             hue_shift_grid_mode=hue_shift_grid_mode,

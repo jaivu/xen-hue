@@ -88,9 +88,94 @@ def test_rim():
     print("test_rim OK")
 
 
+def _oklab_l(c):
+    return _ck.rgb_to_oklch(*c)[0]
+
+
+_HIGH_EV = dict(
+    key_rgb=(1.0, 0.95, 0.88), key_i=1.0,
+    amb_rgb=(0.35, 0.5, 0.9), amb_i=0.03,
+    ground_rgb=(0.0, 0.0, 0.0), bounce_intensity=0.0,
+    exposure_ev=2.32, ior=1.5, tonemap_mode="aces",
+    roughness=0.5, metallic=0.0, subsurface=0.0, ao_factor=1.0,
+)
+
+
+def test_default_unchanged():
+    """New options are opt-in: default output must equal passing them as False."""
+    anchor = (0.75, 0.12, 0.10)
+    a = build_render_ramp(anchor, **_HIGH_EV, steps=12)
+    b = build_render_ramp(anchor, **_HIGH_EV, steps=12,
+                          equal_lightness_steps=False, subsurface_warmth=False)
+    assert a == b
+    print("test_default_unchanged OK")
+
+
+def test_equal_lightness_steps():
+    anchor = (0.75, 0.12, 0.10)
+    lin = build_render_ramp(anchor, **_HIGH_EV, steps=12)
+    eq = build_render_ramp(anchor, **_HIGH_EV, steps=12, equal_lightness_steps=True)
+    # Endpoints unchanged.
+    for x, y in zip(lin[0], eq[0]):
+        assert abs(x - y) < 1e-9
+    for x, y in zip(lin[-1], eq[-1]):
+        assert abs(x - y) < 1e-9
+    ls = [_oklab_l(c) for c in eq]
+    gaps = [b - a for a, b in zip(ls, ls[1:])]
+    assert min(gaps) > 0.0, "lightness must increase every step"
+    assert max(gaps) - min(gaps) < 0.01, "steps should be evenly spaced in lightness"
+    # The linear ramp has a cliff at the terminator; the new one must be far smaller.
+    lin_gaps = [b - a for a, b in zip(*(lambda l: (l, l[1:]))([_oklab_l(c) for c in lin]))]
+    assert max(gaps) < 0.5 * max(lin_gaps)
+    print("test_equal_lightness_steps OK")
+
+
+def test_reinhard_lum_plateau_fixed():
+    anchor = (0.75, 0.12, 0.10)
+    kw = dict(_HIGH_EV, tonemap_mode="reinhard_lum", key_rgb=_ck.kelvin_to_rgb(5500))
+    lin = build_render_ramp(anchor, **kw, steps=12)
+    eq = build_render_ramp(anchor, **kw, steps=12, equal_lightness_steps=True)
+    def stuck(ramp):  # steps indistinguishable in lightness from the top step
+        top = _oklab_l(ramp[-1])
+        return sum(1 for c in ramp if top - _oklab_l(c) < 0.005)
+
+    assert stuck(lin) >= 5, "baseline has a highlight plateau"
+    assert stuck(eq) <= 2, "equal-lightness spacing removes the plateau"
+    print("test_reinhard_lum_plateau_fixed OK")
+
+
+def test_equal_lightness_degenerate():
+    black = build_render_ramp((0.5, 0.5, 0.5), **dict(_HIGH_EV, key_i=0.0, amb_i=0.0),
+                              steps=8, equal_lightness_steps=True)
+    assert len(black) == 8 and all(max(c) < 1e-6 for c in black)
+    print("test_equal_lightness_degenerate OK")
+
+
+def test_subsurface_warmth():
+    anchor = (0.80, 0.45, 0.35)      # saturated enough to qualify
+    base = build_render_ramp(anchor, **dict(_HIGH_EV, subsurface=0.8), steps=12)
+    # Off by default: subsurface alone must not change the ramp.
+    assert base == build_render_ramp(anchor, **dict(_HIGH_EV, subsurface=0.0), steps=12)
+    sss = build_render_ramp(anchor, **dict(_HIGH_EV, subsurface=0.8), steps=12,
+                            subsurface_warmth=True)
+    assert sss[0] != base[0], "shadow end should change"
+    assert sss[-1] == base[-1], "lit end must be untouched"
+    assert sss[0][0] / max(sss[0][2], 1e-6) > base[0][0] / max(base[0][2], 1e-6), "warmer shadow"
+    gray = (0.5, 0.5, 0.5)
+    g0 = build_render_ramp(gray, **dict(_HIGH_EV, subsurface=0.8), steps=12)
+    g1 = build_render_ramp(gray, **dict(_HIGH_EV, subsurface=0.8), steps=12, subsurface_warmth=True)
+    assert g0 == g1, "neutral colours are exempt, like ColorEngine"
+    print("test_subsurface_warmth OK")
+
+
 if __name__ == "__main__":
     test_basic()
     test_metallic_specular()
     test_p3()
     test_rim()
+    test_default_unchanged()
+    test_equal_lightness_steps()
+    test_reinhard_lum_plateau_fixed()
+    test_equal_lightness_degenerate()
+    test_subsurface_warmth()
     print("ALL SHADING RAMP TESTS PASSED")
