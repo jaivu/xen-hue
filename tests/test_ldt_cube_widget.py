@@ -27,7 +27,13 @@ def make():
 
 
 def click(w, kind, pt):
-    w._drag = kind; w._apply(QtCore.QPointF(*pt)); w._drag = None
+    w._drag = kind
+    if kind == "ring":                        # a full click: press, move, release
+        w._ring_timer.stop(); w._ring_pending = False; w._ring_last_hue = None
+    w._apply(QtCore.QPointF(*pt))
+    if kind == "ring":
+        w._mouse_release_on_cube(None)        # release flushes the coalesced value
+    w._drag = None
 
 
 def test_face_click_paints_what_the_cube_shows():
@@ -309,6 +315,8 @@ def test_ring_pick_quantisation_does_not_rerender_the_preview():
     with patch.object(module, "render_physical_bgra", side_effect=count):
         w._drag = "ring"
         w._apply(QtCore.QPointF(*w._layout().ring_point(210.0, 1.16)))
+        w._ring_timer.stop()
+        w._flush_ring_update()               # run the coalesced tick inline
         w._drag = None
     w._final_timer.stop()
     ring_timer = getattr(w, "_ring_timer", None)      # coalescing lands in STEP 2
@@ -373,6 +381,122 @@ def test_release_render_and_final_colour_are_unchanged():
     want = bytes(module.render_physical_bgra(final_base, LT, *w._phys_full_res, grid=(33, 25)))
     assert bytes(w._img_keepalive) == want, "final full render differs from the renderer output"
     w.close()
+
+
+def _ring_widget(physical):
+    if physical:
+        return make()
+    w = LdtCubeWidget()
+    w.resize(420, 420); w.show()
+    w.hue0 = 30.0
+    w.xn, w.yn = 0.2, -0.1
+    return w
+
+
+def _raster_probe(w, physical):
+    """(target module, attribute name, preview res) for the mode's raster entry point."""
+    import xhpkg.ldt_cube_widget as module
+    if physical:
+        return module, "render_physical_bgra", w._phys_preview_res
+    import xhpkg.model as model_module
+    return model_module, "render_bgra", w.cfg.preview_res
+
+
+def test_rapid_ring_events_coalesce_and_end_on_the_final_hue():
+    from unittest.mock import patch
+    import xhpkg.model as model_module
+    for physical in (True, False):
+        w = _ring_widget(physical); lay = w._layout()
+        got = []; w.ringPicked.connect(got.append)
+        target, name, preview_res = _raster_probe(w, physical)
+        actual = getattr(target, name)
+        rasters = []
+        def count(*a, **kw):
+            rasters.append((a[2], a[3]))
+            return actual(*a, **kw)
+        with patch.object(target, name, side_effect=count):
+            w._drag = "ring"
+            w._ring_pending = False; w._ring_last_hue = None
+            for i in range(200):                       # no event loop: only release flushes
+                w._apply(QtCore.QPointF(*lay.ring_point((i * .9) % 360.0, 1.16)))
+            final_hue, final_base = w.hue0, tuple(w._base_rgb)
+            w._mouse_release_on_cube(None)
+        w._final_timer.stop(); w.close()
+        previews = [r for r in rasters if r == preview_res]
+        assert len(previews) < 20, (physical, len(previews))
+        assert len(got) < 20, (physical, len(got))
+        assert got, (physical, "release must emit the final value")
+        if physical:
+            assert got[-1] == QtGui.QColor.fromRgbF(*final_base)
+            _, H, _ = rgb_to_oklch(*w._base_rgb)
+            assert abs((math.degrees(H) - final_hue + 180) % 360 - 180) < .05
+        else:
+            exp = QtGui.QColor(*model_module.to_rgb8(
+                model_module.sample(w.xn, w.yn, final_hue, w.cfg, w.lut)))
+            assert got[-1].name() == exp.name()
+
+
+def test_single_ring_event_emits_once_on_release():
+    from unittest.mock import patch
+    import xhpkg.model as model_module
+    for physical in (True, False):
+        w = _ring_widget(physical); lay = w._layout()
+        got = []; w.ringPicked.connect(got.append)
+        target, name, _res = _raster_probe(w, physical)
+        actual = getattr(target, name)
+        with patch.object(target, name, side_effect=actual):
+            w._drag = "ring"
+            w._ring_pending = False; w._ring_last_hue = None
+            w._apply(QtCore.QPointF(*lay.ring_point(123.0, 1.16)))
+            assert not got, (physical, "nothing may be emitted before the tick or release")
+            w._mouse_release_on_cube(None)
+        w._final_timer.stop(); w.close()
+        assert len(got) == 1, (physical, len(got))
+        if physical:
+            assert got[0] == QtGui.QColor.fromRgbF(*w._base_rgb)
+        else:
+            exp = QtGui.QColor(*model_module.to_rgb8(
+                model_module.sample(w.xn, w.yn, w.hue0, w.cfg, w.lut)))
+            assert got[0].name() == exp.name()
+
+
+def test_ring_tick_renders_and_emits_once():
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True
+    got = []; w.ringPicked.connect(got.append)
+    rasters = []
+    actual = module.render_physical_bgra
+    def count(*a, **kw):
+        rasters.append((a[2], a[3]))
+        return actual(*a, **kw)
+    with patch.object(module, "render_physical_bgra", side_effect=count):
+        w._drag = "ring"
+        w._ring_pending = False; w._ring_last_hue = None
+        w._apply(QtCore.QPointF(*w._layout().ring_point(80.0, 1.16)))
+        assert not got and not rasters, "the event itself must not raster or emit"
+        wait_until(lambda: not w._ring_pending)
+    previews = [r for r in rasters if r == w._phys_preview_res]
+    assert len(previews) == 1 and len(got) == 1, (previews, len(got))
+    w._drag = None
+    w._final_timer.stop(); w.close()
+
+
+def test_ring_skips_sub_threshold_hue_moves():
+    w = make()
+    w._drag = "ring"; w._ring_pending = False
+    w._ring_last_hue = 100.0
+    w._schedule_ring_update(100.02)                 # < 0.05 degrees
+    assert not w._ring_pending and not w._ring_timer.isActive()
+    w._schedule_ring_update(100.20)
+    assert w._ring_pending and w._ring_timer.isActive()
+    w._ring_pending = False; w._ring_timer.stop()
+    w._ring_last_hue = 359.99                       # across the 0/360 wrap
+    w._schedule_ring_update(0.02)
+    assert not w._ring_pending
+    w._schedule_ring_update(0.20)
+    assert w._ring_pending and w._ring_timer.isActive()
+    w._ring_timer.stop(); w._drag = None; w.close()
 
 
 if __name__ == "__main__":

@@ -78,6 +78,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
     # Max per-channel base difference still treated as "the same colour". QColor stores 16-bit
     # channels (~1.5e-5 steps), so this absorbs the ring-pick echo but not a real colour change.
     _BASE_TOL = 1e-4
+    # Ring moves smaller than this (degrees) reuse the pending/previous preview.
+    _RING_MIN_STEP_DEG = 0.05
 
     def __init__(self, cfg: Config = Config(), parent=None) -> None:
         super().__init__(parent)
@@ -117,6 +119,15 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._marker_timer.setSingleShot(True)
         self._marker_timer.setInterval(33)
         self._marker_timer.timeout.connect(self._start_marker_search)
+
+        # Ring moves are coalesced: hue/base follow the mouse at once, while the preview
+        # raster and the hueChanged/ringPicked emits run at most once per tick.
+        self._ring_timer = QtCore.QTimer(self)
+        self._ring_timer.setSingleShot(True)
+        self._ring_timer.setInterval(33)
+        self._ring_timer.timeout.connect(self._flush_ring_update)
+        self._ring_pending = False
+        self._ring_last_hue: Optional[float] = None
 
         # Expand/collapse animation
         self._expanded = False
@@ -224,6 +235,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
             self._physical_mode = enabled
             self._final_timer.stop()
             self._marker_timer.stop()
+            self._ring_timer.stop()
+            self._ring_pending = False
             self._marker_target = None
             self._full_requested = False
             # Let the host supply the latest snapshot BEFORE the first render.
@@ -507,6 +520,9 @@ class LdtCubeWidget(QtWidgets.QWidget):
         xn, yn = lay.to_unit(pt.x(), pt.y())
         if lay.ring_hit(pt.x(), pt.y(), self.cfg.ring_inner, self.cfg.ring_outer):
             self._drag = "ring"
+            self._ring_timer.stop()
+            self._ring_pending = False
+            self._ring_last_hue = None
         elif contains_unit(xn, yn):
             self._drag = "cube"
         else:
@@ -519,41 +535,71 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     def _mouse_release_on_cube(self, _ev) -> None:
         if self._drag == "ring":
+            self._ring_timer.stop()
+            self._flush_ring_update()                         # latest value now, then full res
             self._render_full()
             ring_prof.flush()                                 # write the last batch now
         self._drag = None
 
+    def _schedule_ring_update(self, hue: float) -> None:
+        """Arm one coalesced preview tick; sub-threshold moves reuse the pending/previous one."""
+        if self._ring_pending:
+            return                        # the pending tick renders the latest state
+        if self._ring_last_hue is not None:
+            delta = abs((hue - self._ring_last_hue + 180.0) % 360.0 - 180.0)
+            if delta < self._RING_MIN_STEP_DEG:
+                return
+        self._ring_pending = True
+        self._ring_timer.start()
+
+    def _flush_ring_update(self) -> None:
+        """One preview raster and one emit for the latest ring position (33 ms tick/release)."""
+        if not self._ring_pending or self._drag != "ring":
+            self._ring_pending = False
+            return
+        self._ring_pending = False
+        self._ring_last_hue = self.hue0
+        if self._physical_mode and self._lighting:
+            with ring_prof.section("preview_render"):
+                self._render(self._phys_preview_res)
+            self._final_timer.start(120)
+            self._cube_area.update()
+            with ring_prof.section("emit_hueChanged"):
+                self.hueChanged.emit(self.hue0)
+            with ring_prof.section("emit_ringPicked"):
+                self.ringPicked.emit(QtGui.QColor.fromRgbF(*self._base_rgb))
+            return
+        with ring_prof.section("preview_render"):
+            self._render(self.cfg.preview_res)
+        self._final_timer.start(120)
+        self.update()
+        with ring_prof.section("emit_hueChanged"):
+            self.hueChanged.emit(self.hue0)
+        with ring_prof.section("emit_ringPicked"):
+            self.ringPicked.emit(self.current_qcolor())
+
     def _apply(self, pt) -> None:
+        lay = self._layout()
         if self._drag == "ring":
             ring_prof.mark_event()                            # one profile event per ring move
-        lay = self._layout()
-        if self._drag == "ring" and self._physical_mode and self._lighting:
-            with ring_prof.section("apply_total"):
-                with ring_prof.section("oklch_roundtrip"):
-                    h = lay.hue_at(pt.x(), pt.y())
-                    L, _, C = rgb_to_oklch(*self._base_rgb)   # keep Local L and C
-                    self._base_rgb = oklch_to_rgb_clipped(L, C, math.radians(h))
-                self.hue0 = h
-                with ring_prof.section("preview_render"):
-                    self._render(self._phys_preview_res)
-                self._final_timer.start(120)
-                self._cube_area.update()
-                with ring_prof.section("emit_hueChanged"):
-                    self.hueChanged.emit(self.hue0)
-                with ring_prof.section("emit_ringPicked"):
-                    self.ringPicked.emit(QtGui.QColor.fromRgbF(*self._base_rgb))
+            if self._physical_mode and self._lighting:
+                with ring_prof.section("apply_total"):
+                    with ring_prof.section("oklch_roundtrip"):
+                        h = lay.hue_at(pt.x(), pt.y())
+                        L, _, C = rgb_to_oklch(*self._base_rgb)   # keep Local L and C
+                        self._base_rgb = oklch_to_rgb_clipped(L, C, math.radians(h))
+                    self.hue0 = h
+                    self._schedule_ring_update(h)             # raster/emit coalesced to 33 ms
+                    self._cube_area.update()                  # ring marker follows at once
+            else:
+                with ring_prof.section("apply_total"):
+                    self.hue0 = lay.hue_at(pt.x(), pt.y()) % 360.0
+                    self._schedule_ring_update(self.hue0)
+                    self._cube_area.update()
             return
-        if self._drag == "ring":
-            h = lay.hue_at(pt.x(), pt.y())
-            self.set_hue(h)
-            self.hueChanged.emit(self.hue0)
-        else:
-            xn, yn = lay.to_unit(pt.x(), pt.y())
-            self.xn, self.yn = clamp_unit(xn, yn)
-            self._marker_visible = True
-            self._cube_area.update()
-        qcolor = self.current_qcolor()
-        if self._drag == "ring":
-            self.ringPicked.emit(qcolor)
-        else:
-            self.colorPicked.emit(qcolor)
+        # cube face: paint only, no raster work
+        xn, yn = lay.to_unit(pt.x(), pt.y())
+        self.xn, self.yn = clamp_unit(xn, yn)
+        self._marker_visible = True
+        self._cube_area.update()
+        self.colorPicked.emit(self.current_qcolor())
