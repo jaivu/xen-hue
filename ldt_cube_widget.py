@@ -27,6 +27,9 @@ except ImportError:                       # widget-only tests: core/__init__ imp
         def mark_event(self):
             pass
 
+        def note(self, *_parts):
+            pass
+
         def flush(self):
             pass
 
@@ -236,9 +239,15 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     def set_physical(self, base_rgb: tuple[float, float, float], lighting: Lighting) -> None:
         """Set physical lighting state and base color. Call from lightingChanged."""
-        changed = self._lighting != lighting or self._base_rgb != tuple(base_rgb)
+        new_base = tuple(base_rgb)
+        base_delta = max(abs(a - b) for a, b in zip(new_base, self._base_rgb))
+        lighting_changed = self._lighting != lighting
+        changed = lighting_changed or new_base != self._base_rgb
+        if self._drag == "ring":
+            ring_prof.note("set_physical", "changed=" + str(changed),
+                           "light=" + str(lighting_changed), "base_delta=%.3e" % base_delta)
         self._lighting = lighting
-        self._base_rgb = tuple(base_rgb)
+        self._base_rgb = new_base
         if self._drag != "ring":                    # ring marker follows the Local's hue
             _, H, _ = rgb_to_oklch(*base_rgb)
             self.hue0 = math.degrees(H) % 360.0

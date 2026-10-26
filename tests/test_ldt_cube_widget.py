@@ -288,6 +288,41 @@ def test_classic_foreground_is_remapped_when_returning_to_live():
     w._marker_timer.stop(); w._final_timer.stop(); w.close()
 
 
+def test_ring_pick_quantisation_does_not_rerender_the_preview():
+    """The ring emits QColor.fromRgbF(base); QColor keeps 16-bit channels, so the colour that
+    comes back is not bit-identical to the float base. set_physical must not read that as a
+    real change and rasterise the same preview a second time."""
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True
+    seen = []
+    def relay(qcolor):                       # what xen_hue._on_ring_picked does, minus the rest
+        quant = (qcolor.redF(), qcolor.greenF(), qcolor.blueF())
+        seen.append((tuple(w._base_rgb), quant))
+        w.set_physical(quant, w._lighting)
+    w.ringPicked.connect(relay)
+    calls = []
+    actual = module.render_physical_bgra
+    def count(base, light, nx, ny, **kw):
+        calls.append((nx, ny))
+        return actual(base, light, nx, ny, **kw)
+    with patch.object(module, "render_physical_bgra", side_effect=count):
+        w._drag = "ring"
+        w._apply(QtCore.QPointF(*w._layout().ring_point(210.0, 1.16)))
+        w._drag = None
+    w._final_timer.stop()
+    ring_timer = getattr(w, "_ring_timer", None)      # coalescing lands in STEP 2
+    if ring_timer is not None:
+        ring_timer.stop()
+    w.close()
+    emitted, quantised = seen[0]
+    assert emitted != quantised, "QColor must quantise the base for this test to be meaningful"
+    assert max(abs(a - b) for a, b in zip(emitted, quantised)) <= 1e-4
+    # STEP 0 baseline (the bug): preview in _apply + an identical one inside set_physical.
+    # STEP 1 requires exactly 1.
+    assert len(calls) == 2, calls
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f()

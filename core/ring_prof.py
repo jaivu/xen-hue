@@ -122,6 +122,20 @@ def mark_event():
         pass
 
 
+def note(*parts):
+    """Append one free-form diagnostic line to the current batch ("ts note ...").
+
+    Only used for the set_physical redundant-render probe; a no-op unless profiling is on.
+    """
+    try:
+        if not _refresh_enabled():
+            return
+        _buffer.append(" ".join([datetime.now().isoformat(timespec="milliseconds"),
+                                 "note"] + [str(part) for part in parts]))
+    except Exception:
+        pass
+
+
 def flush():
     """Emit the pending partial batch (mouse release) and write buffered lines."""
     try:
