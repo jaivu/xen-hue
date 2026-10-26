@@ -776,6 +776,20 @@ class ColorManager(QWidget):
         self._ramp_p3_btn.setStyleSheet(_phys_btn_style)
         self._ramp_p3_btn.toggled.connect(lambda _c=False: self._refresh_shading_ramp(force=True))
         ramp_ctrl_row.addWidget(self._ramp_p3_btn)
+        self._ramp_equal_l_btn = QPushButton("Equal L")
+        self._ramp_equal_l_btn.setFixedSize(58, 22)
+        self._ramp_equal_l_btn.setCheckable(True)
+        self._ramp_equal_l_btn.setToolTip("Space ramp steps by equal OKLab lightness (fixes the shadow-to-lit jump)")
+        self._ramp_equal_l_btn.setStyleSheet(_phys_btn_style)
+        self._ramp_equal_l_btn.toggled.connect(lambda _c=False: self._refresh_shading_ramp(force=True))
+        ramp_ctrl_row.addWidget(self._ramp_equal_l_btn)
+        self._ramp_sss_btn = QPushButton("SSS")
+        self._ramp_sss_btn.setFixedSize(40, 22)
+        self._ramp_sss_btn.setCheckable(True)
+        self._ramp_sss_btn.setToolTip("Apply the material's subsurface value to the ramp's shadow side")
+        self._ramp_sss_btn.setStyleSheet(_phys_btn_style)
+        self._ramp_sss_btn.toggled.connect(lambda _c=False: self._refresh_shading_ramp(force=True))
+        ramp_ctrl_row.addWidget(self._ramp_sss_btn)
         self._ramp_rim_btn = QPushButton("RIM+")
         self._ramp_rim_btn.setFixedSize(44, 22)
         self._ramp_rim_btn.setCheckable(True)
@@ -2169,14 +2183,18 @@ class ColorManager(QWidget):
             self.app.try_set_foreground_color(mc)
 
     def current_lighting(self):
-        """Lighting snapshot for the LDT cube: live app lighting + the ramp's RIM / P3 buttons,
-        so the cube renders exactly what the Shading Ramp renders."""
+        """Lighting snapshot for the LDT cube: live app lighting + the ramp's RIM / P3 / Equal L / SSS
+        buttons, so the cube renders exactly what the Shading Ramp renders."""
         from .compute.ldt_physical import lighting_from_app
         p3_btn = getattr(self, "_ramp_p3_btn", None)
+        equal_l_btn = getattr(self, "_ramp_equal_l_btn", None)
+        sss_btn = getattr(self, "_ramp_sss_btn", None)
         return lighting_from_app(
             self.app,
             rim=self.app.rim_boost,
             to_p3=bool(p3_btn is not None and p3_btn.isChecked()),
+            equal_lightness_steps=bool(equal_l_btn is not None and equal_l_btn.isChecked()),
+            subsurface_warmth=bool(sss_btn is not None and sss_btn.isChecked()),
         )
 
     def _refresh_shading_ramp(self, force=False):
@@ -2200,6 +2218,8 @@ class ColorManager(QWidget):
                 return (r, g, b)
 
             to_p3 = self._ramp_p3_btn.isChecked()
+            equal_l = self._ramp_equal_l_btn.isChecked()
+            sss_warmth = self._ramp_sss_btn.isChecked()
             rim = self.app.rim_boost
             try:
                 anchor = tuple(self.app.active_local_srgb[:3])
@@ -2227,6 +2247,8 @@ class ColorManager(QWidget):
                 temp_k=self.app.light_temp_k,
                 hue_shift_amount=self.app.hue_shift_amount,
                 hue_shift_grid_mode=self.app.hue_shift_grid_mode,
+                equal_lightness_steps=equal_l,
+                subsurface_warmth=sss_warmth,
             )
             for i, (r, g, b) in enumerate(ramp):
                 if i < len(self.shading_ramp_btns):
