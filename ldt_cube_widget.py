@@ -75,6 +75,9 @@ class LdtCubeWidget(QtWidgets.QWidget):
     # Expanded height for the LDT panel
     EXPANDED_HEIGHT = 250
     COLLAPSED_HEIGHT = 160
+    # Max per-channel base difference still treated as "the same colour". QColor stores 16-bit
+    # channels (~1.5e-5 steps), so this absorbs the ring-pick echo but not a real colour change.
+    _BASE_TOL = 1e-4
 
     def __init__(self, cfg: Config = Config(), parent=None) -> None:
         super().__init__(parent)
@@ -240,22 +243,25 @@ class LdtCubeWidget(QtWidgets.QWidget):
     def set_physical(self, base_rgb: tuple[float, float, float], lighting: Lighting) -> None:
         """Set physical lighting state and base color. Call from lightingChanged."""
         new_base = tuple(base_rgb)
-        base_delta = max(abs(a - b) for a, b in zip(new_base, self._base_rgb))
+        # QColor.fromRgbF() quantises to 16-bit channels, so a ring pick echoes the base back
+        # with ~1e-5 error. That is not a colour change; 1/255 is 3.9e-3, so 1e-4 is far below
+        # anything a display can show.
+        base_changed = any(abs(a - b) > self._BASE_TOL for a, b in zip(new_base, self._base_rgb))
         lighting_changed = self._lighting != lighting
-        changed = lighting_changed or new_base != self._base_rgb
-        if self._drag == "ring":
-            ring_prof.note("set_physical", "changed=" + str(changed),
-                           "light=" + str(lighting_changed), "base_delta=%.3e" % base_delta)
+        changed = lighting_changed or base_changed
         self._lighting = lighting
-        self._base_rgb = new_base
-        if self._drag != "ring":                    # ring marker follows the Local's hue
-            _, H, _ = rgb_to_oklch(*base_rgb)
+        if base_changed:                        # keep the exact float base from the ring maths
+            self._base_rgb = new_base
+        if self._drag != "ring":                # ring marker follows the Local's hue
+            _, H, _ = rgb_to_oklch(*self._base_rgb)
             self.hue0 = math.degrees(H) % 360.0
         if changed:
             self._marker_target = None
         if changed and self._physical_mode and not self._changing_mode:
+            if self._drag == "ring" and not lighting_changed:
+                return                          # the ring path renders its own preview
             self._refresh_physical_image()
-            if changed and self.interactive_updates and self._marker_rgb is not None:
+            if self.interactive_updates and self._marker_rgb is not None:
                 self._queue_marker(self._marker_rgb)
             self.update()
 

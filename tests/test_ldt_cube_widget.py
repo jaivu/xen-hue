@@ -318,9 +318,61 @@ def test_ring_pick_quantisation_does_not_rerender_the_preview():
     emitted, quantised = seen[0]
     assert emitted != quantised, "QColor must quantise the base for this test to be meaningful"
     assert max(abs(a - b) for a, b in zip(emitted, quantised)) <= 1e-4
-    # STEP 0 baseline (the bug): preview in _apply + an identical one inside set_physical.
-    # STEP 1 requires exactly 1.
-    assert len(calls) == 2, calls
+    assert len(calls) == 1, calls             # one preview per event, not two
+    assert tuple(w._base_rgb) == emitted, "the float base must survive the quantised echo"
+
+
+def test_lighting_change_during_a_ring_drag_still_renders():
+    from unittest.mock import patch
+    import xhpkg.ldt_cube_widget as module
+    w = make(); w.interactive_updates = True
+    calls = []
+    actual = module.render_physical_bgra
+    def count(base, light, nx, ny, **kw):
+        calls.append((nx, ny))
+        return actual(base, light, nx, ny, **kw)
+    newer = Lighting(**{**LT.__dict__, "exposure_ev": 1.0})
+    with patch.object(module, "render_physical_bgra", side_effect=count):
+        w._drag = "ring"
+        calls.clear()
+        w.set_physical(w._base_rgb, newer)         # base identical, lighting really moved
+    w._final_timer.stop(); w.close()
+    assert len(calls) == 1, calls
+    assert w._lighting == newer and w._base_rgb == BASE
+
+
+def test_real_base_change_outside_a_drag_still_renders():
+    w = make(); w.interactive_updates = True
+    before = w._cube_img
+    w.set_physical((0.10, 0.20, 0.30), LT)
+    assert w._base_rgb == (0.10, 0.20, 0.30)
+    assert w._cube_img is not before, "a real external base change must re-rasterise"
+    tiny = (0.10 + 5e-6, 0.20, 0.30)            # quantisation-sized: ignored
+    w._img_key = "sentinel"
+    w.set_physical(tiny, LT)
+    assert w._base_rgb == (0.10, 0.20, 0.30) and w._img_key == "sentinel"
+    w._final_timer.stop(); w.close()
+
+
+def test_release_render_and_final_colour_are_unchanged():
+    import xhpkg.ldt_cube_widget as module
+    w = make(); got = []
+    def relay(qcolor):                          # what xen_hue._on_ring_picked does, minus the rest
+        w.set_physical((qcolor.redF(), qcolor.greenF(), qcolor.blueF()), w._lighting)
+    w.ringPicked.connect(got.append)
+    w.ringPicked.connect(relay)
+    lay = w._layout()
+    w._drag = "ring"
+    w._apply(QtCore.QPointF(*lay.ring_point(147.0, 1.16)))
+    final_base = tuple(w._base_rgb)
+    w._mouse_release_on_cube(None)              # real release: full render, then emit if pending
+    w._final_timer.stop()
+    assert tuple(w._base_rgb) == final_base, "the quantised echo must not replace the float base"
+    assert got and got[-1] == QtGui.QColor.fromRgbF(*final_base)
+    assert w._img_key == (final_base, LT, w._phys_full_res)
+    want = bytes(module.render_physical_bgra(final_base, LT, *w._phys_full_res, grid=(33, 25)))
+    assert bytes(w._img_keepalive) == want, "final full render differs from the renderer output"
+    w.close()
 
 
 if __name__ == "__main__":
