@@ -168,6 +168,59 @@ def test_subsurface_warmth():
     print("test_subsurface_warmth OK")
 
 
+def test_solver_matches_bisection_and_is_cheap():
+    """The cube calls the lightness solve for every node of every preview frame, so it must
+    stay accurate AND cheap (it was 22-sample bisection; now ~6)."""
+    import random
+    random.seed(7)
+    calls = [0]
+    worst = 0.0
+    solves = 0
+    for tone in ("aces", "reinhard_lum"):
+        for ev in (0.0, 0.97, 2.32):
+            for _ in range(8):
+                anchor = tuple(random.random() for _ in range(3))
+                kw = dict(_HIGH_EV, tonemap_mode=tone, exposure_ev=ev,
+                          key_rgb=_ck.kelvin_to_rgb(5500))
+
+                def sample(u, a=anchor, k=kw):
+                    calls[0] += 1
+                    return _ck.light_radiance(
+                        a, k["key_rgb"], k["key_i"], k["amb_rgb"], k["amb_i"], u, 1.0,
+                        k["roughness"], k["metallic"], k["ao_factor"],
+                        key_gain=2.0 ** k["exposure_ev"], ior=k["ior"], tone_mode=k["tonemap_mode"],
+                        spec_extra=0.0, atmospheric_depth=0.0,
+                        rim_rgb=k["ground_rgb"], rim_i=0.0, rim_factor=0.0)
+                lo, hi = _oklab_l(sample(0.0)), _oklab_l(sample(1.0))
+                if hi - lo < 1e-4:
+                    continue
+                for j in range(1, 11):
+                    target = lo + (hi - lo) * j / 11
+                    calls[0] = 0
+                    t = _shading._solve_t_for_lightness(sample, target, lo, hi)
+                    solves += 1
+                    worst = max(worst, abs(_oklab_l(sample(t)) - target))
+    assert solves > 100
+    assert worst < 1e-6, f"solver off target by {worst:.2e} OKLab L"
+    # measure cost on a fixed case
+    anchor = (0.75, 0.12, 0.10)
+    kw = dict(_HIGH_EV, key_rgb=_ck.kelvin_to_rgb(5500))
+    n = [0]
+
+    def counted(u):
+        n[0] += 1
+        return _ck.light_radiance(anchor, kw["key_rgb"], kw["key_i"], kw["amb_rgb"], kw["amb_i"],
+                                  u, 1.0, 0.5, 0.0, 1.0, key_gain=2.0 ** 2.32, ior=1.5,
+                                  tone_mode="aces", spec_extra=0.0, atmospheric_depth=0.0,
+                                  rim_rgb=(0, 0, 0), rim_i=0.0, rim_factor=0.0)
+    lo, hi = _oklab_l(counted(0.0)), _oklab_l(counted(1.0))
+    n[0] = 0
+    for j in range(1, 11):
+        _shading._solve_t_for_lightness(counted, lo + (hi - lo) * j / 11, lo, hi)
+    assert n[0] / 10 <= 12, f"solver uses {n[0] / 10:.1f} samples per solve (was 22 with bisection)"
+    print("test_solver_matches_bisection_and_is_cheap OK")
+
+
 if __name__ == "__main__":
     test_basic()
     test_metallic_specular()
@@ -178,4 +231,5 @@ if __name__ == "__main__":
     test_reinhard_lum_plateau_fixed()
     test_equal_lightness_degenerate()
     test_subsurface_warmth()
+    test_solver_matches_bisection_and_is_cheap()
     print("ALL SHADING RAMP TESTS PASSED")

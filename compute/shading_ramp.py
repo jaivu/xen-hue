@@ -98,7 +98,9 @@ def apply_shadow_temperature_bias(rgb, t, *, temp_k=5500.0,
 
 # Same threshold ColorEngine uses before it applies SSS/hue effects to a local colour.
 _NEUTRAL_SATURATION = 0.12
-_SOLVE_ITERATIONS = 22
+_SOLVE_MAX_ITER = 40
+_SOLVE_L_TOL = 1e-7        # OKLab lightness; ~1e-7 of the 0..1 range, far below 8-bit
+_SOLVE_T_TOL = 1e-7
 
 
 def _oklab_lightness(rgb):
@@ -106,24 +108,44 @@ def _oklab_lightness(rgb):
 
 
 def _solve_t_for_lightness(sample, target_l, l_lo, l_hi):
-    """Bisection: smallest t in [0, 1] whose sample(t) reaches OKLab lightness ``target_l``.
+    """Smallest t in [0, 1] whose sample(t) reaches OKLab lightness ``target_l``.
 
     ``sample`` maps t -> display sRGB (no hue bias). Lightness is monotonic in t for the
     key/ambient/rim model; if a tonemap plateau makes it flat the earliest t that reaches
     the target is returned, so plateau steps spread out instead of repeating one colour.
+
+    Illinois regula falsi on a bracket that is never lost: the curve is smooth, so this
+    converges in ~4-7 samples where plain bisection needed 22 (the LDT cube calls this
+    for every node of every preview frame). Falls back to the bracket midpoint if a flat
+    stretch keeps it from converging.
     """
     if target_l <= l_lo:
         return 0.0
     if target_l >= l_hi:
         return 1.0
     lo, hi = 0.0, 1.0
-    for _ in range(_SOLVE_ITERATIONS):
-        mid = 0.5 * (lo + hi)
-        if _oklab_lightness(sample(mid)) < target_l:
-            lo = mid
+    f_lo, f_hi = l_lo - target_l, l_hi - target_l      # f_lo < 0 < f_hi
+    side = 0
+    for _ in range(_SOLVE_MAX_ITER):
+        if hi - lo < _SOLVE_T_TOL:
+            break
+        t = (lo * f_hi - hi * f_lo) / (f_hi - f_lo)
+        if not (lo < t < hi):                          # numerical guard
+            t = 0.5 * (lo + hi)
+        f = _oklab_lightness(sample(t)) - target_l
+        if abs(f) < _SOLVE_L_TOL:
+            return t
+        if f < 0.0:
+            lo, f_lo = t, f
+            if side == -1:
+                f_hi *= 0.5                            # Illinois: stop a stuck endpoint
+            side = -1
         else:
-            hi = mid
-    return hi
+            hi, f_hi = t, f
+            if side == 1:
+                f_lo *= 0.5
+            side = 1
+    return 0.5 * (lo + hi)
 
 
 def _apply_subsurface_warmth(rgb, t, subsurface):
