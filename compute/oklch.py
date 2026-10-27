@@ -95,9 +95,20 @@ def _gamut_max_chroma_bisect(L: float, h: float, to_linear=_oklch_to_linear_rgb)
 def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> float:
     """Find maximum chroma at (L, h) inside the given linear RGB gamut.
 
-    Uses binary search: find the largest C such that all linear RGB
-    channels are in [0, 1]. OKLab→linear RGB involves cube roots so
-    no closed-form linear solution exists.
+    Finds the largest C such that all linear RGB channels are in [0, 1].
+    OKLab→linear RGB involves cube roots, so no closed-form solution exists.
+
+    The violation v(C) = max(-eps - min(rgb), max(rgb) - (1 + eps)) is a max of
+    cubic polynomials in C: piecewise smooth, with kinks where the active channel
+    changes. The 40-step bisection this replaces (5.5e-13 resolution, 41
+    evaluations) is kept as `_gamut_max_chroma_bisect` for tests; here six
+    bisections reproduce the reference branch, then Illinois regula falsi solves
+    the bracket and a bisection fallback handles kinks. About 13 evaluations.
+
+    The six bisections matter: the ±1e-6 tolerance band can make the feasible
+    set non-convex (a channel leaves and re-enters, e.g. L=0.01, h=4.2202 rad),
+    and its dyadic path decides which boundary the 40-step reference returns.
+    Fewer seed steps change the answer there by ~1e-3.
 
     Args:
         L: lightness [0, 1]
@@ -107,7 +118,69 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
     Returns:
         Maximum chroma value that stays in-gamut.
     """
-    return _gamut_max_chroma_bisect(L, h, to_linear)
+    eps = 1e-6
+    upper = 1.0 + eps
+
+    # v(C) = max(-eps - min(rgb), max(rgb) - upper) is inlined everywhere: a
+    # closure here costs ~13 Python calls per solve, which is a third of the win.
+    mn, mx = min, max
+
+    # Quick check: is C=0 in gamut? (always true for valid L)
+    r, g, b = to_linear(L, 0.0, h)
+    v_lo = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+    if v_lo > 0.0:
+        return 0.0
+
+    lo, hi = 0.0, 0.6
+    v_hi = None
+    for _ in range(6):
+        mid = (lo + hi) * 0.5
+        r, g, b = to_linear(L, mid, h)
+        v = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+        if v <= 0.0:
+            lo, v_lo = mid, v
+        else:
+            hi, v_hi = mid, v
+    if v_hi is None:                     # every seed point was in gamut
+        r, g, b = to_linear(L, hi, h)
+        v_hi = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+        if v_hi <= 0.0:
+            return 0.6
+
+    # Illinois regula falsi on [lo, hi]; `side` damps the stale bracket end.
+    side = 0
+    for _ in range(10):
+        if hi - lo < 1e-12:
+            return lo
+        denom = v_hi - v_lo
+        c = (lo * v_hi - hi * v_lo) / denom if denom != 0.0 else (lo + hi) * 0.5
+        if not lo < c < hi:              # a kink pushed the secant outside
+            c = (lo + hi) * 0.5
+        r, g, b = to_linear(L, c, h)
+        v = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+        if v <= 0.0:
+            lo, v_lo = c, v
+            if side > 0:
+                v_hi *= 0.5
+            side = 1
+        else:
+            hi, v_hi = c, v
+            if side < 0:
+                v_lo *= 0.5
+            side = -1
+        if v == 0.0:
+            return lo
+
+    # Flat boundary or a pathological kink: bisection always converges. 1e-10 is
+    # still ten times tighter than the 1e-9 agreement callers need.
+    while hi - lo >= 1e-10:
+        mid = (lo + hi) * 0.5
+        r, g, b = to_linear(L, mid, h)
+        if mx(-eps - mn(r, g, b), mx(r, g, b) - upper) <= 0.0:
+            lo = mid
+        else:
+            hi = mid
+    return lo
 
 
 def project_to_gamut(L: float, C: float, h: float,

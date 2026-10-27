@@ -24,6 +24,7 @@ from .oklch import (
     oklch_to_srgb_array,
     oklch_to_p3_array,
     gamut_max_chroma,
+    _gamut_max_chroma_bisect,      # reference solver, tests only
     _oklch_to_linear_p3,
     lerp,
     hue_lerp,
