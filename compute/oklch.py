@@ -68,20 +68,12 @@ def _oklch_to_linear_p3(L: float, C: float, h: float) -> Tuple[float, float, flo
     )
 
 
-def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> float:
-    """Find maximum chroma at (L, h) inside the given linear RGB gamut.
+def _gamut_max_chroma_bisect(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> float:
+    """Reference implementation of `gamut_max_chroma` (fixed 40-step bisection).
 
-    Uses binary search: find the largest C such that all linear RGB
-    channels are in [0, 1]. OKLab→linear RGB involves cube roots so
-    no closed-form linear solution exists.
-
-    Args:
-        L: lightness [0, 1]
-        h: hue in radians
-        to_linear: function(L, C, h) → (r_lin, g_lin, b_lin)
-
-    Returns:
-        Maximum chroma value that stays in-gamut.
+    Tests-only: the production solver must return the same boundary, so this copy
+    of the original 40-step search stays here as the equivalence reference.
+    Stateless, so importing it has no side effects.
     """
     # Quick check: is C=0 in gamut? (always true for valid L)
     r0, g0, b0 = to_linear(L, 0.0, h)
@@ -98,6 +90,24 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
         else:
             hi = mid
     return lo
+
+
+def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> float:
+    """Find maximum chroma at (L, h) inside the given linear RGB gamut.
+
+    Uses binary search: find the largest C such that all linear RGB
+    channels are in [0, 1]. OKLab→linear RGB involves cube roots so
+    no closed-form linear solution exists.
+
+    Args:
+        L: lightness [0, 1]
+        h: hue in radians
+        to_linear: function(L, C, h) → (r_lin, g_lin, b_lin)
+
+    Returns:
+        Maximum chroma value that stays in-gamut.
+    """
+    return _gamut_max_chroma_bisect(L, h, to_linear)
 
 
 def project_to_gamut(L: float, C: float, h: float,
