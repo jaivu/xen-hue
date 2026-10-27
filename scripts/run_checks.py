@@ -9,6 +9,7 @@ Runs every check than can execute OUTSIDE Krita:
                                     perceptual_amplitude_audit.py,
                                     reconciliation_audit.py,
                                     visual_distinctiveness_audit.py)
+  - gamut solver equivalence       (tests/test_gamut_max_chroma.py, ~3 min)
   - pyflakes (best effort)         skips silently if pyflakes is absent
 
 Exit 0 = all clean. Exit 1 = a check failed or raised.
@@ -44,6 +45,7 @@ CHECKS = [
     ("hue shift modes",  ["python3", "tests/test_shading_ramp_hue_shift.py"]),
     ("smooth scroll",    ["python3", "tests/test_smooth_scroll.py"]),
     ("ring prof",        ["python3", "tests/test_ring_prof.py"]),
+    ("gamut max chroma", ["python3", "tests/test_gamut_max_chroma.py"]),
 ]
 
 

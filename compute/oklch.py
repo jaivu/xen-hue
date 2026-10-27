@@ -93,10 +93,11 @@ def _gamut_max_chroma_bisect(L: float, h: float, to_linear=_oklch_to_linear_rgb)
 
 
 def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> float:
-    """Find maximum chroma at (L, h) inside the given linear RGB gamut.
+    """Find a chroma boundary at (L, h) inside the given linear RGB gamut.
 
-    Finds the largest C such that all linear RGB channels are in [0, 1].
-    OKLab→linear RGB involves cube roots, so no closed-form solution exists.
+    Returns a boundary of the feasible set along C: a chroma where some linear
+    RGB channel reaches the tolerance band edge. OKLab→linear RGB involves cube
+    roots, so no closed-form solution exists.
 
     The violation v(C) = max(-eps - min(rgb), max(rgb) - (1 + eps)) is a max of
     cubic polynomials in C: piecewise smooth, with kinks where the active channel
@@ -105,10 +106,14 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
     bisections reproduce the reference branch, then Illinois regula falsi solves
     the bracket and a bisection fallback handles kinks. About 13 evaluations.
 
-    The six bisections matter: the ±1e-6 tolerance band can make the feasible
-    set non-convex (a channel leaves and re-enters, e.g. L=0.01, h=4.2202 rad),
-    and its dyadic path decides which boundary the 40-step reference returns.
-    Fewer seed steps change the answer there by ~1e-3.
+    Six seed steps are the minimum: in the near-black region (L < ~0.08) the
+    ±1e-6 tolerance band can split the feasible set into an interval, a gap and a
+    spurious island, and five seeds reintroduce ~3.7e-3 errors at the L=0.01
+    island hues. There both this solver and the 40-step bisection can land on
+    either boundary — which one is path dependent, so they differ by up to ~7e-3
+    chroma — and the two colours differ by at most 1/255 per channel at 8-bit
+    (all of them darker than ~(0, 0, 4)). Outside that region the result matches
+    the bisection to <= 1e-9 with identical 8-bit output.
 
     Args:
         L: lightness [0, 1]
@@ -116,7 +121,7 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
         to_linear: function(L, C, h) → (r_lin, g_lin, b_lin)
 
     Returns:
-        Maximum chroma value that stays in-gamut.
+        Boundary chroma that stays in-gamut.
     """
     eps = 1e-6
     upper = 1.0 + eps
