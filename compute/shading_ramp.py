@@ -17,6 +17,7 @@ from .color_kernel import (
     oklch_to_p3_array,
     gamut_max_chroma,
     linear_to_srgb,
+    neutral_weight,
     _oklch_to_linear_p3,
 )
 
@@ -96,7 +97,8 @@ def apply_shadow_temperature_bias(rgb, t, *, temp_k=5500.0,
     return _hue_shift_rgb(rgb, temp_bias * (1.0 - t / 0.5))
 
 
-# Same threshold ColorEngine uses before it applies SSS/hue effects to a local colour.
+# Legacy hard threshold, kept because compute.ldt_physical imports it. The ramp
+# itself now fades SSS with color_kernel.neutral_weight across the smooth band.
 _NEUTRAL_SATURATION = 0.12
 _SOLVE_MAX_ITER = 40
 _SOLVE_L_TOL = 1e-7        # OKLab lightness; ~1e-7 of the 0..1 range, far below 8-bit
@@ -148,12 +150,16 @@ def _solve_t_for_lightness(sample, target_l, l_lo, l_hi):
     return 0.5 * (lo + hi)
 
 
-def _apply_subsurface_warmth(rgb, t, subsurface):
+def _apply_subsurface_warmth(rgb, t, subsurface, weight=1.0):
     """Shadow-side subsurface lift, the same channel response ColorEngine uses for the
-    Shadow chip, faded out toward the lit side (full at t=0, gone by t=0.5)."""
-    if subsurface <= 0.01 or t >= 0.5:
+    Shadow chip, faded out toward the lit side (full at t=0, gone by t=0.5).
+
+    ``weight`` (0..1, from color_kernel.neutral_weight) scales the effect for
+    near-neutral locals, so the ramp fades it in instead of switching it on.
+    """
+    if subsurface <= 0.01 or t >= 0.5 or weight <= 0.0:
         return rgb
-    w = 1.0 - t / 0.5
+    w = (1.0 - t / 0.5) * weight
     curve = subsurface ** 1.2
     boost = 1.0 + curve * 0.25 * w
     r, g, b = rgb
@@ -232,13 +238,13 @@ def build_render_ramp(anchor_rgb, *, key_rgb, key_i, amb_rgb, amb_i,
                 for i in range(1, steps - 1)
             ] + [1.0]
 
-    apply_sss = (subsurface_warmth and subsurface > 0.01
-                 and rgb_to_hsv(*anchor_rgb)[1] > _NEUTRAL_SATURATION)
+    sss_weight = (neutral_weight(rgb_to_hsv(*anchor_rgb)[1])
+                  if (subsurface_warmth and subsurface > 0.01) else 0.0)
     out = []
     for t in ts:  # 0 = shadow, 1 = key-lit
         col = _sample(t)
-        if apply_sss:
-            col = _apply_subsurface_warmth(col, t, subsurface)
+        if sss_weight > 0.0:
+            col = _apply_subsurface_warmth(col, t, subsurface, sss_weight)
         col = apply_shadow_temperature_bias(
             col, t, temp_k=temp_k, hue_shift_amount=hue_shift_amount,
             hue_shift_grid_mode=hue_shift_grid_mode,

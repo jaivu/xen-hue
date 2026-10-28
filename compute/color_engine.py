@@ -21,11 +21,15 @@ from .color_kernel import (
     rgb_to_oklch,
     oklch_to_rgb,
     gamut_max_chroma,
+    neutral_weight,
 )
 
-# Below this HSLuv chroma a local color is treated as neutral gray: it must
+# Below this HSV saturation a local color is treated as neutral gray: it must
 # stay achromatic through shadow/illumination, so gray locals don't pick up
 # phantom chroma (sat boost / SSS warm tint) and render as brown.
+# NEUTRAL_CHROMA is the midpoint of the smooth band in color_kernel; the
+# chroma effects fade in/out across NEUTRAL_SAT_LO..NEUTRAL_SAT_HI instead of
+# switching at one value, so a 1% saturation change cannot snap the chips.
 NEUTRAL_CHROMA = 0.12
 
 
@@ -96,6 +100,9 @@ class ColorEngine:
         # swatch and the derived Key/Shadow/Bounce match the Local Palette.
         r, g, b, a = self.state.active_local_srgb
         _, local_s, _ = to_hsv((r, g, b))
+        # 0.0 = neutral local (no chroma effects), 1.0 = saturated. Continuous
+        # across the NEUTRAL_SAT band so no effect switches on in one step.
+        neutral_w = neutral_weight(local_s)
 
         key_i = self.state.main_light.intensity
         amb_i = self.state.ambient_light.intensity
@@ -142,8 +149,8 @@ class ColorEngine:
             atmospheric_depth=self.state.atmospheric_depth,
             key_gain=key_gain, ior=ior, tone_mode=tone_mode,
         )
-        if self.state.subsurface_scattering > 0.01 and local_s > NEUTRAL_CHROMA:
-            sss_curve = self.state.subsurface_scattering ** 1.2
+        if self.state.subsurface_scattering > 0.01 and neutral_w > 0.0:
+            sss_curve = (self.state.subsurface_scattering ** 1.2) * neutral_w
             boost = 1.0 + sss_curve * 0.25
             sh_r = min(1.0, sh_r * boost * (1.0 + sss_curve * 0.15))
             sh_g = min(1.0, sh_g * boost * (1.0 + sss_curve * 0.05))
@@ -151,20 +158,24 @@ class ColorEngine:
 
         # Optional material color adjustments preserve the ambient-only
         # lightness and never manufacture light when ambient is black/off.
-        if (shadow_chroma != 1.0 and local_s > NEUTRAL_CHROMA
+        if (shadow_chroma != 1.0 and neutral_w > 0.0
                 and any(c > 0.0 for c in (sh_r, sh_g, sh_b))):
+            # Weaken the compression toward 1.0 (no change) as the local turns
+            # neutral, instead of switching it off at a threshold.
+            local_compression = 1.0 - (1.0 - shadow_chroma) * neutral_w
             Ls, Hs, Cs = rgb_to_oklch(sh_r, sh_g, sh_b)
-            target_c = min(gamut_max_chroma(Ls, Hs), Cs * shadow_chroma)
+            target_c = min(gamut_max_chroma(Ls, Hs), Cs * local_compression)
             sh_r, sh_g, sh_b = oklch_to_rgb(Ls, target_c, Hs)
 
-        if self.state.hue_shift_amount > 0.01 and local_s > NEUTRAL_CHROMA:
-            strength = self.state.hue_shift_amount ** 1.6
+        if self.state.hue_shift_amount > 0.01 and neutral_w > 0.0:
+            strength = (self.state.hue_shift_amount ** 1.6) * neutral_w
             shift_degrees = self.state.hue_shift_warmth * 90.0 * strength
             sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), shift_degrees)
 
             if self.state.subsurface_scattering > 0.05:
                 sss_shift = (self.state.hue_shift_warmth * 0.5
-                             * self.state.subsurface_scattering * 20.0)
+                             * self.state.subsurface_scattering * 20.0
+                             * neutral_w)
                 sh_r, sh_g, sh_b = hue_shift_uv((sh_r, sh_g, sh_b), sss_shift)
 
         shadow_color = self._color_like(managed_color, (sh_r, sh_g, sh_b, a))

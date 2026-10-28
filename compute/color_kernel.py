@@ -89,6 +89,32 @@ def rgb_to_hsv(r: float, g: float, b: float) -> Tuple[float, float, float]:
     return h, s, v
 
 
+# Neutral gate: HSV saturation band over which a local colour fades between
+# "treat as gray" (0.0) and "treat as coloured" (1.0). A hard test at one
+# threshold made a 1% saturation change snap the Shadow chip, the ramp and the
+# hint of SSS by several 8-bit LSBs; the band turns that step into a slope.
+NEUTRAL_SAT_LO = 0.10
+NEUTRAL_SAT_HI = 0.14
+
+
+def neutral_weight(hsv_s: float,
+                   lo: float = NEUTRAL_SAT_LO,
+                   hi: float = NEUTRAL_SAT_HI) -> float:
+    """Smooth 0→1 weight for chroma-dependent effects, from HSV saturation.
+
+    0.0 at or below ``lo`` (pure-ish gray: effects off), 1.0 at or above ``hi``
+    (saturated: effects unchanged) and smoothstep in between. Multiplying an
+    effect's strength by this weight replaces ``if hsv_s > threshold`` gates
+    without changing either endpoint.
+    """
+    if hsv_s <= lo:
+        return 0.0
+    if hsv_s >= hi:
+        return 1.0
+    t = (hsv_s - lo) / (hi - lo)
+    return t * t * (3.0 - 2.0 * t)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Physically-plausible lighting — linear working space, shared by the 4-color
 # chips and the value/physical-range pickers so they can never drift.

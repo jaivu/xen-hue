@@ -146,7 +146,7 @@ ANCHORS = {
     "yellow": (0xFC / 255, 0xB3 / 255, 0x15 / 255),
     "blue":   (0x00 / 255, 0x6E / 255, 0xB8 / 255),
     "purple": (0xA3 / 255, 0x6A / 255, 0xA5 / 255),
-    # hue 0.14 saturation: just above / just below the NEUTRAL_CHROMA gate
+    # hue 0.14 saturation: at the top of the neutral fade band (0.10..0.14)
     "taupe":  (0xA6 / 255, 0x97 / 255, 0x8E / 255),
     "grey":   (0x9C / 255, 0x94 / 255, 0x8C / 255),
 }
@@ -381,14 +381,40 @@ def clipped_share(seq, anchors):
     return clipped / max(total, 1) * 100.0
 
 
+def palette_delta(base, anchor_a, anchor_b):
+    """Largest per-swatch dE between the palettes of two anchors."""
+    _, pa = build_palette(base, anchor_a)
+    _, pb = build_palette(base, anchor_b)
+    return max(de(x, y) for x, y in zip(pa, pb))
+
+
+def anchor_probe(base, c_lo, c_hi, depth=8):
+    """Bisect one anchor-scan interval: a hard gate survives, a slope collapses.
+
+    Returns the largest per-swatch dE of the narrowest interval reached.
+    """
+    def anchor_at(c):
+        return kernel.oklch_to_rgb(0.62, c, math.radians(35.0))
+
+    lo, hi = c_lo, c_hi
+    for _ in range(depth):
+        mid = 0.5 * (lo + hi)
+        if palette_delta(base, anchor_at(lo), anchor_at(mid)) > \
+                palette_delta(base, anchor_at(mid), anchor_at(hi)):
+            hi = mid
+        else:
+            lo = mid
+    return palette_delta(base, anchor_at(lo), anchor_at(hi))
+
+
 def anchor_scan(base, samples=81):
-    """Does crossing NEUTRAL_CHROMA make the palette jump for a fixed light?
+    """Does crossing the neutral band make the palette jump for a fixed light?
 
     Sweeps an orange local from grey to saturated at constant OKLCH L/h and
-    measures the per-step movement of the whole palette. The engine gates SSS,
-    shadow chroma compression and hue shift on `hsv_s > 0.12`, so if that gate
-    is a hard cut the palette moves in one step while the local colour itself
-    barely changes.
+    measures the per-step movement of the whole palette. SSS, shadow chroma
+    compression and hue shift fade with color_kernel.neutral_weight across
+    hsv s 0.10..0.14, so the palette must move gradually there: a step means a
+    hard gate came back (this scan was the regression test for exactly that).
     """
     rows = []
     for i in range(samples):
@@ -433,7 +459,12 @@ def report_anchor_scan(base, samples):
               f"C {r['c0']:.4f} (step dE {r['d']:.4f})")
     if not crosses:
         print("  no sampler step crosses hsv s 0.12")
-    return dict(median=med, worst=worst)
+    fine = anchor_probe(base, worst["c0"], worst["c1"])
+    verdict = "STEP" if fine > 0.01 else "continuous slope"
+    print(f"  bisected: dE {fine:.5f} over 1/256 of the interval -- {verdict}")
+    print(f"  neutral fade is smoothstep hsv s "
+          f"{kernel.NEUTRAL_SAT_LO:.2f}..{kernel.NEUTRAL_SAT_HI:.2f}")
+    return dict(median=med, worst=worst, bisected=fine)
 
 
 # ── reporting ────────────────────────────────────────────────────────────────
