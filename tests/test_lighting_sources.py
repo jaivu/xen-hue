@@ -11,7 +11,7 @@ for name, path in (("xhpkg", ROOT), ("xhpkg.compute", os.path.join(ROOT, "comput
     package.__path__ = [path]
     sys.modules[name] = package
 from xhpkg.compute.color_kernel import (light_radiance, srgb_to_linear, linear_to_srgb,
-    kelvin_to_rgb, _fresnel_f0, atmosphere_transmittance)
+    kelvin_to_rgb, rgb_to_oklch, _fresnel_f0, atmosphere_transmittance)
 from xhpkg.compute.lighting_presets import LIGHT_PRESETS
 from xhpkg.compute.shading_ramp import build_render_ramp
 from xhpkg.compute.ldt_physical import Lighting, ramp_rgb, _swept_key, top_rgb
@@ -176,6 +176,37 @@ class LightingSources(unittest.TestCase):
                 self.assertAlmostEqual(a, b, places=5)
             for q in (0, .25, .75, 1):
                 self.assertAlmostEqual(max(_swept_key(lt, q)), max(lt.key_rgb))
+
+
+class HazeTaper(unittest.TestCase):
+    """The slider is quadratic in depth: gentle at 1-20%, same endpoints."""
+
+    def test_transmittance_endpoints_monotonicity_and_low_value_gentleness(self):
+        self.assertEqual(atmosphere_transmittance(0), 1.0)
+        self.assertAlmostEqual(atmosphere_transmittance(1), math.exp(-3), delta=1e-12)
+        samples = [atmosphere_transmittance(i / 100) for i in range(101)]
+        for near, far in zip(samples, samples[1:]):
+            self.assertGreater(near, far, "transmission must strictly decrease on [0, 1]")
+        self.assertGreaterEqual(atmosphere_transmittance(.1), .95)
+        self.assertGreaterEqual(atmosphere_transmittance(.2), .85)
+        # The clamp pins the slider ends outside [0, 1].
+        self.assertEqual(atmosphere_transmittance(-.3), 1.0)
+        self.assertAlmostEqual(atmosphere_transmittance(1.7), math.exp(-3), delta=1e-12)
+
+    def test_low_haze_preserves_the_ramp_lightness_range(self):
+        anchor = (0x9C / 255, 0x46 / 255, 0x4D / 255)
+
+        def lightness_range(depth):
+            ramp = build_render_ramp(anchor, key_rgb=kelvin_to_rgb(5500), key_i=.7,
+                amb_rgb=(.65, .80, 1.), amb_i=.2, ground_rgb=(0, 0, 0), bounce_intensity=0,
+                exposure_ev=.97, ior=1.5, tonemap_mode="aces", roughness=.5, metallic=0,
+                subsurface=0, ao_factor=1., steps=6, atmospheric_depth=depth)
+            values = [rgb_to_oklch(*c)[0] for c in ramp]
+            return max(values) - min(values)
+
+        clear = lightness_range(0)
+        self.assertGreaterEqual(lightness_range(.2), .70 * clear)
+        self.assertLessEqual(lightness_range(1), .05 * clear)
 
 
 if __name__ == '__main__':
