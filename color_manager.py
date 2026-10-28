@@ -851,7 +851,13 @@ class ColorManager(QWidget):
         self._kl_ao_btn.toggled.connect(self._slot_kl_ao_toggled)
         ao_layout.addWidget(self._kl_ao_btn)
         ivs = ParameterSlider(label="AO", min=0, max=100, value=int(self.app.ao_factor * 100), decimals=0, suffix="%")
-        ivs.setToolTip("Ambient Occlusion")
+        ivs.setToolTip(
+            "Ambient Occlusion: how much ambient light reaches the shadow side.\n"
+            "100% (default) = no occlusion: flat, fully filled shadow.\n"
+            "30-40% = deep sunny-day shadow on a mid local colour.\n"
+            "Same effect as lowering Ambient, but saved per material.\n"
+            "Barely moves the key-lit end, so it cannot fix a washed-out R12."
+        )
         ivs.valueChanged.connect(self.slot_ao_changed)
         self.ao_slider = ivs
         self.ao_label = ivs.value_widget
