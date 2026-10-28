@@ -31,6 +31,7 @@ CHECKS = [
     ("slider ramp cadence", ["python3", "tests/test_ao_slider.py"]),
     ("local palette reset", ["python3", "tests/test_local_reset.py"]),
     ("ao default",       ["python3", "tests/test_ao_default.py"]),
+    ("chroma audit",     ["python3", "tests/test_chroma_audit.py"]),
     ("kernel audit",     ["python3", "scripts/audit_color_kernel.py"]),
     ("material bias",    ["python3", "scripts/validate_material_bias.py"]),
     ("hue journey panel", ["python3", "tests/test_hue_journey_panel.py"]),
