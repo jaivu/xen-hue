@@ -112,7 +112,12 @@ class ApplicationState:
 
         # Advanced material properties
         self.__subsurface_scattering = 0.0
-        self.__ao_factor = 1.0
+        # 0.40 = sunny-day shadow depth. AO is the fraction of ambient light that
+        # still reaches the shadow side (amb_i * af * ao), so 1.0 meant "no
+        # occlusion": a flat, fully filled shadow. At the shipped Key 70% /
+        # Ambient 12.1% that put the whole 12-step ramp in 3.45 EV; 0.40 widens
+        # it to 5.36 EV and drops R1 from OKLab L 0.348 to 0.221.
+        self.__ao_factor = 0.40
         self.__atmospheric_depth = 0.0   # [0.0, 1.0] for atmospheric perspective
         self.__kl_mode = "local"
 
@@ -1014,7 +1019,7 @@ class ApplicationState:
             self.__hue_shift_warmth = float(k.readSetting(SETTINGS_KEY, "hue_shift_warm", "-0.2"))
             self.__hue_shift_grid_mode = int(k.readSetting(SETTINGS_KEY, "hue_shift_grid_mode", "0"))
             self.__subsurface_scattering = float(k.readSetting(SETTINGS_KEY, "sss", "0.0"))
-            self.__ao_factor = float(k.readSetting(SETTINGS_KEY, "ao", "1.0"))
+            self.__ao_factor = float(k.readSetting(SETTINGS_KEY, "ao", "0.40"))
             self.__atmospheric_depth = max(0.0, min(1.0, float(k.readSetting(SETTINGS_KEY, "atmospheric_depth", "0.0"))))
             self.__kl_mode = k.readSetting(SETTINGS_KEY, "kl_mode", "local")
             self.__shadow_chroma_compression = float(k.readSetting(SETTINGS_KEY, "shadow_chroma_comp", "1.0"))

@@ -44,7 +44,7 @@ class MaterialProfile:
     roughness: float = 0.5
     metallic: float = 0.0
     subsurface_scattering: float = 0.0
-    ao_factor: float = 1.0
+    ao_factor: float = 0.40
     hue_shift_amount: float = 0.35
     hue_shift_warmth: float = -0.2
     shadow_chroma_compression: float = 1.0
@@ -68,7 +68,7 @@ class MaterialProfile:
             'roughness': 0.5,
             'metallic': 0.0,
             'subsurface_scattering': 0.0,
-            'ao_factor': 1.0,
+            'ao_factor': 0.40,
             'hue_shift_amount': 0.35,
             'hue_shift_warmth': -0.2,
             'shadow_chroma_compression': 1.0,

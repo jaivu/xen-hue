@@ -853,8 +853,8 @@ class ColorManager(QWidget):
         ivs = ParameterSlider(label="AO", min=0, max=100, value=int(self.app.ao_factor * 100), decimals=0, suffix="%")
         ivs.setToolTip(
             "Ambient Occlusion: how much ambient light reaches the shadow side.\n"
-            "100% (default) = no occlusion: flat, fully filled shadow.\n"
-            "30-40% = deep sunny-day shadow on a mid local colour.\n"
+            "40% (default) = deep sunny-day shadow on a mid local colour.\n"
+            "100% = no occlusion: flat, fully filled shadow (3.45 EV ramp).\n"
             "Same effect as lowering Ambient, but saved per material.\n"
             "Barely moves the key-lit end, so it cannot fix a washed-out R12."
         )
@@ -2088,8 +2088,8 @@ class ColorManager(QWidget):
         self.metallic_slider.setValue(0)
         self.app.subsurface_scattering = 0.0
         self.sss_slider.setValue(0)
-        self.app.ao_factor = 1.0
-        self.ao_slider.setValue(100)
+        self.app.ao_factor = 0.40
+        self.ao_slider.setValue(40)
         self.app.ior = 1.5
         self.ior_slider.setValue(1.5)
         self.app.hue_shift_amount = 0.35
