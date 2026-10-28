@@ -1973,8 +1973,10 @@ class ColorManager(QWidget):
         self._debounce_update_colors()
         self._debounce_save_settings()
         # Explicit lighting edits refresh the painting previews even when locked.
+        # The ramp and the LDT cube follow through update_color_row() on the 33 ms
+        # coalescer; refreshing them here rebuilt the ramp and re-rendered the cube
+        # preview (~7 ms, ~25 ms with Equal L) once per mouse move.
         self._force_next_color_update = True
-        self._refresh_shading_ramp(force=True)
 
     def _slot_kl_ao_toggled(self, checked):
         self.app.kl_mode = "ao" if checked else "local"
@@ -2015,7 +2017,8 @@ class ColorManager(QWidget):
         self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
-        self._refresh_shading_ramp(force=True)
+        # Same coalesced path as AO: the ramp refresh lives in update_color_row().
+        self._force_next_color_update = True
 
     @pyqtSlot(float)
     def slot_hueshift_warm_changed(self, value):
@@ -2024,7 +2027,7 @@ class ColorManager(QWidget):
         self.material_cycler.set_dirty(True)
         self._debounce_update_colors()
         self._debounce_save_settings()
-        self._refresh_shading_ramp(force=True)
+        self._force_next_color_update = True
 
     @pyqtSlot(int)
     def _set_grid_mode(self, mode):

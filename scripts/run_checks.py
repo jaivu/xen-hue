@@ -28,6 +28,7 @@ CHECKS = [
     ("palette layout", ["python3", "tests/test_palette_workspace.py"]),
     ("lighting sources", ["python3", "tests/test_lighting_sources.py"]),
     ("shading ramp", ["python3", "tests/test_shading_ramp.py"]),
+    ("slider ramp cadence", ["python3", "tests/test_ao_slider.py"]),
     ("kernel audit",     ["python3", "scripts/audit_color_kernel.py"]),
     ("material bias",    ["python3", "scripts/validate_material_bias.py"]),
     ("hue journey panel", ["python3", "tests/test_hue_journey_panel.py"]),
