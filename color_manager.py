@@ -718,7 +718,8 @@ class ColorManager(QWidget):
         atm_row = QHBoxLayout()
         self.atmospheric_slider = ParameterSlider(label="Haze", min=0, max=100, value=int(self.app.atmospheric_depth * 100), decimals=0, suffix="%")
         self.atmospheric_slider.setToolTip(
-            "Homogeneous haze: T = exp(−3 × amount). 0% = clear, 100% ≈ 5% transmission.\n"
+            "Homogeneous haze: T = exp(−3 × amount²). 0% = clear, 100% ≈ 5% transmission;\n"
+            "the quadratic taper is gentle at low values (10% ≈ 97% transmission).\n"
             "Mixes scene radiance toward ambient airlight before exposure/tonemapping.\n"
             "Ambient color AND intensity set the airlight. No ambient = absorption only.\n"
             "Controls optical thickness, not distance in meters. Same depth across the palette."
