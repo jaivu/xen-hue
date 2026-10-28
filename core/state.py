@@ -114,9 +114,11 @@ class ApplicationState:
         self.__subsurface_scattering = 0.0
         # 0.40 = sunny-day shadow depth. AO is the fraction of ambient light that
         # still reaches the shadow side (amb_i * af * ao), so 1.0 meant "no
-        # occlusion": a flat, fully filled shadow. At the shipped Key 70% /
-        # Ambient 12.1% that put the whole 12-step ramp in 3.45 EV; 0.40 widens
-        # it to 5.36 EV and drops R1 from OKLab L 0.348 to 0.221.
+        # occlusion": a flat, fully filled shadow. At the shipped defaults
+        # (Key 70% / Ambient 20% / reinhard / EV 2.32) the 12-step ramps span
+        # 1.4-1.9 EV at AO 1.0 and 2.4-3.0 EV at 0.40, and R1 drops from
+        # OKLab L 0.42-0.62 to 0.33-0.48. Nothing clips at either setting, so
+        # this is a shadow-depth change, not an exposure change.
         self.__ao_factor = 0.40
         self.__atmospheric_depth = 0.0   # [0.0, 1.0] for atmospheric perspective
         self.__kl_mode = "local"
