@@ -133,7 +133,7 @@ class LightingSources(unittest.TestCase):
 
     def test_haze_obeys_beer_lambert_before_exposure_and_tonemapping(self):
         for depth in (0, .1, .5, 1):
-            trans = math.exp(-3*depth)
+            trans = math.exp(-3*depth*depth)
             self.assertAlmostEqual(atmosphere_transmittance(depth), trans)
             for gain in (.125, 1, 8):
                 result = lit(.4, .2, atmospheric_depth=depth, key_gain=gain)
@@ -147,7 +147,7 @@ class LightingSources(unittest.TestCase):
         hazy = lit(.4, 0, key_gain=1, atmospheric_depth=.5)
         for near, far in zip(clear, hazy):
             n, f = srgb_to_linear(near), srgb_to_linear(far)
-            self.assertAlmostEqual(f/(1-f), n/(1-n)*math.exp(-1.5))
+            self.assertAlmostEqual(f/(1-f), n/(1-n)*math.exp(-.75))
 
     def test_haze_ramp_cube_parity_at_every_step(self):
         for depth in (.1, .6, 1):

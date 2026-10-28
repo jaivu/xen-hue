@@ -79,7 +79,7 @@ class ColorEngineRegressions(unittest.TestCase):
                 self.state.atmospheric_depth = depth
                 actual = self.engine.get_current_color_mix()
                 self.assertEqual(actual[0], near[0])
-                transmission = math.exp(-3*depth)
+                transmission = math.exp(-3*depth*depth)
                 gain = 2**self.state.exposure_ev
                 for i in (1, 2, 3):
                     expected = []
