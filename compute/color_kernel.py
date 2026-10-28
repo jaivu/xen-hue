@@ -282,12 +282,16 @@ def bounce_radiance(base_rgb, bounce_rgb, bounce_intensity,
 
 
 def atmosphere_transmittance(depth: float) -> float:
-    """Beer–Lambert T = exp(-tau); normalized Haze [0,1] maps to tau [0,3].
+    """Beer–Lambert T = exp(-tau); normalized Haze [0,1] maps to tau = 3*depth².
 
     This is homogeneous, wavelength-independent extinction. The slider controls
-    optical thickness, not physical distance: no scene scale is available.
+    optical thickness, not physical distance: no scene scale is available. The
+    quadratic mapping is a UI taper, not physics: it keeps low slider values
+    gentle (T(0.1) = 0.97, T(0.2) = 0.89) while T(0) = 1 and T(1) = exp(-3) are
+    unchanged, so optical thickness is not linear in the slider.
     """
-    return math.exp(-3.0 * max(0.0, min(1.0, depth)))
+    d = max(0.0, min(1.0, depth))
+    return math.exp(-3.0 * d * d)
 
 
 def atmospheric_radiance(radiance, airlight, depth):
