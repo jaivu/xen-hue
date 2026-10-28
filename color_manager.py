@@ -2121,13 +2121,16 @@ class ColorManager(QWidget):
 
     @pyqtSlot()
     def slot_reset_locals_defaults(self):
-        # Clear all local colors
-        self.app.local_colors.clear()
-        self.app.clear_active_local()
+        # Same sequence as slot_clear_all_locals, without the confirmation:
+        # clear slots + profiles, persist, then rebuild chips and swatches.
+        self.app.clear_all_local_colors()
         self.app.color_to_match = None
-        self._refresh_local_chips()
-        self._show_status("✓ Local palette cleared", level="success")
+        self.app.save_local_colors()
+        self._rebuild_locals_row()
+        self._update_binding_status()
+        self.update_color_row()
         self._recompute_clusters()
+        self._show_status("✓ Local palette cleared", level="success")
 
     @pyqtSlot()
     def slot_reset_swatches_defaults(self):
