@@ -1242,6 +1242,7 @@ class ColorBtn(QWidget, RippleMixin):
         RippleMixin.init_ripple(self)
         self.__color = color
         self.__label = label
+        self.__note = ""
         self.__warning = False
         self.__border_color = None
         self.__border_width = 0
@@ -1285,6 +1286,12 @@ class ColorBtn(QWidget, RippleMixin):
             self._update_tooltip()
             self.update()
 
+    def set_note(self, note: str = ""):
+        """Extra explanation that survives _update_tooltip() (colour changes)."""
+        if self.__note != note:
+            self.__note = note
+            self._update_tooltip()
+
     def set_border(self, color: str = None, width: int = 0):
         self.__border_color = color
         self.__border_width = width
@@ -1301,7 +1308,8 @@ class ColorBtn(QWidget, RippleMixin):
         b = int(self.__color.blueF() * 255)
         hex_val = _qcolor_to_hex(self.__color)
         warn_line = "\n\u26a0\ufe0f Overexposed!" if self.__warning else ""
-        self.setToolTip(f"<b>{self.__label}</b><br><span style='color: {hex_val}'>{hex_val}</span><br>RGB: {r}, {g}, {b}{warn_line}<br><small>Click: set foreground<br>Ctrl+Click: add to palette<br>Right-click: more options</small>")
+        note_line = f"<br>{self.__note}" if self.__note else ""
+        self.setToolTip(f"<b>{self.__label}</b><br><span style='color: {hex_val}'>{hex_val}</span><br>RGB: {r}, {g}, {b}{warn_line}{note_line}<br><small>Click: set foreground<br>Ctrl+Click: add to palette<br>Right-click: more options</small>")
 
     def enterEvent(self, event):
         try:

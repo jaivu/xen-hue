@@ -1697,7 +1697,7 @@ class ColorManager(QWidget):
         button.setToolTip(
             "Boost Rim radiance by 60% in the Rim chip, R10–R12 and LDT cube"
             if active else "Rim is off: Ctrl+click the Lighting Rim chip to capture a nonblack color, then raise Rim intensity")
-        self.color_btns[3].setToolTip("Key + ambient + rim at the lit edge; RIM+ boosts the same source. Black or 0% contributes no rim light.")
+        self.color_btns[3].set_note("Key + ambient + rim at the lit edge; RIM+ boosts the same source. Black or 0% contributes no rim light.")
 
     @pyqtSlot()
     def slot_set_ground_light(self):
@@ -2999,7 +2999,6 @@ class ColorManager(QWidget):
                 btn.color = (r, g, b, a)
 
             ill_v = ill_hsluv[2]
-            self.color_btns[1].set_warning(ill_v >= ColorBtn.WARN_THRESHOLD)
             self.color_btns[1].set_warning(ill_v >= ColorBtn.WARN_THRESHOLD)
 
             _t1 = time.perf_counter()
