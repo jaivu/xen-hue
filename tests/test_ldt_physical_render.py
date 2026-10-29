@@ -136,6 +136,29 @@ def test_p3_widening_is_fast():
     assert per_call < 0.5, f"P3 widening {per_call:.2f} ms/call (was 1.3 ms with NumPy)"
 
 
+def test_sss_neutral_fade_matches_the_ramp_across_the_gate_band():
+    """The neutral gate is a smoothstep (hsv s 0.10..0.14), not a switch at 0.12. The cube must use
+    the same weight as the ramp, otherwise near-grey anchors (s 0.10-0.14) differ by several 8-bit
+    levels between the cube and the Shading Ramp when the SSS button is on."""
+    for eq in (False, True):
+        lt = _with(DAY, subsurface=0.6, subsurface_warmth=True, equal_lightness_steps=eq)
+        for k in range(0, 17):                       # s = 0.08 .. 0.16 in 0.005 steps, plus a saturated one
+            sat = 0.08 + 0.005 * k
+            base = (0.55, 0.55 * (1.0 - sat), 0.55 * (1.0 - sat))
+            ramp = _real_ramp(base, lt, 12)
+            for i in range(12):
+                cube = P.ramp_rgb(base, i / 11.0, lt)
+                err = max(abs(a - b) for a, b in zip(cube, ramp[i]))
+                assert err < 1e-6, f"cube != ramp at hsv s={sat:.3f} step {i} eq={eq}: {err * 255:.2f}/255"
+    # anchors well inside both regimes still behave as before: grey untouched, saturated lifted
+    grey = (0.5, 0.49, 0.5)
+    lt = _with(DAY, subsurface=0.6, subsurface_warmth=True)
+    off = _with(DAY, subsurface=0.6, subsurface_warmth=False)
+    assert P.ramp_rgb(grey, 0.0, lt) == P.ramp_rgb(grey, 0.0, off)
+    sat = (0.6, 0.3, 0.3)
+    assert P.ramp_rgb(sat, 0.0, lt) != P.ramp_rgb(sat, 0.0, off)
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"): f()

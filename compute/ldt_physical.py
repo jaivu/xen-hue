@@ -30,12 +30,12 @@ from typing import Optional, Tuple
 
 from ..geometry import UNIT_Y_MAX, UNIT_Y_MIN, EDGE_RATIO, clamp_unit, cube_coords
 from .color_kernel import (
-    light_radiance, rim_edge_factor, kelvin_to_rgb,
+    light_radiance, rim_edge_factor, kelvin_to_rgb, neutral_weight,
     rgb_to_oklch, rgb_to_hsv, oklch_to_rgb_clipped, _srgb_to_linear, _linear_to_srgb,
 )
 from .shading_ramp import (
     srgb_to_p3_widened, apply_shadow_temperature_bias,
-    _NEUTRAL_SATURATION, _apply_subsurface_warmth, _oklab_lightness,
+    _apply_subsurface_warmth, _oklab_lightness,
     _solve_t_for_lightness,
 )
 
@@ -151,9 +151,10 @@ def _ramp_cached(base: RGB, t: float, lt: Lighting) -> RGB:
     if lt.equal_lightness_steps:                          # Equal L button
         t = _equal_lightness_t(base, t, lt)
     col = _radiance_sample(base, t, lt)
-    if (lt.subsurface_warmth and lt.subsurface > 0.01    # SSS button: same gate as the ramp
-            and rgb_to_hsv(*base)[1] > _NEUTRAL_SATURATION):
-        col = _apply_subsurface_warmth(col, t, lt.subsurface)
+    if lt.subsurface_warmth and lt.subsurface > 0.01:    # SSS button: same fade as the ramp
+        w = neutral_weight(rgb_to_hsv(*base)[1])
+        if w > 0.0:
+            col = _apply_subsurface_warmth(col, t, lt.subsurface, w)
     col = apply_shadow_temperature_bias(
         col, t, temp_k=lt.temp_k, hue_shift_amount=lt.hue_shift_amount,
         hue_shift_grid_mode=lt.hue_shift_grid_mode,
