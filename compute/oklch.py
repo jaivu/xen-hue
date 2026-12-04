@@ -139,7 +139,13 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
         b0 = -0.0041960863 * L3 - 0.7034186147 * L3 + 1.7076147010 * L3
         if is_p3:
             r0, g0, b0 = (0.822461 * r0 + 0.177538 * g0, 0.033194 * r0 + 0.966805 * g0, 0.017083 * r0 + 0.072397 * g0 + 0.910520 * b0)
-        v_lo = mx(-eps - mn(r0, g0, b0), mx(r0, g0, b0) - upper)
+        lo_c = r0 if r0 < g0 else g0
+        if b0 < lo_c: lo_c = b0
+        hi_c = r0 if r0 > g0 else g0
+        if b0 > hi_c: hi_c = b0
+        v_lo = -eps - lo_c
+        v2 = hi_c - upper
+        if v2 > v_lo: v_lo = v2
         if v_lo > 0.0:
             return 0.0
 
@@ -156,7 +162,13 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
             b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
             if is_p3:
                 r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
-            v = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+            lo_c = r if r < g else g
+            if b < lo_c: lo_c = b
+            hi_c = r if r > g else g
+            if b > hi_c: hi_c = b
+            v = -eps - lo_c
+            v2 = hi_c - upper
+            if v2 > v: v = v2
             if v <= 0.0:
                 lo, v_lo = mid, v
             else:
@@ -171,7 +183,13 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
             b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
             if is_p3:
                 r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
-            v_hi = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+            lo_c = r if r < g else g
+            if b < lo_c: lo_c = b
+            hi_c = r if r > g else g
+            if b > hi_c: hi_c = b
+            v_hi = -eps - lo_c
+            v2 = hi_c - upper
+            if v2 > v_hi: v_hi = v2
             if v_hi <= 0.0:
                 return 0.6
 
@@ -192,7 +210,13 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
             b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
             if is_p3:
                 r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
-            v = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+            lo_c = r if r < g else g
+            if b < lo_c: lo_c = b
+            hi_c = r if r > g else g
+            if b > hi_c: hi_c = b
+            v = -eps - lo_c
+            v2 = hi_c - upper
+            if v2 > v: v = v2
             if v <= 0.0:
                 lo, v_lo = c, v
                 if side > 0:
@@ -217,7 +241,7 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
             b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
             if is_p3:
                 r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
-            if mx(-eps - mn(r, g, b), mx(r, g, b) - upper) <= 0.0:
+            if -eps <= r <= upper and -eps <= g <= upper and -eps <= b <= upper:
                 lo = mid
             else:
                 hi = mid
