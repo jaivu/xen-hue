@@ -5,10 +5,7 @@ Data sourced from https://wscolors.com.
 
 from typing import List, Tuple, Optional, Dict
 
-try:
-    from PyQt6.QtGui import QColor
-except ImportError:
-    from PyQt5.QtGui import QColor
+from PyQt6.QtGui import QColor
 
 from ..compute.color_kernel import rgb_to_oklch
 

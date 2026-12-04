@@ -24,17 +24,9 @@ QWidget = QtWidgets.QWidget
 QScrollArea = QtWidgets.QScrollArea
 QAbstractScrollArea = QtWidgets.QAbstractScrollArea
 
-try:
-    _OUT_CUBIC = QEasingCurve.Type.OutCubic
-    _OUT_ELASTIC = QEasingCurve.Type.OutElastic
-except AttributeError:                     # very old PyQt5
-    _OUT_CUBIC = QEasingCurve.OutCubic
-    _OUT_ELASTIC = QEasingCurve.OutElastic
-
-try:
-    _NO_MODIFIER = QtCore.Qt.KeyboardModifier.NoModifier
-except AttributeError:
-    _NO_MODIFIER = QtCore.Qt.NoModifier
+_OUT_CUBIC = QEasingCurve.Type.OutCubic
+_OUT_ELASTIC = QEasingCurve.Type.OutElastic
+_NO_MODIFIER = QtCore.Qt.KeyboardModifier.NoModifier
 
 _HANDLER_KEYS = ("mousePressEvent", "mouseMoveEvent", "mouseReleaseEvent")
 

@@ -75,12 +75,31 @@ class MaterialProfile:
             'highlight_expansion': 1.0,
         }
 
+        _ranges = {
+            'roughness': (0.0, 1.0),
+            'metallic': (0.0, 1.0),
+            'subsurface_scattering': (0.0, 1.0),
+            'ao_factor': (0.0, 1.0),
+            'hue_shift_amount': (-1.0, 1.0),
+            'hue_shift_warmth': (-1.0, 1.0),
+            'shadow_chroma_compression': (0.0, 2.0),
+            'highlight_expansion': (0.0, 2.0),
+        }
+
         for key in defaults:
             if key in data:
                 try:
-                    defaults[key] = float(data[key])
-                except (ValueError, TypeError):
-                    pass
+                    val = float(data[key])
+                except (ValueError, TypeError, OverflowError):
+                    continue
+                if not math.isfinite(val):
+                    continue
+                lo, hi = _ranges.get(key, (-1e6, 1e6))
+                if val < lo:
+                    val = lo
+                if val > hi:
+                    val = hi
+                defaults[key] = val
 
         return MaterialProfile(**defaults)
 

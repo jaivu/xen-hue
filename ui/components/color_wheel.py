@@ -7,18 +7,11 @@ Falls back to per-pixel scalar if numpy is unavailable.
 
 import math
 
-try:
-    from PyQt6.QtWidgets import QWidget, QSizePolicy
-    from PyQt6.QtCore import Qt, pyqtSignal, QPointF, QRect, QSize
-    from PyQt6.QtGui import (
-        QPainter, QColor, QImage, QPen, QBrush
-    )
-except ImportError:
-    from PyQt5.QtWidgets import QWidget, QSizePolicy
-    from PyQt5.QtCore import Qt, pyqtSignal, QPointF, QRect, QSize
-    from PyQt5.QtGui import (
-        QPainter, QColor, QImage, QPen, QBrush
-    )
+from PyQt6.QtWidgets import QWidget, QSizePolicy
+from PyQt6.QtCore import Qt, pyqtSignal, QPointF, QRect, QSize
+from PyQt6.QtGui import (
+    QPainter, QColor, QImage, QPen, QBrush
+)
 
 from ...compute.color_kernel import rgb_to_oklch, oklch_to_rgb_clipped
 
@@ -359,7 +352,7 @@ class ColorWheelWidget(QWidget):
                 self._dragging = True
                 self.grabMouse()
                 self.pickStarted.emit()
-                self._pick(event.position() if hasattr(event, 'position') else event.pos())
+                self._pick(event.position())
 
         except Exception:
             import traceback as _tbXHP
@@ -367,7 +360,7 @@ class ColorWheelWidget(QWidget):
     def mouseMoveEvent(self, event):
         try:
             if self._dragging:
-                self._pick(event.position() if hasattr(event, 'position') else event.pos())
+                self._pick(event.position())
 
         except Exception:
             import traceback as _tbXHP

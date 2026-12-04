@@ -2,12 +2,8 @@ import time as _time
 from ...anim_prof import anim as _anim
 from ...frame_prof import fprof as _fprof, _widget_id
 
-try:
-    from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
-    from PyQt6.QtGui import QPainter, QColor
-except ImportError:
-    from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
-    from PyQt5.QtGui import QPainter, QColor
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
+from PyQt6.QtGui import QPainter, QColor
 
 from ...core.utils import get_managed_color_comps
 

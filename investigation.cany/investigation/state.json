@@ -1,0 +1,52 @@
+{
+  "revision": 6,
+  "brief": {
+    "question": "Can the hard-coded background colour of the xen_hue plugin panel be removed (so it follows Krita's own theme or becomes transparent)?",
+    "purpose": "Person's own plugin; they asked to check if the background colour can be removed and, if so, to do it.",
+    "targets": [
+      "xen_hue.py",
+      "app.py",
+      "color_manager.py",
+      "hud_insert.py",
+      "widgets",
+      "ui"
+    ],
+    "constraints": [
+      "Work in place on the person's own files; change only what the request needs",
+      "Never start dev servers or long-running processes",
+      "Keep the rest of the plugin working; run the project's own tests"
+    ],
+    "done_when": "The panel no longer paints its own hard-coded dark background colour where the person means, and the plugin's tests still pass (or any remaining limits are stated)."
+  },
+  "plan": [
+    {
+      "title": "Find where the panel's background colour is painted",
+      "status": "done",
+      "why": "Section content areas, section headers and atlas pages painted #1E2326 / #2D353B"
+    },
+    {
+      "title": "Ask which background the person means",
+      "status": "done",
+      "why": "They chose: panel follows Krita's background, HUD and dialogs keep their fill"
+    },
+    {
+      "title": "Remove the background colour",
+      "status": "done",
+      "why": "Sections, headers, both atlas pages and the cube header strip now show Krita's background; controls, HUD popup and dialogs keep their fill"
+    },
+    {
+      "title": "Run the plugin's own checks",
+      "status": "done",
+      "why": "just test (scripts/run_checks.py) all PASS after installing missing numpy; rebuild_check build passes"
+    },
+    {
+      "title": "Summarise and hand off",
+      "status": "done",
+      "why": "Plain-words answer + handoff note written"
+    }
+  ],
+  "hypotheses": [],
+  "findings": [],
+  "handoff": "WHERE: Person asked to remove the panel's hard-coded dark background. They chose (earlier turn): panel follows Krita's background; HUD popup and dialogs keep their fill. Change is DONE in the working tree: ui/components/color_widgets.py (CollapsibleSection content area -> transparent; header paintEvent no longer fills #1E2326), ui/color_atlas.py (both page setStyleSheet -> transparent; _BG constant kept, still used for text-on-accent), ldt_cube_widget.py (header strip -> transparent, border-bottom kept).\n\nNEXT: Ask the person to reload the plugin in Krita and eyeball it (unk_bb96a2430e1ee3a6), especially on a light theme (unk_35dd69b00a016059). If they want MORE removed (scrollbar tracks #2D353B in xen_hue.py ~line 661, material pager fill, balance strip backing) that is a deliberate next step; controls were intentionally kept filled.\n\nTRAPS:\n- hud_insert.py is a superseded paste-in snippet; it used to fail compileall (class-level indent at module level). It is now wrapped in class _HudSnippet so it compiles; never import it — the live HUD code is in xen_hue.py ZenDocker (newer, ToolTip-based).\n- The chroma audit needs numpy; it was missing in this env and was pip-installed. If checks fail with ModuleNotFoundError, install numpy again.\n- Craft's evidence ledger has no records for this source project (no target can be opened by the builder; the plugin runs only inside the Krita GUI). Findings cannot cite ev_ ids here; the journal and git diff are the record.\n- pytest is not installed in this env; rebuild_check 'own-tests' shows 'No tests ran' — the authoritative suite is python3 scripts/run_checks.py (just test), which passes.\n- Person's repo: changes are uncommitted on branch ldt-cube; do not commit unless asked.",
+  "updated": "2026-11-13T06:58:41Z"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "unk_bb96a2430e1ee3a6",
+  "revision": 1,
+  "question": "What does the transparent panel actually look like inside running Krita? The build compiles and all standalone checks pass, but no check here can render the docker.",
+  "severity": "medium",
+  "domain": "general",
+  "status": "open",
+  "probes": [
+    "Ask the person to reload the plugin in Krita (or capture the docker with Krita's screenshot tool) and compare: sections, headers, colour-atlas pages and the LDT Cube header strip should show Krita's background behind them, while buttons, sliders, inputs, the HUD popup and dialogs keep their own fill."
+  ],
+  "evidence_for": [],
+  "evidence_against": []
+}

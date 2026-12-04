@@ -6,10 +6,7 @@ OKLCH gradient in valid region, boundary markers, animated transitions.
 
 import math
 
-try:
-    from PyQt6.QtGui import QColor
-except ImportError:
-    from PyQt5.QtGui import QColor
+from PyQt6.QtGui import QColor
 
 from ._bounded_slider import _BoundedSliderBase
 from ...compute.color_kernel import oklch_to_rgb_clipped, gamut_max_chroma

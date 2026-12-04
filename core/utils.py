@@ -1,9 +1,5 @@
-try:
-    from PyQt6.QtGui import QColor
-    from PyQt6.QtWidgets import QLayout
-except ImportError:
-    from PyQt5.QtGui import QColor
-    from PyQt5.QtWidgets import QLayout
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QLayout
 
 import time
 from krita import ManagedColor, Canvas
@@ -29,21 +25,31 @@ class Light():
     def intensity(self, intensity: float):
         self.__intensity = max(0.0, min(1.0, intensity))
 
-# https://gist.github.com/kylebebak/ee67befc156831b3bbaa88fb197487b0
-# TODO: debounce severs link to class instance
 def debounce(s):
-    """Decorator ensures function that can only be called once every `s` seconds.
-    """
-    def decorate(f):
-        t = None
+    """Decorator ensures function or method can only be called once every `s` seconds."""
+    import functools
+    import weakref
 
+    def decorate(f):
+        last_global = None
+        last_by_instance = weakref.WeakKeyDictionary()
+
+        @functools.wraps(f)
         def wrapped(*args, **kwargs):
-            nonlocal t
-            t_ = time.time()
-            if t is None or t_ - t >= s:
-                result = f(*args, **kwargs)
-                t = time.time()
-                return result
+            nonlocal last_global
+            now = time.time()
+            if args and hasattr(args[0], "__dict__"):
+                inst = args[0]
+                prev = last_by_instance.get(inst)
+                if prev is None or now - prev >= s:
+                    result = f(*args, **kwargs)
+                    last_by_instance[inst] = time.time()
+                    return result
+            else:
+                if last_global is None or now - last_global >= s:
+                    result = f(*args, **kwargs)
+                    last_global = time.time()
+                    return result
         return wrapped
     return decorate
 

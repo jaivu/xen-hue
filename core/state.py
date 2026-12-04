@@ -3,10 +3,7 @@ Core application state management Layer.
 Handles properties, local colors, settings persistence, and import/export.
 """
 
-try:
-    from PyQt6.QtGui import QColor
-except ImportError:
-    from PyQt5.QtGui import QColor
+from PyQt6.QtGui import QColor
 
 from krita import Krita, DockWidget, ManagedColor, Canvas
 from .utils import (
@@ -991,191 +988,218 @@ class ApplicationState:
         except Exception:
             pass
 
+    # ── Settings read helpers (per-key guards; finding #2 / #6) ────────────────
+    def _warn_setting(self, msg):
+        try:
+            from .debug import debug_log
+            debug_log("[STATE LOAD WARN]", msg)
+        except Exception:
+            pass
+
+    def _read_str(self, k, key, default="", maxlen=4096):
+        try:
+            v = k.readSetting(SETTINGS_KEY, key, default)
+            if not isinstance(v, str):
+                v = str(v)
+            if len(v) > maxlen:
+                v = v[:maxlen]
+            return v
+        except Exception:
+            self._warn_setting(f"failed to read str {key}; using default")
+            return default
+
+    def _read_float(self, k, key, default, lo=None, hi=None):
+        try:
+            v = float(k.readSetting(SETTINGS_KEY, key, str(default)))
+            if not math.isfinite(v):
+                raise ValueError("non-finite")
+            if lo is not None and v < lo:
+                v = lo
+            if hi is not None and v > hi:
+                v = hi
+            return v
+        except Exception:
+            self._warn_setting(f"failed to read float {key}; using default {default}")
+            return default
+
+    def _read_int(self, k, key, default, lo=None, hi=None):
+        try:
+            v = int(float(k.readSetting(SETTINGS_KEY, key, str(default))))
+            if lo is not None and v < lo:
+                v = lo
+            if hi is not None and v > hi:
+                v = hi
+            return v
+        except Exception:
+            self._warn_setting(f"failed to read int {key}; using default {default}")
+            return default
+
     def load_settings(self):
         k = self.__krita_instance
+        # Per-key guards: one bad value must not abort the rest of loading.
+        dl = self.default_light_color
+        da = self.default_ambient_color
+        kr = self._read_float(k, "key_r", dl.redF(), 0.0, 1.0)
+        kg = self._read_float(k, "key_g", dl.greenF(), 0.0, 1.0)
+        kb = self._read_float(k, "key_b", dl.blueF(), 0.0, 1.0)
+        key_i = self._read_float(k, "key_i", 0.70, 0.0, 1.0)
+        ar = self._read_float(k, "amb_r", da.redF(), 0.0, 1.0)
+        ag = self._read_float(k, "amb_g", da.greenF(), 0.0, 1.0)
+        ab = self._read_float(k, "amb_b", da.blueF(), 0.0, 1.0)
+        amb_i = self._read_float(k, "amb_i", 0.20, 0.0, 1.0)
+        self.bounce_intensity = self._read_float(k, "rim_i_v1", 0.0, 0.0, 1.0)
+        gr = self._read_float(k, "rim_r_v1", self.default_ground_color.redF(), 0.0, 1.0)
+        gg = self._read_float(k, "rim_g_v1", self.default_ground_color.greenF(), 0.0, 1.0)
+        gb = self._read_float(k, "rim_b_v1", self.default_ground_color.blueF(), 0.0, 1.0)
+        self.__exposure_ev = self._read_float(k, "exposure_ev", 2.32, -6.0, 6.0)
+        self.__ior = self._read_float(k, "ior", 1.5, 1.0, 2.5)
+        _tm = self._read_str(k, "tonemap_mode", "reinhard", 32)
+        self.__tonemap_mode = _tm if _tm in ("reinhard", "reinhard_lum", "aces") else "reinhard"
+        self.__light_temp_k = self._read_float(k, "light_temp_k", 5500.0, 1000.0, 20000.0)
+        self.__light_tint = self._read_float(k, "light_tint", 0.0, -1.0, 1.0)
+        self.__surface_roughness = self._read_float(k, "roughness", 0.5, 0.0, 1.0)
+        self.__metallic = self._read_float(k, "metallic", 0.0, 0.0, 1.0)
+        self.__hue_journey_settings = self._read_str(k, "hue_journey", "{}", 4096)
+        self.__hue_shift_amount = self._read_float(k, "hue_shift_amt", 0.35, -1.0, 1.0)
+        self.__hue_shift_warmth = self._read_float(k, "hue_shift_warm", -0.2, -1.0, 1.0)
+        self.__hue_shift_grid_mode = self._read_int(k, "hue_shift_grid_mode", 0, 0, 3)
+        self.__subsurface_scattering = self._read_float(k, "sss", 0.0, 0.0, 1.0)
+        self.__ao_factor = self._read_float(k, "ao", 0.40, 0.0, 1.0)
+        self.__atmospheric_depth = self._read_float(k, "atmospheric_depth", 0.0, 0.0, 1.0)
+        self.__kl_mode = self._read_str(k, "kl_mode", "local", 32)
+        self.__shadow_chroma_compression = self._read_float(k, "shadow_chroma_comp", 1.0, 0.0, 2.0)
+        self.__highlight_expansion = self._read_float(k, "highlight_exp", 1.0, 0.0, 2.0)
+        self.__value_range_mode = self._read_str(k, "value_range_mode", "off", 16)
+        if self.__value_range_mode not in ("off", "auto"):
+            self.__value_range_mode = "off"
+        self.__value_colorize_enabled = self._read_str(k, "value_colorize_enabled", "0", 8) == "1"
+        self.__value_colorize_sensitivity = self._read_int(k, "value_colorize_sensitivity_v2", 0, 0, 100)
+        self.__value_colorize_layer_below = self._read_str(k, "value_colorize_layer_below", "0", 8) == "1"
+
+        # Load material library state
+        loaded_cat = self._read_str(k, "active_category", "", 64)
+        if loaded_cat and loaded_cat in MATERIAL_LIBRARY:
+            self.__active_category = loaded_cat
+            max_idx = len(MATERIAL_LIBRARY[loaded_cat]) - 1
+            self.__active_material_index = min(
+                self._read_int(k, "active_material_index", 0, 0, max(0, max_idx)),
+                max_idx
+            )
+        else:
+            self._migrate_legacy_preset()
+
+        # Load material v2 state
         try:
-            dl = self.default_light_color
-            da = self.default_ambient_color
-            kr    = float(k.readSetting(SETTINGS_KEY, "key_r", str(dl.redF())))
-            kg    = float(k.readSetting(SETTINGS_KEY, "key_g", str(dl.greenF())))
-            kb    = float(k.readSetting(SETTINGS_KEY, "key_b", str(dl.blueF())))
-            key_i = float(k.readSetting(SETTINGS_KEY, "key_i", "0.70"))
-            ar    = float(k.readSetting(SETTINGS_KEY, "amb_r", str(da.redF())))
-            ag    = float(k.readSetting(SETTINGS_KEY, "amb_g", str(da.greenF())))
-            ab    = float(k.readSetting(SETTINGS_KEY, "amb_b", str(da.blueF())))
-            amb_i = float(k.readSetting(SETTINGS_KEY, "amb_i", "0.20"))
-            self.bounce_intensity = float(k.readSetting(SETTINGS_KEY, "rim_i_v1", "0.0"))
-            gr = float(k.readSetting(SETTINGS_KEY, "rim_r_v1", str(self.default_ground_color.redF())))
-            gg = float(k.readSetting(SETTINGS_KEY, "rim_g_v1", str(self.default_ground_color.greenF())))
-            gb = float(k.readSetting(SETTINGS_KEY, "rim_b_v1", str(self.default_ground_color.blueF())))
-            self.__exposure_ev = max(-6.0, min(6.0, float(k.readSetting(SETTINGS_KEY, "exposure_ev", "2.32"))))
-            self.__ior = max(1.0, min(2.5, float(k.readSetting(SETTINGS_KEY, "ior", "1.5"))))
-            _tm = k.readSetting(SETTINGS_KEY, "tonemap_mode", "reinhard")
-            self.__tonemap_mode = _tm if _tm in ("reinhard", "reinhard_lum", "aces") else "reinhard"
-            self.__light_temp_k = max(1000.0, min(20000.0, float(k.readSetting(SETTINGS_KEY, "light_temp_k", "5500.0"))))
-            self.__light_tint = max(-1.0, min(1.0, float(k.readSetting(SETTINGS_KEY, "light_tint", "0.0"))))
-            self.__surface_roughness = float(k.readSetting(SETTINGS_KEY, "roughness", "0.5"))
-            self.__metallic = float(k.readSetting(SETTINGS_KEY, "metallic", "0.0"))
-            self.__hue_journey_settings = k.readSetting(SETTINGS_KEY, "hue_journey", "{}")
-            self.__hue_shift_amount = float(k.readSetting(SETTINGS_KEY, "hue_shift_amt", "0.35"))
-            self.__hue_shift_warmth = float(k.readSetting(SETTINGS_KEY, "hue_shift_warm", "-0.2"))
-            self.__hue_shift_grid_mode = int(k.readSetting(SETTINGS_KEY, "hue_shift_grid_mode", "0"))
-            self.__subsurface_scattering = float(k.readSetting(SETTINGS_KEY, "sss", "0.0"))
-            self.__ao_factor = float(k.readSetting(SETTINGS_KEY, "ao", "0.40"))
-            self.__atmospheric_depth = max(0.0, min(1.0, float(k.readSetting(SETTINGS_KEY, "atmospheric_depth", "0.0"))))
-            self.__kl_mode = k.readSetting(SETTINGS_KEY, "kl_mode", "local")
-            self.__shadow_chroma_compression = float(k.readSetting(SETTINGS_KEY, "shadow_chroma_comp", "1.0"))
-            self.__highlight_expansion = float(k.readSetting(SETTINGS_KEY, "highlight_exp", "1.0"))
-            self.__value_range_mode = k.readSetting(SETTINGS_KEY, "value_range_mode", "off")
-            if self.__value_range_mode not in ("off", "auto"):
-                self.__value_range_mode = "off"
-            self.__value_colorize_enabled = k.readSetting(SETTINGS_KEY, "value_colorize_enabled", "0") == "1"
-            self.__value_colorize_sensitivity = max(0, min(100, int(k.readSetting(SETTINGS_KEY, "value_colorize_sensitivity_v2", "0"))))
-            self.__value_colorize_layer_below = k.readSetting(SETTINGS_KEY, "value_colorize_layer_below", "0") == "1"
+            favs = json.loads(self._read_str(k, "favorite_materials", "[]", 4096))
+            self.__favorite_materials = set(favs) if isinstance(favs, list) else set()
+        except Exception:
+            self.__favorite_materials = set()
+        try:
+            recs = json.loads(self._read_str(k, "recent_materials", "[]", 4096))
+            self.__recent_materials = deque(recs, maxlen=10) if isinstance(recs, list) else deque(maxlen=10)
+        except Exception:
+            self.__recent_materials = deque(maxlen=10)
+        try:
+            lmpc = json.loads(self._read_str(k, "last_material_per_category", "{}", 4096))
+            self.__last_material_per_category = lmpc if isinstance(lmpc, dict) else {}
+        except Exception:
+            self.__last_material_per_category = {}
 
-            # Load material library state
-            loaded_cat = k.readSetting(SETTINGS_KEY, "active_category", "")
-            if loaded_cat and loaded_cat in MATERIAL_LIBRARY:
-                self.__active_category = loaded_cat
-                max_idx = len(MATERIAL_LIBRARY[loaded_cat]) - 1
-                self.__active_material_index = min(
-                    int(k.readSetting(SETTINGS_KEY, "active_material_index", "0")),
-                    max_idx
-                )
-            else:
-                self._migrate_legacy_preset()
+        self.__main_light = Light(
+            q_to_managed_color(self.canvas, QColor.fromRgbF(kr, kg, kb)), key_i
+        )
+        self.__ambient_light = Light(
+            q_to_managed_color(self.canvas, QColor.fromRgbF(ar, ag, ab)), amb_i
+        )
+        self.__ground_color = q_to_managed_color(
+            self.canvas, QColor.fromRgbF(gr, gg, gb)
+        )
 
-            # Load material v2 state
+        # Load shortcuts
+        def _sc(key, default):
+            v = self._read_str(k, key, default, 64)
+            return v if (isinstance(v, str) and v.strip()) else default
+
+        self.__shortcut_lock = _sc("shortcut_lock", "Ctrl+L")
+        self.__shortcut_bind = _sc("shortcut_bind", "Ctrl+B")
+        self.__shortcut_clear_bind = _sc("shortcut_clear_bind", "Ctrl+Shift+B")
+        self.__shortcut_add_local = _sc("shortcut_add_local", "Ctrl+P")
+        self.__shortcut_automix = _sc("shortcut_automix", "Ctrl+M")
+        self.__shortcut_automix_smudge = _sc("shortcut_automix_smudge", "Ctrl+Shift+M")
+        self.__shortcut_value_colorize = _sc("shortcut_value_colorize", "Ctrl+Shift+V")
+        self.__shortcut_hud = _sc("shortcut_hud", "Ctrl+Shift+H")
+
+        # Load UI state
+        self.__contrast = self._read_float(k, "contrast", 1.0, 0.0, 10.0)
+        vr_min = self._read_float(k, "value_range_min", 0.0, 0.0, 1.0)
+        vr_max = self._read_float(k, "value_range_max", 1.0, 0.0, 1.0)
+        self.__value_range = (vr_min, vr_max)
+        self.__active_local_idx = self._read_int(k, "active_local_idx", -1, -1, MAX_LOCAL_COLORS)
+        # Always start with auto-mix OFF regardless of saved state
+        self.__auto_mix_mode = "off"
+        self.__auto_mix_radius = self._read_int(k, "auto_mix_radius", 0, 0, 1000)
+        loaded_quality = self._read_str(k, "auto_mix_quality", "medium", 16)
+        if loaded_quality in ("low", "medium", "high", "ultra"):
+            self.__auto_mix_quality = loaded_quality
+        self.__auto_mix_strength = self._read_int(k, "auto_mix_strength", 100, 0, 100)
+        self.__auto_mix_auto_radius = self._read_str(k, "auto_mix_auto_radius", "False", 8) == "True"
+
+        # Load local colors using Krita's settings API (Flatpak-safe)
+        local_colors_count = self._read_int(k, "local_colors_count", 0, 0, MAX_LOCAL_COLORS)
+        self.__local_colors.clear()
+        for idx in range(local_colors_count):
             try:
-                favs = json.loads(k.readSetting(SETTINGS_KEY, "favorite_materials", "[]"))
-                self.__favorite_materials = set(favs)
-            except Exception:
-                self.__favorite_materials = set()
-            try:
-                recs = json.loads(k.readSetting(SETTINGS_KEY, "recent_materials", "[]"))
-                self.__recent_materials = deque(recs, maxlen=10)
-            except Exception:
-                self.__recent_materials = deque(maxlen=10)
-            try:
-                self.__last_material_per_category = json.loads(
-                    k.readSetting(SETTINGS_KEY, "last_material_per_category", "{}"))
-            except Exception:
-                self.__last_material_per_category = {}
-
-            self.__main_light = Light(
-                q_to_managed_color(self.canvas, QColor.fromRgbF(kr, kg, kb)), key_i
-            )
-            self.__ambient_light = Light(
-                q_to_managed_color(self.canvas, QColor.fromRgbF(ar, ag, ab)), amb_i
-            )
-            self.__ground_color = q_to_managed_color(
-                self.canvas, QColor.fromRgbF(gr, gg, gb)
-            )
-
-            # Load shortcuts
-            loaded_lock = k.readSetting(SETTINGS_KEY, "shortcut_lock", "Ctrl+L")
-            loaded_bind = k.readSetting(SETTINGS_KEY, "shortcut_bind", "Ctrl+B")
-            loaded_clear = k.readSetting(SETTINGS_KEY, "shortcut_clear_bind", "Ctrl+Shift+B")
-            loaded_add = k.readSetting(SETTINGS_KEY, "shortcut_add_local", "Ctrl+P")
-
-            if loaded_lock and loaded_lock.strip():
-                self.__shortcut_lock = loaded_lock
-            if loaded_bind and loaded_bind.strip():
-                self.__shortcut_bind = loaded_bind
-            if loaded_clear and loaded_clear.strip():
-                self.__shortcut_clear_bind = loaded_clear
-            if loaded_add and loaded_add.strip():
-                self.__shortcut_add_local = loaded_add
-
-            loaded_automix = k.readSetting(SETTINGS_KEY, "shortcut_automix", "Ctrl+M")
-            if loaded_automix and loaded_automix.strip():
-                self.__shortcut_automix = loaded_automix
-            loaded_am_smudge = k.readSetting(SETTINGS_KEY, "shortcut_automix_smudge", "Ctrl+Shift+M")
-            if loaded_am_smudge and loaded_am_smudge.strip():
-                self.__shortcut_automix_smudge = loaded_am_smudge
-            loaded_vc = k.readSetting(SETTINGS_KEY, "shortcut_value_colorize", "Ctrl+Shift+V")
-            if loaded_vc and loaded_vc.strip():
-                self.__shortcut_value_colorize = loaded_vc
-            loaded_hud = k.readSetting(SETTINGS_KEY, "shortcut_hud", "Ctrl+Shift+H")
-            if loaded_hud and loaded_hud.strip():
-                self.__shortcut_hud = loaded_hud
-
-            # Load UI state
-            self.__contrast = float(k.readSetting(SETTINGS_KEY, "contrast", "1.0"))
-            vr_min = float(k.readSetting(SETTINGS_KEY, "value_range_min", "0.0"))
-            vr_max = float(k.readSetting(SETTINGS_KEY, "value_range_max", "1.0"))
-            self.__value_range = (vr_min, vr_max)
-            self.__active_local_idx = int(k.readSetting(SETTINGS_KEY, "active_local_idx", "-1"))
-            # Always start with auto-mix OFF regardless of saved state
-            self.__auto_mix_mode = "off"
-            self.__auto_mix_radius = int(k.readSetting(SETTINGS_KEY, "auto_mix_radius", "0"))
-            loaded_quality = k.readSetting(SETTINGS_KEY, "auto_mix_quality", "medium")
-            if loaded_quality in ("low", "medium", "high", "ultra"):
-                self.__auto_mix_quality = loaded_quality
-            self.__auto_mix_strength = int(k.readSetting(SETTINGS_KEY, "auto_mix_strength", "100"))
-            self.__auto_mix_auto_radius = k.readSetting(SETTINGS_KEY, "auto_mix_auto_radius", "False") == "True"
-
-            # Load local colors using Krita's settings API (Flatpak-safe)
-            local_colors_count = int(k.readSetting(SETTINGS_KEY, "local_colors_count", "0"))
-            self.__local_colors.clear()
-            for idx in range(local_colors_count):
-                try:
-                    r = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_r", "0.5"))
-                    g = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_g", "0.5"))
-                    b = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_b", "0.5"))
-                    a = float(k.readSetting(SETTINGS_KEY, f"local_color_{idx}_a", "1.0"))
-                    raw_rgba = (r, g, b, a)
-                    saved_hex = _fmt_rgba(raw_rgba)
-                    oklch = None
-                    oklch_str = k.readSetting(SETTINGS_KEY, f"local_color_{idx}_oklch", "")
-                    if oklch_str and oklch_str.strip():
-                        try:
-                            oklch = tuple(json.loads(oklch_str))
-                        except Exception:
-                            oklch = None
-                    if oklch is not None and oklch_to_rgb is not None:
-                        try:
-                            # oklch is stored as (L, hue_rad, chroma) — the kernel
-                            # wants (L, C, h), so pass C=oklch[2], h=oklch[1].
-                            rr, gg, bb = oklch_to_rgb(oklch[0], oklch[2], oklch[1])
-                            raw_rgba = (rr, gg, bb, a)
-                        except Exception:
-                            pass
+                r = self._read_float(k, f"local_color_{idx}_r", 0.5, 0.0, 1.0)
+                g = self._read_float(k, f"local_color_{idx}_g", 0.5, 0.0, 1.0)
+                b = self._read_float(k, f"local_color_{idx}_b", 0.5, 0.0, 1.0)
+                a = self._read_float(k, f"local_color_{idx}_a", 1.0, 0.0, 1.0)
+                raw_rgba = (r, g, b, a)
+                saved_hex = _fmt_rgba(raw_rgba)
+                oklch = None
+                oklch_str = self._read_str(k, f"local_color_{idx}_oklch", "", 4096)
+                if oklch_str and oklch_str.strip():
                     try:
-                        from .debug import debug_log
-                        debug_log(
-                            "[STATE LOAD]", idx, "saved_hex=", saved_hex,
-                            "healed_hex=", _fmt_rgba(raw_rgba),
-                            "oklch=", oklch is not None,
+                        oklch = tuple(json.loads(oklch_str))
+                    except Exception:
+                        oklch = None
+                if oklch is not None and oklch_to_rgb is not None:
+                    try:
+                        rr, gg, bb = oklch_to_rgb(oklch[0], oklch[2], oklch[1])
+                        raw_rgba = (rr, gg, bb, a)
+                    except Exception:
+                        pass
+                try:
+                    from .debug import debug_log
+                    debug_log(
+                        "[STATE LOAD]", idx, "saved_hex=", saved_hex,
+                        "healed_hex=", _fmt_rgba(raw_rgba),
+                        "oklch=", oklch is not None,
+                    )
+                except Exception:
+                    pass
+                managed_color = None
+                canvas = self.canvas
+                if canvas is not None:
+                    try:
+                        managed_color = q_to_managed_color(
+                            canvas, QColor.fromRgbF(raw_rgba[0], raw_rgba[1], raw_rgba[2], raw_rgba[3])
                         )
                     except Exception:
                         pass
-                    managed_color = None
-                    canvas = self.canvas
-                    if canvas is not None:
-                        try:
-                            managed_color = q_to_managed_color(
-                                canvas, QColor.fromRgbF(raw_rgba[0], raw_rgba[1], raw_rgba[2], raw_rgba[3])
-                            )
-                        except Exception:
-                            pass
-                    binding = None
-                    binding_str = k.readSetting(SETTINGS_KEY, f"local_color_{idx}_binding", "")
-                    if binding_str and binding_str.strip():
-                        try:
-                            binding_dict = json.loads(binding_str)
-                            binding = MaterialProfile.from_dict(binding_dict)
-                        except Exception:
-                            pass
-                    slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba, oklch=oklch)
-                    self.__local_colors.append(slot)
-                    profile_str = k.readSetting(SETTINGS_KEY, f"local_color_{idx}_profile", "")
-                    self.__slot_profiles[idx] = profile_str
-                except Exception:
-                    pass
-
-        except Exception:
-            pass
+                binding = None
+                binding_str = self._read_str(k, f"local_color_{idx}_binding", "", 4096)
+                if binding_str and binding_str.strip():
+                    try:
+                        binding_dict = json.loads(binding_str)
+                        binding = MaterialProfile.from_dict(binding_dict)
+                    except Exception:
+                        pass
+                slot = LocalColorSlot(managed_color, binding, raw_rgba=raw_rgba, oklch=oklch)
+                self.__local_colors.append(slot)
+                profile_str = self._read_str(k, f"local_color_{idx}_profile", "", 256)
+                self.__slot_profiles[idx] = profile_str
+            except Exception:
+                pass
 
     # ── Export/Import ──────────────────────────────────────────────────────────
 
@@ -1220,7 +1244,11 @@ class ApplicationState:
 
     def import_local_colors(self, file_path: str, replace: bool = False) -> tuple:
         """Validate/stage an import before committing; failure preserves locals."""
+        MAX_IMPORT_BYTES = 1_048_576
         try:
+            import os as _os
+            if _os.path.getsize(file_path) > MAX_IMPORT_BYTES:
+                return False, 0, "Import file too large (max 1 MiB)"
             with open(file_path, 'r') as f:
                 import_data = json.load(f)
             if not isinstance(import_data, dict) or import_data.get("type") != "xen_hue_local_colors":
@@ -1232,6 +1260,8 @@ class ApplicationState:
             staged = []
             skipped = 0
             for item in local_data:
+                if len(staged) >= capacity:
+                    return False, 0, "Import exceeds the maximum of 24 local colors"
                 try:
                     color_dict = item["color"]
                     raw_rgba = tuple(float(color_dict[key]) for key in ("r", "g", "b")) + (float(color_dict.get("a", 1.0)),)

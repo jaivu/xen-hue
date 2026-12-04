@@ -5,38 +5,21 @@ Everforest Dark Medium theme.
 
 from typing import Optional
 
-try:
-    from PyQt6.QtCore import Qt, pyqtSignal, QTimer
-    from PyQt6.QtWidgets import (
-        QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-        QLineEdit, QPushButton, QLabel, QScrollArea,
-        QStackedWidget, QSizePolicy, QFrame,
-    )
-    from PyQt6.QtGui import QColor, QFont, QIcon, QPixmap, QPainter, QGuiApplication
-    from PyQt6.QtCore import QMimeData
-    _Qt_ScrollAlwaysOff = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-    _Qt_AlignLeft = Qt.AlignmentFlag.AlignLeft
-    _Qt_AlignCenter = Qt.AlignmentFlag.AlignCenter
-    _QFont_Bold = QFont.Weight.Bold
-    _QSizePolicy_Ignored = QSizePolicy.Policy.Ignored
-    _QSizePolicy_Fixed = QSizePolicy.Policy.Fixed
-    _QSizePolicy_Expanding = QSizePolicy.Policy.Expanding
-except ImportError:
-    from PyQt5.QtCore import Qt, pyqtSignal, QTimer
-    from PyQt5.QtWidgets import (
-        QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-        QLineEdit, QPushButton, QLabel, QScrollArea,
-        QStackedWidget, QSizePolicy, QFrame,
-    )
-    from PyQt5.QtGui import QColor, QFont, QIcon, QPixmap, QPainter, QGuiApplication
-    from PyQt5.QtCore import QMimeData
-    _Qt_ScrollAlwaysOff = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-    _Qt_AlignLeft = Qt.AlignmentFlag.AlignLeft
-    _Qt_AlignCenter = Qt.AlignmentFlag.AlignCenter
-    _QFont_Bold = QFont.Weight.Bold
-    _QSizePolicy_Ignored = QSizePolicy.Ignored
-    _QSizePolicy_Fixed = QSizePolicy.Fixed
-    _QSizePolicy_Expanding = QSizePolicy.Expanding
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QLineEdit, QPushButton, QLabel, QScrollArea,
+    QStackedWidget, QSizePolicy, QFrame,
+)
+from PyQt6.QtGui import QColor, QFont, QIcon, QPixmap, QPainter, QGuiApplication
+from PyQt6.QtCore import QMimeData
+_Qt_ScrollAlwaysOff = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+_Qt_AlignLeft = Qt.AlignmentFlag.AlignLeft
+_Qt_AlignCenter = Qt.AlignmentFlag.AlignCenter
+_QFont_Bold = QFont.Weight.Bold
+_QSizePolicy_Ignored = QSizePolicy.Policy.Ignored
+_QSizePolicy_Fixed = QSizePolicy.Policy.Fixed
+_QSizePolicy_Expanding = QSizePolicy.Policy.Expanding
 
 from ..compute.wada_sanzo import ATLAS, HUE_GROUPS, search, get_hue_range, get_by_hex, get_palettes
 
@@ -139,7 +122,7 @@ class AtlasGridPage(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setStyleSheet(f"background: {_BG};")
+        self.setStyleSheet("background: transparent;")
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(6, 6, 6, 6)
         self._layout.setSpacing(6)
@@ -280,7 +263,7 @@ class DetailPage(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setStyleSheet(f"background: {_BG};")
+        self.setStyleSheet("background: transparent;")
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(8, 8, 8, 8)
         self._layout.setSpacing(8)

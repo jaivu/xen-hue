@@ -1,11 +1,6 @@
-try:
-    from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QSize, QTimer
-    from PyQt6.QtGui import QPainter, QColor, QBrush, QFont
-    from PyQt6.QtWidgets import QWidget, QHBoxLayout, QLabel
-except ImportError:
-    from PyQt5.QtCore import Qt, pyqtSignal, QRectF, QSize, QTimer
-    from PyQt5.QtGui import QPainter, QColor, QBrush, QFont
-    from PyQt5.QtWidgets import QWidget, QHBoxLayout, QLabel
+from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QSize, QTimer
+from PyQt6.QtGui import QPainter, QColor, QBrush, QFont
+from PyQt6.QtWidgets import QWidget, QHBoxLayout, QLabel
 
 
 def _out_cubic(t):

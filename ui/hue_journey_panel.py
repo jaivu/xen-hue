@@ -3,14 +3,9 @@ import json
 import math
 from dataclasses import fields, replace
 
-try:
-    from PyQt6.QtWidgets import QHBoxLayout, QLabel, QCheckBox, QColorDialog, QPushButton
-    from PyQt6.QtGui import QColor
-    from PyQt6.QtCore import pyqtSignal
-except ImportError:
-    from PyQt5.QtWidgets import QHBoxLayout, QLabel, QCheckBox, QColorDialog, QPushButton
-    from PyQt5.QtGui import QColor
-    from PyQt5.QtCore import pyqtSignal
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QCheckBox, QColorDialog, QPushButton
+from PyQt6.QtGui import QColor
+from PyQt6.QtCore import pyqtSignal
 
 from .components.color_widgets import CollapsibleSection, ColorBtn
 from .components.parameter_slider import ParameterSlider

@@ -1,19 +1,10 @@
-try:
-    from PyQt6.QtWidgets import (
-        QDialogButtonBox, QLabel, QVBoxLayout, QHBoxLayout,
-        QWidget, QLineEdit, QPushButton, QTabWidget,
-        QFrame, QFileDialog, QMessageBox
-    )
-    from PyQt6.QtGui import QKeySequence
-    from PyQt6.QtCore import Qt, QTimer
-except ImportError:
-    from PyQt5.QtWidgets import (
-        QDialogButtonBox, QLabel, QVBoxLayout, QHBoxLayout,
-        QWidget, QLineEdit, QPushButton, QTabWidget,
-        QFrame, QFileDialog, QMessageBox
-    )
-    from PyQt5.QtGui import QKeySequence
-    from PyQt5.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import (
+    QDialogButtonBox, QLabel, QVBoxLayout, QHBoxLayout,
+    QWidget, QLineEdit, QPushButton, QTabWidget,
+    QFrame, QFileDialog, QMessageBox
+)
+from PyQt6.QtGui import QKeySequence
+from PyQt6.QtCore import Qt, QTimer
 
 import json
 import os
@@ -540,8 +531,21 @@ class AppSettingsUI(object):
             )
 
             if file_path:
+                import os as _os
+                MAX_IMPORT_BYTES = 1_048_576
+                try:
+                    if _os.path.getsize(file_path) > MAX_IMPORT_BYTES:
+                        QMessageBox.warning(self.main_dialog, "Import Failed", "Settings file too large (max 1 MiB).")
+                        return
+                except OSError:
+                    QMessageBox.warning(self.main_dialog, "Import Failed", "Cannot read settings file.")
+                    return
                 with open(file_path, 'r') as f:
                     settings = json.load(f)
+
+                if not isinstance(settings, dict):
+                    QMessageBox.warning(self.main_dialog, "Import Failed", "Invalid settings file.")
+                    return
 
                 reply = QMessageBox.question(
                     self.main_dialog,
@@ -553,17 +557,83 @@ class AppSettingsUI(object):
                 if reply == QMessageBox.StandardButton.Yes:
                     k = self.app.krita_instance
 
+                    SHORTCUT_KEYS = {
+                        "shortcut_lock", "shortcut_bind", "shortcut_clear_bind",
+                        "shortcut_add_local", "shortcut_automix", "shortcut_automix_smudge",
+                        "shortcut_value_colorize", "shortcut_hud",
+                    }
+                    LIGHTING_KEYS = {
+                        "key_r", "key_g", "key_b", "key_i",
+                        "amb_r", "amb_g", "amb_b", "amb_i",
+                    }
+                    MATERIAL_KEYS = {"roughness", "metallic", "sss", "ao"}
+
+                    LIGHTING_RANGES = {
+                        "key_r": (0.0, 1.0), "key_g": (0.0, 1.0), "key_b": (0.0, 1.0),
+                        "key_i": (0.0, 1.0), "amb_r": (0.0, 1.0), "amb_g": (0.0, 1.0),
+                        "amb_b": (0.0, 1.0), "amb_i": (0.0, 1.0),
+                    }
+                    MATERIAL_RANGES = {
+                        "roughness": (0.0, 1.0), "metallic": (0.0, 1.0),
+                        "sss": (0.0, 1.0), "ao": (0.0, 1.0),
+                    }
+
+                    def _is_valid_shortcut(v):
+                        if not isinstance(v, str) or not v.strip():
+                            return False
+                        try:
+                            from PyQt6.QtGui import QKeySequence
+                        except Exception:
+                            from PyQt5.QtGui import QKeySequence
+                        try:
+                            return not QKeySequence(v).isEmpty()
+                        except Exception:
+                            return False
+
+                    def _as_finite_float(v, lo, hi):
+                        try:
+                            f = float(v)
+                        except (ValueError, TypeError, OverflowError):
+                            return None
+                        import math
+                        if not math.isfinite(f):
+                            return None
+                        if f < lo:
+                            f = lo
+                        if f > hi:
+                            f = hi
+                        return f
+
                     shortcuts = settings.get("shortcuts", {})
-                    for key, value in shortcuts.items():
-                        k.writeSetting(SETTINGS_KEY, key, value)
+                    if isinstance(shortcuts, dict):
+                        for key, value in shortcuts.items():
+                            if key not in SHORTCUT_KEYS:
+                                continue
+                            if not _is_valid_shortcut(value):
+                                continue
+                            k.writeSetting(SETTINGS_KEY, key, str(value).strip())
 
                     lighting = settings.get("lighting", {})
-                    for key, value in lighting.items():
-                        k.writeSetting(SETTINGS_KEY, key, value)
+                    if isinstance(lighting, dict):
+                        for key, value in lighting.items():
+                            if key not in LIGHTING_KEYS:
+                                continue
+                            lo, hi = LIGHTING_RANGES.get(key, (float("-inf"), float("inf")))
+                            fv = _as_finite_float(value, lo, hi)
+                            if fv is None:
+                                continue
+                            k.writeSetting(SETTINGS_KEY, key, str(fv))
 
                     material = settings.get("material", {})
-                    for key, value in material.items():
-                        k.writeSetting(SETTINGS_KEY, key, value)
+                    if isinstance(material, dict):
+                        for key, value in material.items():
+                            if key not in MATERIAL_KEYS:
+                                continue
+                            lo, hi = MATERIAL_RANGES.get(key, (float("-inf"), float("inf")))
+                            fv = _as_finite_float(value, lo, hi)
+                            if fv is None:
+                                continue
+                            k.writeSetting(SETTINGS_KEY, key, str(fv))
 
                     self.shortcut_editor.refresh()
 

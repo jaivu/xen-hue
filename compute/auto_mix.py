@@ -9,14 +9,9 @@ Shadow variable model (inspired by KritaColorPlus):
   No per-stroke restore needed — eliminates race conditions.
 """
 
-try:
-    from PyQt6.QtCore import QTimer, QObject, QEvent as _QEvent, Qt as _Qt6
-    from PyQt6.QtGui import QCursor, QColor
-    from PyQt6.QtWidgets import QApplication as _QApplication, QFrame
-except ImportError:
-    from PyQt5.QtCore import QTimer, QObject, QEvent as _QEvent, Qt as _Qt6
-    from PyQt5.QtGui import QCursor, QColor
-    from PyQt5.QtWidgets import QApplication as _QApplication, QFrame
+from PyQt6.QtCore import QTimer, QObject, QEvent as _QEvent, Qt as _Qt6
+from PyQt6.QtGui import QCursor, QColor
+from PyQt6.QtWidgets import QApplication as _QApplication, QFrame
 
 import struct
 import math
@@ -180,10 +175,7 @@ def _get_q_view(view):
         window = view.window()
         q_window = window.qwindow()
         q_stacked = q_window.centralWidget()
-        try:
-            from PyQt6.QtWidgets import QMdiArea
-        except ImportError:
-            from PyQt5.QtWidgets import QMdiArea
+        from PyQt6.QtWidgets import QMdiArea
         q_mdi = q_stacked.findChild(QMdiArea)
         for v, q_mv in zip(window.views(), q_mdi.subWindowList()):
             if v == view:
@@ -194,10 +186,7 @@ def _get_q_view(view):
 
 
 def _get_q_canvas(q_view):
-    try:
-        from PyQt6.QtWidgets import QAbstractScrollArea
-    except ImportError:
-        from PyQt5.QtWidgets import QAbstractScrollArea
+    from PyQt6.QtWidgets import QAbstractScrollArea
     try:
         scroll = q_view.findChild(QAbstractScrollArea)
         vp = scroll.viewport()
@@ -250,14 +239,8 @@ def _get_cursor_canvas_pos(canvas, doc=None, local_pos=None):
         q_canvas = _get_q_canvas(q_view)
         if q_canvas is None:
             return None
-        try:
-            from PyQt6.QtWidgets import QAbstractScrollArea
-        except ImportError:
-            from PyQt5.QtWidgets import QAbstractScrollArea
-        try:
-            from PyQt6.QtGui import QTransform
-        except ImportError:
-            from PyQt5.QtGui import QTransform
+        from PyQt6.QtWidgets import QAbstractScrollArea
+        from PyQt6.QtGui import QTransform
         area = q_view.findChild(QAbstractScrollArea)
         if area is None:
             return None
@@ -272,10 +255,7 @@ def _get_cursor_canvas_pos(canvas, doc=None, local_pos=None):
         xf.rotate(canvas.rotation())
         xf.scale(zoom, zoom)
         xf_inv, _ = xf.inverted()
-        try:
-            from PyQt6.QtCore import QPointF
-        except ImportError:
-            from PyQt5.QtCore import QPointF
+        from PyQt6.QtCore import QPointF
         if local_pos is not None:
             local = QPointF(local_pos[0], local_pos[1])
         else:
@@ -608,12 +588,8 @@ class AutoMixEngine(QObject):
         value-colorize uses this captured position instead.
         """
         try:
-            if hasattr(event, 'position'):
-                p = event.position()
-                self._pen_local_pos = (p.x(), p.y())
-            else:
-                p = event.pos()
-                self._pen_local_pos = (p.x(), p.y())
+            p = event.position()
+            self._pen_local_pos = (p.x(), p.y())
         except Exception:
             pass
 
@@ -636,12 +612,8 @@ class AutoMixEngine(QObject):
             elif etype == _QEvent.Type.MouseButtonPress:
                 self._smudge_color = None
                 self._last_pos = None
-                try:
-                    is_left = event.button() == _Qt6.MouseButton.LeftButton
-                    is_ctrl = _QApplication.keyboardModifiers() & _Qt6.KeyboardModifier.ControlModifier
-                except AttributeError:
-                    is_left = event.button() == _Qt6.LeftButton
-                    is_ctrl = _QApplication.keyboardModifiers() & _Qt6.ControlModifier
+                is_left = event.button() == _Qt6.MouseButton.LeftButton
+                is_ctrl = _QApplication.keyboardModifiers() & _Qt6.KeyboardModifier.ControlModifier
                 if is_left and is_ctrl:
                     # Only hijack CTRL+Click when we actually need the custom
                     # eyedropper (to set base color). When auto-mix is off and

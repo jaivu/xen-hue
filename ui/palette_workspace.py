@@ -1,10 +1,6 @@
 """Keep rendering swatches and artist targets together at any dock width."""
-try:
-    from PyQt6.QtCore import Qt
-    from PyQt6.QtWidgets import QWidget, QBoxLayout, QSizePolicy
-except ImportError:
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtWidgets import QWidget, QBoxLayout, QSizePolicy
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QWidget, QBoxLayout, QSizePolicy
 
 
 class PaletteWorkspace(QWidget):

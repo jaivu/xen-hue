@@ -147,7 +147,7 @@ class LdtCubeWidget(QtWidgets.QWidget):
         # Header with toggle button
         header = QtWidgets.QWidget()
         header.setFixedHeight(24)
-        header.setStyleSheet("background: #2D353B; border-bottom: 1px solid #475258;")
+        header.setStyleSheet("background: transparent; border-bottom: 1px solid #475258;")
         header_layout = QtWidgets.QHBoxLayout(header)
         header_layout.setContentsMargins(8, 2, 8, 2)
         header_layout.setSpacing(8)

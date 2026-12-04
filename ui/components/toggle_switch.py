@@ -1,11 +1,6 @@
-try:
-    from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve, pyqtSignal, pyqtProperty, QRectF
-    from PyQt6.QtGui import QPainter, QColor, QBrush, QPen
-    from PyQt6.QtWidgets import QWidget
-except ImportError:
-    from PyQt5.QtCore import Qt, QPropertyAnimation, QEasingCurve, pyqtSignal, pyqtProperty, QRectF
-    from PyQt5.QtGui import QPainter, QColor, QBrush, QPen
-    from PyQt5.QtWidgets import QWidget
+from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve, pyqtSignal, pyqtProperty, QRectF
+from PyQt6.QtGui import QPainter, QColor, QBrush, QPen
+from PyQt6.QtWidgets import QWidget
 
 
 class ToggleSwitch(QWidget):

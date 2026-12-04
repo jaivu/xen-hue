@@ -28,14 +28,8 @@ from .core.utils import (
     get_managed_color_comps,
 )
 
-try:
-    from PyQt6.QtGui import QColor
-except ImportError:
-    from PyQt5.QtGui import QColor
-try:
-    from PyQt6.QtCore import pyqtSignal, QObject
-except ImportError:
-    from PyQt5.QtCore import pyqtSignal, QObject
+from PyQt6.QtGui import QColor
+from PyQt6.QtCore import pyqtSignal, QObject
 from .core.utils import q_to_managed_color
 import time as _time
 

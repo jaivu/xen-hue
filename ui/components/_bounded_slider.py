@@ -4,20 +4,12 @@ Provides gray inactive regions, gradient active region, boundary markers,
 animated boundary transitions, and clamped handle behavior.
 """
 
-try:
-    from PyQt6.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
-                              QPropertyAnimation, QEasingCurve, pyqtProperty,
-                              QParallelAnimationGroup)
-    from PyQt6.QtGui import (QPainter, QColor, QPen, QLinearGradient,
-                             QBrush, QPixmap, QFont, QPainterPath)
-    from PyQt6.QtWidgets import QWidget
-except ImportError:
-    from PyQt5.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
-                              QPropertyAnimation, QEasingCurve, pyqtProperty,
-                              QParallelAnimationGroup)
-    from PyQt5.QtGui import (QPainter, QColor, QPen, QLinearGradient,
-                             QBrush, QPixmap, QFont, QPainterPath)
-    from PyQt5.QtWidgets import QWidget
+from PyQt6.QtCore import (Qt, pyqtSignal, QPointF, QSize, QRectF, QTimer,
+                          QPropertyAnimation, QEasingCurve, pyqtProperty,
+                          QParallelAnimationGroup)
+from PyQt6.QtGui import (QPainter, QColor, QPen, QLinearGradient,
+                         QBrush, QPixmap, QFont, QPainterPath)
+from PyQt6.QtWidgets import QWidget
 
 _GRAY_BG = QColor(52, 63, 68)        # #343F44 — inactive regions
 _BOUNDARY_COLOR = QColor(71, 82, 88)  # #475258 — boundary markers

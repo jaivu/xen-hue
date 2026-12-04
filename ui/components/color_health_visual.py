@@ -5,14 +5,9 @@ Compact widget with two painted strips:
   - Temperature strip: cool→neutral→warm gradient, hue-mapped dots
 """
 
-try:
-    from PyQt6.QtWidgets import QWidget
-    from PyQt6.QtGui import QPainter, QColor, QPen, QLinearGradient, QBrush
-    from PyQt6.QtCore import Qt
-except ImportError:
-    from PyQt5.QtWidgets import QWidget
-    from PyQt5.QtGui import QPainter, QColor, QPen, QLinearGradient, QBrush
-    from PyQt5.QtCore import Qt
+from PyQt6.QtWidgets import QWidget
+from PyQt6.QtGui import QPainter, QColor, QPen, QLinearGradient, QBrush
+from PyQt6.QtCore import Qt
 
 from ...anim_prof import anim as _anim
 from ...frame_prof import fprof as _fprof, _widget_id

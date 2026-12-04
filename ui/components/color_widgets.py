@@ -698,10 +698,7 @@ class CategoryButton(QPushButton):
             if key == self._category:
                 action.setCheckable(True)
                 action.setChecked(True)
-        try:
-            from PyQt6.QtCore import QPoint
-        except ImportError:
-            from PyQt5.QtCore import QPoint
+        from PyQt6.QtCore import QPoint
         action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
             new_cat = action.data()
@@ -721,12 +718,8 @@ class MaterialCycler(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        try:
-            from PyQt6.QtCore import Qt
-            from PyQt6.QtWidgets import QSizePolicy
-        except ImportError:
-            from PyQt5.QtCore import Qt
-            from PyQt5.QtWidgets import QSizePolicy
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QSizePolicy
         self.setFixedHeight(22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -777,10 +770,7 @@ class MaterialCycler(QWidget):
 
     def paintEvent(self, event):
         try:
-            try:
-                from PyQt6.QtCore import QRect, Qt
-            except ImportError:
-                from PyQt5.QtCore import QRect, Qt
+            from PyQt6.QtCore import QRect, Qt
             align = Qt.AlignmentFlag.AlignCenter if hasattr(Qt, 'AlignmentFlag') else Qt.AlignmentFlag.AlignCenter
 
             painter = QPainter(self)
@@ -845,10 +835,7 @@ class MaterialCycler(QWidget):
             _tbXHP.print_exc()
     def mousePressEvent(self, event):
         try:
-            try:
-                from PyQt6.QtCore import Qt
-            except ImportError:
-                from PyQt5.QtCore import Qt
+            from PyQt6.QtCore import Qt
             left = Qt.MouseButton.LeftButton if hasattr(Qt.MouseButton, 'LeftButton') else Qt.MouseButton.LeftButton
             right = Qt.MouseButton.RightButton if hasattr(Qt.MouseButton, 'RightButton') else Qt.MouseButton.RightButton
             shift = Qt.KeyboardModifier.ShiftModifier if hasattr(Qt.KeyboardModifier, 'ShiftModifier') else Qt.KeyboardModifier.ShiftModifier
@@ -865,10 +852,7 @@ class MaterialCycler(QWidget):
             _tbXHP.print_exc()
     def wheelEvent(self, event):
         try:
-            try:
-                from PyQt6.QtCore import Qt
-            except ImportError:
-                from PyQt5.QtCore import Qt
+            from PyQt6.QtCore import Qt
             ctrl = Qt.KeyboardModifier.ControlModifier if hasattr(Qt.KeyboardModifier, 'ControlModifier') else Qt.KeyboardModifier.ControlModifier
             if event.modifiers() & ctrl:
                     # Ctrl+wheel: blend 10% toward next/prev material
@@ -964,10 +948,7 @@ class MaterialCycler(QWidget):
                 action.setCheckable(True)
                 action.setChecked(True)
 
-        try:
-            from PyQt6.QtCore import QPoint
-        except ImportError:
-            from PyQt5.QtCore import QPoint
+        from PyQt6.QtCore import QPoint
         action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
             data = action.data()
@@ -994,12 +975,8 @@ class MaterialCycler(QWidget):
     def _open_search_dialog(self):
         """Open a searchable material picker dialog."""
         try:
-            try:
-                from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QLabel
-                from PyQt6.QtCore import Qt
-            except ImportError:
-                from PyQt5.QtWidgets import QDialog, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QLabel
-                from PyQt5.QtCore import Qt
+            from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QLabel
+            from PyQt6.QtCore import Qt
 
             dialog = QDialog(self)
             dialog.setWindowTitle("Search Materials")
@@ -1502,14 +1479,9 @@ class ColorBtn(QWidget, RippleMixin):
             _tbXHP.print_exc()
     def mouseReleaseEvent(self, event):
         try:
-            try:
-                is_left = event.button() == Qt.MouseButton.LeftButton
-                is_right = event.button() == Qt.MouseButton.RightButton
-                is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
-            except AttributeError:
-                is_left = event.button() == Qt.LeftButton
-                is_right = event.button() == Qt.RightButton
-                is_ctrl = QApplication.keyboardModifiers() & Qt.ControlModifier
+            is_left = event.button() == Qt.MouseButton.LeftButton
+            is_right = event.button() == Qt.MouseButton.RightButton
+            is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
             if is_left:
                 # Swallow synthetic releases outright — a real click always
                 # comes from the window system.

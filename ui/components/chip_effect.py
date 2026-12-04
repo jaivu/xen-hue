@@ -1,7 +1,4 @@
-try:
-    from PyQt6.QtCore import QObject, QTimer, QSize
-except ImportError:
-    from PyQt5.QtCore import QObject, QTimer, QSize
+from PyQt6.QtCore import QObject, QTimer, QSize
 
 
 EXTRA_CSS = """

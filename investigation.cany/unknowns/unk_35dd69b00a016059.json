@@ -1,0 +1,13 @@
+{
+  "id": "unk_35dd69b00a016059",
+  "revision": 1,
+  "question": "Does the panel still read clearly on a LIGHT Krita theme, now that the panel surfaces show Krita's background instead of the plugin's dark fill? (Label text colours are unchanged, light greys designed for a dark background.)",
+  "severity": "medium",
+  "domain": "general",
+  "status": "open",
+  "probes": [
+    "Open Krita with a light/Default theme, open the Xen-Hue docker, and check that section titles, hint labels and value labels are still readable; screenshot the panel into checks/."
+  ],
+  "evidence_for": [],
+  "evidence_against": []
+}

@@ -449,12 +449,8 @@ class ColorManager(QWidget):
 
     def _show_shortcuts_help(self):
         """Show a popup with all keyboard shortcuts."""
-        try:
-            from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QScrollArea, QWidget
-            from PyQt6.QtCore import Qt
-        except ImportError:
-            from PyQt5.QtWidgets import QDialog, QVBoxLayout, QLabel, QScrollArea, QWidget
-            from PyQt5.QtCore import Qt
+        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QScrollArea, QWidget
+        from PyQt6.QtCore import Qt
 
         dialog = QDialog(self)
         dialog.setWindowTitle("Xen-Hue Keyboard Shortcuts")
@@ -1400,10 +1396,7 @@ class ColorManager(QWidget):
         ]
 
         # ── SPLIT CONTAINER (manual geometry, no height equalization) ───
-        try:
-            from PyQt6.QtCore import QEvent, QObject
-        except ImportError:
-            from PyQt5.QtCore import QEvent, QObject
+        from PyQt6.QtCore import QEvent, QObject
 
         self.split_widget = QWidget()
         left_widget.setParent(self.split_widget)
@@ -1504,10 +1497,7 @@ class ColorManager(QWidget):
         return row
 
     def _install_right_height_watchers(self):
-        try:
-            from PyQt6.QtCore import QObject
-        except ImportError:
-            from PyQt5.QtCore import QObject
+        from PyQt6.QtCore import QObject
 
         left = self._split_left
         right = self._split_right
@@ -2869,10 +2859,7 @@ class ColorManager(QWidget):
 
     def _show_local_context_menu(self, pos, idx):
         """Show context menu for local color chip."""
-        try:
-            from PyQt6.QtWidgets import QMenu
-        except ImportError:
-            from PyQt5.QtWidgets import QMenu
+        from PyQt6.QtWidgets import QMenu
 
         menu = QMenu(self)
 
@@ -3560,10 +3547,7 @@ class ColorManager(QWidget):
 
     def _rebuild_palette_bar(self, pal=None):
         """Rebuild the 60-30-10 proportional bar at the bottom of the LOCAL PALETTE panel."""
-        try:
-            from PyQt6.QtGui import QColor
-        except ImportError:
-            from PyQt5.QtGui import QColor
+        from PyQt6.QtGui import QColor
 
         if pal is None:
             pal = getattr(self, '_last_palette_colors', None)

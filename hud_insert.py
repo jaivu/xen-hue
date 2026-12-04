@@ -1,6 +1,11 @@
 # ═════════════════════════════════════════════════════════════════════════════
-    # HUD / POPUP (compact Color Swatches + Hue Shift Grid at cursor)
-    # ═════════════════════════════════════════════════════════════════════════════
+# HUD / POPUP (compact Color Swatches + Hue Shift Grid at cursor)
+# ═════════════════════════════════════════════════════════════════════════════
+# Kept paste-in snippet, framed as a class so this file compiles on its own.
+# The live HUD code already ships in xen_hue.py (ZenDocker) in newer form;
+# this copy is the older version and is never imported.
+
+class _HudSnippet:  # noqa: N801 - verbatim snippet, never imported
 
     def _toggle_hud(self):
         """Toggle the HUD popup at mouse cursor position."""

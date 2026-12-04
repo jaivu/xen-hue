@@ -254,10 +254,7 @@ class ZenDocker(DockWidget):
 
     def _kl_get_canvas_widget(self):
         """Return the live KisCanvas QWidget (the one that receives key events)."""
-        try:
-            from PyQt6.QtWidgets import QMdiArea, QAbstractScrollArea
-        except ImportError:
-            from PyQt5.QtWidgets import QMdiArea, QAbstractScrollArea
+        from PyQt6.QtWidgets import QMdiArea, QAbstractScrollArea
         try:
             ki = self.app.krita_instance
             win = ki.activeWindow()
@@ -546,10 +543,7 @@ class ZenDocker(DockWidget):
         if getattr(self, '_hud_hide_timer', None):
             self._hud_hide_timer.stop()
         else:
-            try:
-                from PyQt6.QtCore import QTimer
-            except ImportError:
-                from PyQt5.QtCore import QTimer
+            from PyQt6.QtCore import QTimer
             self._hud_hide_timer = QTimer(self)
             self._hud_hide_timer.setSingleShot(True)
         self._hud_hide_timer.timeout.connect(self._animate_hud_hide)
@@ -566,10 +560,7 @@ class ZenDocker(DockWidget):
             return
         
         # Quick fade out (50ms)
-        try:
-            from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
-        except ImportError:
-            from PyQt5.QtCore import QPropertyAnimation, QEasingCurve
+        from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
 
         self._hud_hide_anim = QPropertyAnimation(self._hud_widget, b"windowOpacity")
         self._hud_hide_anim.setDuration(50)
@@ -775,10 +766,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
         self._resize_anim = QPropertyAnimation(self, b"minimumWidth")
         self._resize_anim.setDuration(180)
-        try:
-            self._resize_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        except AttributeError:
-            self._resize_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._resize_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._resize_anim.setStartValue(start)
         self._resize_anim.setEndValue(target)
         self._resize_anim.valueChanged.connect(self._on_resize_value_changed)
