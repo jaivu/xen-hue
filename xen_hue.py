@@ -778,7 +778,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         try:
             self._resize_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         except AttributeError:
-            self._resize_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._resize_anim.setEasingCurve(QEasingCurve.OutCubic)
         self._resize_anim.setStartValue(start)
         self._resize_anim.setEndValue(target)
         self._resize_anim.valueChanged.connect(self._on_resize_value_changed)

@@ -185,16 +185,6 @@ class _SliderArea(QWidget):
         except Exception:
             import traceback as _tbXHP
             _tbXHP.print_exc()
-    def leaveEvent(self, event):
-        try:
-            self._hovered = False
-            if not self._drag:
-                self._start_anim(self._label_alpha, 0.0, 180)
-            super().leaveEvent(event)
-
-        except Exception:
-            import traceback as _tbXHP
-            _tbXHP.print_exc()
     
     def keyPressEvent(self, event):
         """Handle arrow keys for precise value adjustment."""

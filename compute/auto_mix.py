@@ -640,8 +640,8 @@ class AutoMixEngine(QObject):
                     is_left = event.button() == _Qt6.MouseButton.LeftButton
                     is_ctrl = _QApplication.keyboardModifiers() & _Qt6.KeyboardModifier.ControlModifier
                 except AttributeError:
-                    is_left = event.button() == _Qt6.MouseButton.LeftButton
-                    is_ctrl = _QApplication.keyboardModifiers() & _Qt6.KeyboardModifier.ControlModifier
+                    is_left = event.button() == _Qt6.LeftButton
+                    is_ctrl = _QApplication.keyboardModifiers() & _Qt6.ControlModifier
                 if is_left and is_ctrl:
                     # Only hijack CTRL+Click when we actually need the custom
                     # eyedropper (to set base color). When auto-mix is off and

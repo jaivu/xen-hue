@@ -449,9 +449,6 @@ class IconManager:
         "droplet": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M7.502 19.423c2.602 2.105 6.395 2.105 8.996 0c2.602 -2.105 3.262 -5.708 1.566 -8.546l-4.89 -7.26c-.42 -.625 -1.287 -.803 -1.936 -.397a1.376 1.376 0 0 0 -.41 .397l-4.893 7.26c-1.695 2.838 -1.035 6.441 1.567 8.546"/>
         </svg>''',
-        "wax": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M7.502 19.423c2.602 2.105 6.395 2.105 8.996 0c2.602 -2.105 3.262 -5.708 1.566 -8.546l-4.89 -7.26c-.42 -.625 -1.287 -.803 -1.936 -.397a1.376 1.376 0 0 0 -.41 .397l-4.893 7.26c-1.695 2.838 -1.035 6.441 1.567 8.546"/>
-        </svg>''',
         "waves": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 7a4 4 0 0 1 4 -4h10a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-10a4 4 0 0 1 -4 -4z"/>
         </svg>''',
@@ -1098,7 +1095,8 @@ class CollapsibleSection(QWidget):
         self._cached_hatch_w = 0
 
         self.content_area = QWidget()
-        self.content_area.setStyleSheet("background: #1E2326;")
+        # No own fill: the section content shows Krita's interface background.
+        self.content_area.setStyleSheet("background: transparent;")
         self.content_layout = QVBoxLayout()
         self.content_layout.setContentsMargins(10, 6, 6, 6)
         self.content_layout.setSpacing(4)
@@ -1163,9 +1161,7 @@ class CollapsibleSection(QWidget):
         _pt0 = _time.perf_counter()
         p = QPainter(self.header)
         w, h = self.header.width(), self.header.height()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0x1E, 0x23, 0x26))
-        p.drawRect(0, 0, w, h)
+        # No own fill: the header bar shows Krita's interface background.
 
         if w != self._cached_hatch_w:
             self._cached_hatch_w = w
@@ -1511,9 +1507,9 @@ class ColorBtn(QWidget, RippleMixin):
                 is_right = event.button() == Qt.MouseButton.RightButton
                 is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
             except AttributeError:
-                is_left = event.button() == Qt.MouseButton.LeftButton
-                is_right = event.button() == Qt.MouseButton.RightButton
-                is_ctrl = QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier
+                is_left = event.button() == Qt.LeftButton
+                is_right = event.button() == Qt.RightButton
+                is_ctrl = QApplication.keyboardModifiers() & Qt.ControlModifier
             if is_left:
                 # Swallow synthetic releases outright — a real click always
                 # comes from the window system.
