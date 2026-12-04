@@ -125,12 +125,105 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
     """
     eps = 1e-6
     upper = 1.0 + eps
-
-    # v(C) = max(-eps - min(rgb), max(rgb) - upper) is inlined everywhere: a
-    # closure here costs ~13 Python calls per solve, which is a third of the win.
     mn, mx = min, max
 
-    # Quick check: is C=0 in gamut? (always true for valid L)
+    if to_linear is _oklch_to_linear_rgb or to_linear is _oklch_to_linear_p3:
+        is_p3 = (to_linear is _oklch_to_linear_p3)
+        cos_h = math.cos(h)
+        sin_h = math.sin(h)
+
+        # C = 0.0 -> a = 0, b_ = 0, l = m = s = L ** 3
+        L3 = L ** 3
+        r0 = 4.0767416621 * L3 - 3.3077115913 * L3 + 0.2309699292 * L3
+        g0 = -1.2684380046 * L3 + 2.6097574011 * L3 - 0.3413193965 * L3
+        b0 = -0.0041960863 * L3 - 0.7034186147 * L3 + 1.7076147010 * L3
+        if is_p3:
+            r0, g0, b0 = (0.822461 * r0 + 0.177538 * g0, 0.033194 * r0 + 0.966805 * g0, 0.017083 * r0 + 0.072397 * g0 + 0.910520 * b0)
+        v_lo = mx(-eps - mn(r0, g0, b0), mx(r0, g0, b0) - upper)
+        if v_lo > 0.0:
+            return 0.0
+
+        lo, hi = 0.0, 0.6
+        v_hi = None
+        for _ in range(6):
+            mid = (lo + hi) * 0.5
+            a = mid * cos_h; b_ = mid * sin_h
+            l = (L + 0.3963377774 * a + 0.2158037573 * b_) ** 3
+            m = (L - 0.1055613458 * a - 0.0638541728 * b_) ** 3
+            s = (L - 0.0894841775 * a - 1.2914855480 * b_) ** 3
+            r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+            g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+            b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+            if is_p3:
+                r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
+            v = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+            if v <= 0.0:
+                lo, v_lo = mid, v
+            else:
+                hi, v_hi = mid, v
+        if v_hi is None:
+            a = hi * cos_h; b_ = hi * sin_h
+            l = (L + 0.3963377774 * a + 0.2158037573 * b_) ** 3
+            m = (L - 0.1055613458 * a - 0.0638541728 * b_) ** 3
+            s = (L - 0.0894841775 * a - 1.2914855480 * b_) ** 3
+            r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+            g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+            b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+            if is_p3:
+                r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
+            v_hi = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+            if v_hi <= 0.0:
+                return 0.6
+
+        side = 0
+        for _ in range(10):
+            if hi - lo < 1e-12:
+                return lo
+            denom = v_hi - v_lo
+            c = (lo * v_hi - hi * v_lo) / denom if denom != 0.0 else (lo + hi) * 0.5
+            if not lo < c < hi:
+                c = (lo + hi) * 0.5
+            a = c * cos_h; b_ = c * sin_h
+            l = (L + 0.3963377774 * a + 0.2158037573 * b_) ** 3
+            m = (L - 0.1055613458 * a - 0.0638541728 * b_) ** 3
+            s = (L - 0.0894841775 * a - 1.2914855480 * b_) ** 3
+            r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+            g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+            b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+            if is_p3:
+                r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
+            v = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
+            if v <= 0.0:
+                lo, v_lo = c, v
+                if side > 0:
+                    v_hi *= 0.5
+                side = 1
+            else:
+                hi, v_hi = c, v
+                if side < 0:
+                    v_lo *= 0.5
+                side = -1
+            if v == 0.0:
+                return lo
+
+        while hi - lo >= 1e-10:
+            mid = (lo + hi) * 0.5
+            a = mid * cos_h; b_ = mid * sin_h
+            l = (L + 0.3963377774 * a + 0.2158037573 * b_) ** 3
+            m = (L - 0.1055613458 * a - 0.0638541728 * b_) ** 3
+            s = (L - 0.0894841775 * a - 1.2914855480 * b_) ** 3
+            r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+            g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+            b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+            if is_p3:
+                r, g, b = (0.822461 * r + 0.177538 * g, 0.033194 * r + 0.966805 * g, 0.017083 * r + 0.072397 * g + 0.910520 * b)
+            if mx(-eps - mn(r, g, b), mx(r, g, b) - upper) <= 0.0:
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
+    # Generic fallback for custom to_linear callables
     r, g, b = to_linear(L, 0.0, h)
     v_lo = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
     if v_lo > 0.0:
@@ -146,20 +239,19 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
             lo, v_lo = mid, v
         else:
             hi, v_hi = mid, v
-    if v_hi is None:                     # every seed point was in gamut
+    if v_hi is None:
         r, g, b = to_linear(L, hi, h)
         v_hi = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
         if v_hi <= 0.0:
             return 0.6
 
-    # Illinois regula falsi on [lo, hi]; `side` damps the stale bracket end.
     side = 0
     for _ in range(10):
         if hi - lo < 1e-12:
             return lo
         denom = v_hi - v_lo
         c = (lo * v_hi - hi * v_lo) / denom if denom != 0.0 else (lo + hi) * 0.5
-        if not lo < c < hi:              # a kink pushed the secant outside
+        if not lo < c < hi:
             c = (lo + hi) * 0.5
         r, g, b = to_linear(L, c, h)
         v = mx(-eps - mn(r, g, b), mx(r, g, b) - upper)
@@ -176,8 +268,6 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
         if v == 0.0:
             return lo
 
-    # Flat boundary or a pathological kink: bisection always converges. 1e-10 is
-    # still ten times tighter than the 1e-9 agreement callers need.
     while hi - lo >= 1e-10:
         mid = (lo + hi) * 0.5
         r, g, b = to_linear(L, mid, h)
