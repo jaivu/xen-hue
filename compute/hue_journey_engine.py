@@ -204,11 +204,27 @@ def generate_hue_journey(
         params.roughness,
     )
 
+    # Dark-anchor compensation (L0 < 0.35): preserves perceptual material
+    # separation in dark values without altering mid/bright anchors (dark_w == 0).
+    dark_w = max(0.0, min(1.0, (0.35 - L0) / 0.25))
+    if dark_w > 0.0:
+        lightness_peak = 0.85 + (lightness_peak - 0.85) * (1.0 + 0.8 * dark_w)
+        dark_hue_boost = 1.0 + 0.5 * dark_w
+        light_h_deg *= dark_hue_boost
+        shadow_h_deg *= dark_hue_boost
+        bounce_h_deg *= dark_hue_boost
+        deep_h_deg *= dark_hue_boost
+
     # ── L curve ──
     light_L = L0 + (lightness_peak - L0) * light_intensity
     shadow_L = L0 * (1.0 - shadow_strength * shadow_scale)
     bounce_L = shadow_L + (L0 - shadow_L) * bounce_strength_eff * 0.5
     deep_L = shadow_L * deep_scale
+    if dark_w > 0.0:
+        # Lift shadow/bounce material spread out of near-black crush
+        mat_l_delta = (params.metallic * 0.03 + (1.0 - params.roughness) * 0.025 + params.subsurface_scattering * 0.02) * dark_w
+        bounce_L = min(0.95, bounce_L + mat_l_delta)
+        shadow_L = min(0.95, shadow_L + mat_l_delta * 0.6)
 
     l_keys: List[Tuple[float, float]] = [
         (0.0, light_L),
