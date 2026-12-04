@@ -581,10 +581,7 @@ class AppSettingsUI(object):
                     def _is_valid_shortcut(v):
                         if not isinstance(v, str) or not v.strip():
                             return False
-                        try:
-                            from PyQt6.QtGui import QKeySequence
-                        except Exception:
-                            from PyQt5.QtGui import QKeySequence
+                        from PyQt6.QtGui import QKeySequence
                         try:
                             return not QKeySequence(v).isEmpty()
                         except Exception:

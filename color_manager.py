@@ -1,23 +1,12 @@
-try:
-    from PyQt6.QtWidgets import (
-        QHBoxLayout, QVBoxLayout, QWidget,
-        QPushButton, QApplication, QSlider, QLabel, QMenu,
-        QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect,
-        QLineEdit
-    )
-    from PyQt6.QtGui import QColor, QIcon
-    from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPointF, QSize, QRect, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup
-except Exception:
-    from PyQt5.QtWidgets import (
-        QHBoxLayout, QVBoxLayout, QWidget,
-        QPushButton, QApplication, QSlider, QLabel, QMenu,
-        QCheckBox, QMessageBox,
-        QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect,
-        QLineEdit
-    )
-    from PyQt5.QtGui import QColor, QIcon
-    from PyQt5.QtCore import pyqtSlot, pyqtSignal, Qt, QPointF, QSize, QRect, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup
+from PyQt6.QtWidgets import (
+    QHBoxLayout, QVBoxLayout, QWidget,
+    QPushButton, QApplication, QSlider, QLabel, QMenu,
+    QCheckBox, QMessageBox,
+    QGridLayout, QComboBox, QGraphicsOpacityEffect, QGraphicsDropShadowEffect,
+    QLineEdit
+)
+from PyQt6.QtGui import QColor, QIcon
+from PyQt6.QtCore import pyqtSlot, pyqtSignal, Qt, QPointF, QSize, QRect, QTimer, QEvent, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup
 
 from krita import ManagedColor, Krita
 
