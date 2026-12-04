@@ -201,6 +201,109 @@ mod xen_lib {
         return gradient;
     }
 
+    #[inline]
+    fn oklch_violation(l_val: f64, c_val: f64, cos_h: f64, sin_h: f64, p3: bool) -> f64 {
+        let a = c_val * cos_h;
+        let b_ = c_val * sin_h;
+        let l = (l_val + 0.3963377774 * a + 0.2158037573 * b_).powi(3);
+        let m = (l_val - 0.1055613458 * a - 0.0638541728 * b_).powi(3);
+        let s = (l_val - 0.0894841775 * a - 1.2914855480 * b_).powi(3);
+        let mut r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+        let mut g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+        let mut b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+        if p3 {
+            let r_p3 = 0.822461 * r + 0.177538 * g;
+            let g_p3 = 0.033194 * r + 0.966805 * g;
+            let b_p3 = 0.017083 * r + 0.072397 * g + 0.910520 * b;
+            r = r_p3;
+            g = g_p3;
+            b = b_p3;
+        }
+        let eps = 1e-6_f64 - 5e-15_f64;
+        let upper = 1.0_f64 + eps;
+        let min_c = r.min(g).min(b);
+        let max_c = r.max(g).max(b);
+        (-eps - min_c).max(max_c - upper)
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (l, h, p3=false))]
+    fn gamut_max_chroma(l: f64, h: f64, p3: bool) -> f64 {
+        let cos_h = h.cos();
+        let sin_h = h.sin();
+        let mut v_lo = oklch_violation(l, 0.0, cos_h, sin_h, p3);
+        if v_lo > 0.0 {
+            return 0.0;
+        }
+        let mut lo = 0.0_f64;
+        let mut hi = 0.6_f64;
+        let mut v_hi: Option<f64> = None;
+        for _ in 0..6 {
+            let mid = (lo + hi) * 0.5;
+            let v = oklch_violation(l, mid, cos_h, sin_h, p3);
+            if v <= 0.0 {
+                lo = mid;
+                v_lo = v;
+            } else {
+                hi = mid;
+                v_hi = Some(v);
+            }
+        }
+        let mut v_hi_val = match v_hi {
+            Some(v) => v,
+            None => {
+                let v = oklch_violation(l, hi, cos_h, sin_h, p3);
+                if v <= 0.0 {
+                    return 0.6;
+                }
+                v
+            }
+        };
+        let mut side = 0_i8;
+        for _ in 0..10 {
+            if hi - lo < 1e-12 {
+                return lo;
+            }
+            let denom = v_hi_val - v_lo;
+            let mut c = if denom != 0.0 {
+                (lo * v_hi_val - hi * v_lo) / denom
+            } else {
+                (lo + hi) * 0.5
+            };
+            if !(lo < c && c < hi) {
+                c = (lo + hi) * 0.5;
+            }
+            let v = oklch_violation(l, c, cos_h, sin_h, p3);
+            if v <= 0.0 {
+                lo = c;
+                v_lo = v;
+                if side > 0 {
+                    v_hi_val *= 0.5;
+                }
+                side = 1;
+            } else {
+                hi = c;
+                v_hi_val = v;
+                if side < 0 {
+                    v_lo *= 0.5;
+                }
+                side = -1;
+            }
+            if v == 0.0 {
+                return lo;
+            }
+        }
+        while hi - lo >= 1e-10 {
+            let mid = (lo + hi) * 0.5;
+            if oklch_violation(l, mid, cos_h, sin_h, p3) <= 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+
     #[cfg(test)]
     mod test {
         use super::*;
@@ -240,6 +343,15 @@ mod xen_lib {
                 assert_ne!(h, _h);
                 assert_ne!(s, _s);
             }
+        }
+
+        #[test]
+        fn gamut_max_chroma_works() {
+            let c_srgb = gamut_max_chroma(0.65, 0.5, false);
+            assert!(c_srgb > 0.1 && c_srgb < 0.35);
+            let c_p3 = gamut_max_chroma(0.65, 0.5, true);
+            assert!(c_p3 >= c_srgb);
+            assert_eq!(gamut_max_chroma(-0.1, 0.0, false), 0.0);
         }
 
         #[test]

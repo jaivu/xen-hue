@@ -22,6 +22,11 @@ try:
 except ImportError:
     _HAS_NUMPY = False
 
+try:
+    from ..lib_xen import gamut_max_chroma as _rust_gamut_max_chroma
+except Exception:
+    _rust_gamut_max_chroma = None
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # sRGB ↔ Linear conversion
@@ -126,6 +131,9 @@ def gamut_max_chroma(L: float, h: float, to_linear=_oklch_to_linear_rgb) -> floa
     eps = 1e-6
     upper = 1.0 + eps
     mn, mx = min, max
+
+    if _rust_gamut_max_chroma is not None and (to_linear is _oklch_to_linear_rgb or to_linear is _oklch_to_linear_p3):
+        return _rust_gamut_max_chroma(L, h, to_linear is _oklch_to_linear_p3)
 
     if to_linear is _oklch_to_linear_rgb or to_linear is _oklch_to_linear_p3:
         is_p3 = (to_linear is _oklch_to_linear_p3)
