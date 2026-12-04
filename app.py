@@ -685,7 +685,7 @@ class App(QObject):
         # own action and re-assert the exact color we set, never pulling toward
         # the (lagging) canvas FG.
         if self.own_fg_window_active:
-            if self._own_fg_managed is not None:
+            if self._own_fg_managed is not None and self._state.current_color() is not self._own_fg_managed:
                 self.set_current_color(self._own_fg_managed)
             self._last_rebase_rgb = None
             self.last_sample_rgb = None

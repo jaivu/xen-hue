@@ -816,6 +816,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
 
     def Sync(self):
+        if not self.isVisible():
+            return
         cm = getattr(self, 'color_manager', None)
         if cm is not None and (cm._l_slider_dragging or cm._c_slider_dragging or cm._picker_dragging):
             return

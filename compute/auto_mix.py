@@ -1051,7 +1051,8 @@ class AutoMixEngine(QObject):
                     if self._stroke_active:
                         self._tick_smudge(document, view, canvas, cx, cy, old_pos)
                 else:
-                    self._tick_dab(document, view, canvas, cx, cy)
+                    if self._stroke_active or old_pos != (cx, cy) or self._dab_cache_cursor_pos != (cx, cy):
+                        self._tick_dab(document, view, canvas, cx, cy)
 
             self._last_pos = (cx, cy)
             self._last_pos_time = now
@@ -1294,11 +1295,12 @@ class AutoMixEngine(QObject):
         if self._mode != "dab" and not self._value_colorize and not self.smudge_mode:
             return
         try:
-            from ..core.debug import debug_log
-            debug_log("[XEN-HUE _apply_fg_color]",
-                      "mode=", self._mode,
-                      "value_colorize=", self._value_colorize,
-                      "rgb=", tuple(round(float(c), 4) for c in rgb_tuple))
+            from ..core.debug import dbg_enabled, debug_log
+            if dbg_enabled():
+                debug_log("[XEN-HUE _apply_fg_color]",
+                          "mode=", self._mode,
+                          "value_colorize=", self._value_colorize,
+                          "rgb=", tuple(round(float(c), 4) for c in rgb_tuple))
         except Exception:
             pass
         try:
