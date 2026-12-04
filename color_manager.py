@@ -1639,7 +1639,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             if not self._update_colors_timer.isActive():
                 self._update_colors_timer.start()
             return
-        if self._l_slider_dragging:
+        if self._l_slider_dragging or self._c_slider_dragging or self._picker_dragging:
             return
         _now = time.perf_counter()
         _last = getattr(self, '_last_update_color_row_time', 0.0)

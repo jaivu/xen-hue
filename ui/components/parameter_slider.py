@@ -101,7 +101,7 @@ class _SliderArea(QWidget):
         if abs(v - self._val) > 0.0001:
             self._val = v
             self.valueChanged.emit(v)
-        self.update()
+            self.update()
 
     def _start_anim(self, label_target, thumb_target, duration):
         self._atarget = (self._label_alpha, label_target)

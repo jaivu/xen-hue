@@ -449,6 +449,8 @@ class ColorManagerPickerMixin:
         try:
             ws = self.color_wheel._state
             r, g, b = _oklch_to_rgb_clipped(ws.L, ws.C, ws.H)
+            if self._last_fg_rgb == (r, g, b):
+                return
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
             self._last_fg_rgb = (r, g, b)
@@ -493,6 +495,8 @@ class ColorManagerPickerMixin:
         try:
             ws = self.color_wheel._state
             r, g, b = _oklch_to_rgb_clipped(ws.L, ws.C, ws.H)
+            if self._last_fg_rgb == (r, g, b):
+                return
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
             self._last_fg_rgb = (r, g, b)
