@@ -20,7 +20,8 @@ from ..core.models import (
     MaterialProfile, MATERIAL_LIBRARY, get_material_profile, get_category_materials,
 )
 from ..core.utils import (
-    delete_layout, get_managed_color_comps, set_managed_color_comps, q_to_managed_color,
+    delete_layout, get_managed_color_comps, set_managed_color_comps,
+    q_to_managed_color, managed_to_q_color,
 )
 from .components.color_widgets import MiniChip, ColorBtn, _qcolor_to_hex
 
@@ -227,7 +228,6 @@ class ColorManagerLocalsMixin:
             if slot._raw_rgba is not None:
                 qc = QColor.fromRgbF(*slot._raw_rgba)
                 if self.app.canvas:
-                    from ..core.utils import q_to_managed_color
                     managed = q_to_managed_color(self.app.canvas, qc)
                     slot.color = managed
                     self.app.try_set_foreground_color(managed)
@@ -243,7 +243,6 @@ class ColorManagerLocalsMixin:
                 self.app.try_set_foreground_color(slot.color)
                 comps = get_managed_color_comps(slot.color)
                 self.app.last_sample_rgb = tuple(comps[:3])
-                from ..core.utils import managed_to_q_color
                 qc = managed_to_q_color(self.app.canvas, slot.color)
                 self._notify_auto_mix_pick(qc.red(), qc.green(), qc.blue())
         except Exception:
@@ -566,8 +565,6 @@ class ColorManagerLocalsMixin:
 
     def _show_local_context_menu(self, pos, idx):
         """Show context menu for local color chip."""
-        from PyQt6.QtWidgets import QMenu
-
         menu = QMenu(self)
 
         select_action = menu.addAction("Select")

@@ -4,6 +4,7 @@ from unittest.mock import patch, PropertyMock
 
 import test_palette_workspace as T
 from xhpkg.qt_compat import QtCore, QtGui
+from xhpkg.ui import color_manager_picker as _cm_picker
 from xhpkg.core.display_color import display_rgba
 from xhpkg.compute.ldt_physical import lighting_from_app
 from xhpkg.compute.shading_ramp import render_ramp_from_app
@@ -86,6 +87,7 @@ class LightingColorCapture(unittest.TestCase):
              patch.object(app, 'foregroundColor', side_effect=lambda: selected[0]), \
              patch.object(app, 'try_set_foreground_color', side_effect=set_foreground), \
              patch.object(self.fixture.manager_module, 'q_to_managed_color', side_effect=convert), \
+             patch.object(_cm_picker, 'q_to_managed_color', side_effect=convert), \
              patch.object(m, '_recompute_clusters'):
             actions = (
                 lambda: None,  # actual canvas foreground path
