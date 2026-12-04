@@ -411,4 +411,6 @@ class TestPaletteWorkspace(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _res = unittest.main(exit=False)
+    import os as _os
+    _os._exit(0 if _res.result.wasSuccessful() else 1)
