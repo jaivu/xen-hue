@@ -1885,7 +1885,7 @@ class ColorManager(QWidget):
 
     def _on_material_blended(self, key: str, blend_amount: float):
         """Blend current material profile toward adjacent material."""
-        from .core.models import get_material_profile, blend_materials
+        from .core.models import blend_materials
         cur_profile = get_material_profile(key)
         # Find adjacent material
         materials = get_category_materials(self.app.active_category)

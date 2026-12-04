@@ -121,7 +121,6 @@ class CategoryButton(QPushButton):
             if key == self._category:
                 action.setCheckable(True)
                 action.setChecked(True)
-        from PyQt6.QtCore import QPoint
         action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
             new_cat = action.data()
@@ -371,7 +370,6 @@ class MaterialCycler(QWidget):
                 action.setCheckable(True)
                 action.setChecked(True)
 
-        from PyQt6.QtCore import QPoint
         action = menu.exec(self.mapToGlobal(QPoint(0, self.height())))
         if action:
             data = action.data()
@@ -398,7 +396,7 @@ class MaterialCycler(QWidget):
     def _open_search_dialog(self):
         """Open a searchable material picker dialog."""
         try:
-            from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QLabel
+            from PyQt6.QtWidgets import QDialog, QLineEdit, QListWidget, QListWidgetItem, QLabel
             from PyQt6.QtCore import Qt
 
             dialog = QDialog(self)
