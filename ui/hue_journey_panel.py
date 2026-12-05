@@ -19,6 +19,7 @@ from ..compute.hue_journey_targets import apply_zone_targets
 class HueJourneyPanel(CollapsibleSection):
     settingsChanged = pyqtSignal()
     colorSelected = pyqtSignal(QColor)
+    swatchClicked = pyqtSignal(object)
     targetCaptureRequested = pyqtSignal(str)
     DEFAULTS = {"highlight": "#eac79c", "shadow": "#527a96", "bounce": "#7fbbb3"}
 
@@ -81,15 +82,16 @@ class HueJourneyPanel(CollapsibleSection):
         self.swatches = []
         palette_row = QHBoxLayout()
         palette_row.setContentsMargins(0, 0, 0, 0)
-        palette_row.setSpacing(1)
+        palette_row.setSpacing(0)
         for i in range(16):
             button = ColorBtn(QColor("#808080"))
             button.setFixedHeight(22)
             button.setAccessibleName(f"Journey step {i + 1}")
             button.setToolTip(f"Journey step {i + 1} — click to set foreground")
-            button.clicked.connect(lambda b=button: self.colorSelected.emit(QColor(b.color)))
+            button.clicked.connect(lambda b=button: (self.swatchClicked.emit(b), self.colorSelected.emit(QColor(b.color))))
             self.swatches.append(button)
             palette_row.addWidget(button, 1)
+        ColorBtn.apply_segment_roles(self.swatches)
         self.add_layout(palette_row)
         zones = QLabel("Highlight → Local → Shadow → Bounce → Deep")
         zones.setWordWrap(True)

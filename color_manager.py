@@ -626,11 +626,12 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         self.shading_ramp_btns = []
         for i in range(self._shading_ramp_steps):
             rbtn = ColorBtn(QColor.fromRgbF(0.5, 0.5, 0.5), f"R{i + 1}", self)
-            rbtn.setFixedHeight(20)
+            rbtn.setFixedHeight(22)
             rbtn.setToolTip("Render-style shaded ramp step — click to set foreground")
             rbtn.clicked.connect(lambda b=rbtn: self._on_shading_ramp_click(b))
             ramp_row.addWidget(rbtn, 1)
             self.shading_ramp_btns.append(rbtn)
+        ColorBtn.apply_segment_roles(self.shading_ramp_btns)
 
         ramp_ctrl_row = QHBoxLayout()
         self._ramp_p3_btn = QPushButton("P3")
@@ -878,6 +879,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         vrange_row.setSpacing(0)
         for btn in self.vrange_btns:
             vrange_row.addWidget(btn, 1)
+        ColorBtn.apply_segment_roles(self.vrange_btns)
         self.value_tools_section.add_layout(vrange_row)
         self.color_swatches_section = swatches_section
 
@@ -938,6 +940,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         value_scale_row.setSpacing(0)
         for btn in self.value_scale_btns:
             value_scale_row.addWidget(btn, 1)
+        ColorBtn.apply_segment_roles(self.value_scale_btns)
         self.value_tools_section.add_layout(value_scale_row)
         self.value_tools_section.set_expanded(False)
         self.value_tools_section.expandedChanged.connect(self._optional_tools_toggled)
@@ -1033,6 +1036,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
                 btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
                 row_layout.addWidget(btn, 1)
                 row_btns.append(btn)
+            ColorBtn.apply_segment_roles(row_btns)
             self.grid_btns.append(row_btns)
             grid_layout.addLayout(row_layout)
         grid_container.addLayout(labels_layout)
@@ -1203,6 +1207,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         from .ui.hue_journey_panel import HueJourneyPanel
         self.hue_journey_section = HueJourneyPanel(self.app.hue_journey_settings)
+        self.hue_journey_section.swatchClicked.connect(self._set_active_ramp_chip)
         self.hue_journey_section.colorSelected.connect(self._set_fg_from_qcolor)
         self.hue_journey_section.targetCaptureRequested.connect(self._capture_journey_target)
         self.hue_journey_section.settingsChanged.connect(self._on_journey_settings_changed)
@@ -1552,6 +1557,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
     def _on_shading_ramp_click(self, btn):
         """Apply a ramp swatch as the foreground color."""
+        self._set_active_ramp_chip(btn)
         try:
             r, g, b, _ = btn.color.getRgbF()
         except Exception:
@@ -1559,6 +1565,8 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         if self.app.canvas is not None:
             mc = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(mc)
+            self._last_fg_rgb = (r, g, b)
+            self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
 
 
 

@@ -79,6 +79,36 @@ def _qcolor_to_hex(qcolor: QColor) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+
+
+def _segmented_rect_path(x: float, y: float, w: float, h: float,
+                         r_tl: float, r_tr: float, r_br: float, r_bl: float) -> QPainterPath:
+    """Build a QPainterPath for a rectangle with independent corner radii."""
+    path = QPainterPath()
+    if w <= 0 or h <= 0:
+        return path
+    max_r = min(w, h) / 2.0
+    r_tl = min(r_tl, max_r)
+    r_tr = min(r_tr, max_r)
+    r_br = min(r_br, max_r)
+    r_bl = min(r_bl, max_r)
+
+    path.moveTo(x + r_tl, y)
+    path.lineTo(x + w - r_tr, y)
+    if r_tr > 0:
+        path.arcTo(x + w - 2 * r_tr, y, 2 * r_tr, 2 * r_tr, 90.0, -90.0)
+    path.lineTo(x + w, y + h - r_br)
+    if r_br > 0:
+        path.arcTo(x + w - 2 * r_br, y + h - 2 * r_br, 2 * r_br, 2 * r_br, 0.0, -90.0)
+    path.lineTo(x + r_bl, y + h)
+    if r_bl > 0:
+        path.arcTo(x, y + h - 2 * r_bl, 2 * r_bl, 2 * r_bl, -90.0, -90.0)
+    path.lineTo(x, y + r_tl)
+    if r_tl > 0:
+        path.arcTo(x, y, 2 * r_tl, 2 * r_tl, 180.0, -90.0)
+    path.closeSubpath()
+    return path
+
 class ColorBtn(QWidget, RippleMixin):
     clicked = pyqtSignal()
     ctrl_clicked = pyqtSignal()
@@ -101,6 +131,7 @@ class ColorBtn(QWidget, RippleMixin):
         self.__border_color = None
         self.__border_width = 0
         self._cluster_dot_color = None
+        self._segment_role = None  # None | 'first' | 'middle' | 'last' | 'only'
         self.setFixedHeight(28)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -155,6 +186,29 @@ class ColorBtn(QWidget, RippleMixin):
         self.__border_color = None
         self.__border_width = 0
         self.update()
+
+    def set_segment_role(self, role: str | None):
+        """Style this chip as part of a seamless segmented pill ramp."""
+        if self._segment_role != role:
+            self._segment_role = role
+            self.update()
+
+    @staticmethod
+    def apply_segment_roles(btns):
+        """Assign first/middle/last/only segment roles to a row of ColorBtns."""
+        n = len(btns)
+        if n == 0:
+            return
+        if n == 1:
+            btns[0].set_segment_role("only")
+            return
+        for i, b in enumerate(btns):
+            if i == 0:
+                b.set_segment_role("first")
+            elif i == n - 1:
+                b.set_segment_role("last")
+            else:
+                b.set_segment_role("middle")
 
     def _update_tooltip(self):
         r = int(self.__color.redF() * 255)
@@ -250,23 +304,59 @@ class ColorBtn(QWidget, RippleMixin):
                 painter.scale(scale, scale)
                 painter.translate(-w / 2, -h / 2)
 
-            radius = 6 if h >= 32 else 3
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 40))
-            painter.drawRoundedRect(1, 1, max(0, w - 1), max(0, h - 1), radius, radius)
+            is_segmented = self._segment_role is not None
+            if is_segmented:
+                r_outer = min(7.0, h / 2.0)
+                r_tl = r_outer if self._segment_role in ("first", "only") else 0.0
+                r_bl = r_outer if self._segment_role in ("first", "only") else 0.0
+                r_tr = r_outer if self._segment_role in ("last", "only") else 0.0
+                r_br = r_outer if self._segment_role in ("last", "only") else 0.0
+                seg_path = _segmented_rect_path(0.0, 0.0, float(w), float(h), r_tl, r_tr, r_br, r_bl)
+                painter.save()
+                painter.setClipPath(seg_path)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(self.__color)
+                painter.drawPath(seg_path)
+            else:
+                radius = 6 if h >= 32 else 3
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(0, 0, 0, 40))
+                painter.drawRoundedRect(1, 1, max(0, w - 1), max(0, h - 1), radius, radius)
 
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(self.__color)
-            painter.drawRoundedRect(1, 1, max(0, w - 2), max(0, h - 2), radius, radius)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(self.__color)
+                painter.drawRoundedRect(1, 1, max(0, w - 2), max(0, h - 2), radius, radius)
 
             inset = 0
             if self.__border_color and self.__border_width > 0:
                 bop = max(0.0, min(1.0, self._border_opacity))
                 ring_c = QColor(self.__border_color)
                 ring_c.setAlpha(int(255 * bop))
-                painter.setPen(QPen(ring_c, 2))
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawRoundedRect(1, 1, max(0, w - 2), max(0, h - 2), radius, radius)
+                if is_segmented:
+                    # Dual-contrast frame + center indicator dot so active step pops on any lightness
+                    dark_c = QColor(0x1E, 0x23, 0x26, int(220 * bop))
+                    inner_path = _segmented_rect_path(
+                        1.0, 1.0, max(0.0, w - 2.0), max(0.0, h - 2.0),
+                        max(0.0, r_tl - 1.0), max(0.0, r_tr - 1.0),
+                        max(0.0, r_br - 1.0), max(0.0, r_bl - 1.0),
+                    )
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.setPen(QPen(dark_c, 3.0))
+                    painter.drawPath(inner_path)
+                    painter.setPen(QPen(ring_c, 1.5))
+                    painter.drawPath(inner_path)
+                else:
+                    painter.setPen(QPen(ring_c, 2))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawRoundedRect(1, 1, max(0, w - 2), max(0, h - 2), radius, radius)
+
+                if self.__border_width >= 3:
+                    cx, cy = w / 2.0, h / 2.0
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QColor(0x1E, 0x23, 0x26, int(210 * bop)))
+                    painter.drawEllipse(QPoint(int(round(cx)), int(round(cy))), 4, 4)
+                    painter.setBrush(ring_c)
+                    painter.drawEllipse(QPoint(int(round(cx)), int(round(cy))), 2, 2)
                     # ── Cluster dot indicator ──
             if self._cluster_dot_color:
                 painter.setBrush(QColor(self._cluster_dot_color))
@@ -319,6 +409,8 @@ class ColorBtn(QWidget, RippleMixin):
                 self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "bl")
                 self._draw_corner_bracket(painter, w, h, cl, ct, fg, ins, "br")
 
+            if is_segmented:
+                painter.restore()
             painter.end()
             _dt_ms = (_time.perf_counter() - _pt0) * 1000
             _anim.end_paint("ColorBtn", _dt_ms)

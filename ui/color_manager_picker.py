@@ -21,24 +21,38 @@ from .components.color_widgets import ColorBtn, _qcolor_to_hex
 class ColorManagerPickerMixin:
     """Mixin containing picker, L/C slider, harmony, atlas, and palette bar handlers."""
 
-    def _set_fg(self, btn: ColorBtn):
-        if self.last_selected_btn and self.last_selected_btn != btn:
-            self.last_selected_btn.clear_border()
-        for row in self.grid_btns:
+    def _set_active_ramp_chip(self, btn: ColorBtn | None):
+        """Highlight the currently active ramp/swatch chip and clear any previous one."""
+        prev = getattr(self, "last_selected_btn", None)
+        if prev is not None and prev != btn:
+            prev.clear_border()
+        for row in getattr(self, "grid_btns", ()):
             for grid_btn in row:
                 if grid_btn != btn:
                     grid_btn.clear_border()
-        for vr_btn in self.vrange_btns:
+        for vr_btn in getattr(self, "vrange_btns", ()):
             if vr_btn != btn:
                 vr_btn.clear_border()
-        for vs_btn in self.value_scale_btns:
+        for vs_btn in getattr(self, "value_scale_btns", ()):
             if vs_btn != btn:
                 vs_btn.clear_border()
-        for swatch_btn in self.color_btns:
+        for sr_btn in getattr(self, "shading_ramp_btns", ()):
+            if sr_btn != btn:
+                sr_btn.clear_border()
+        for swatch_btn in getattr(self, "color_btns", ()):
             if swatch_btn != btn:
                 swatch_btn.clear_border()
-        btn.set_border("#DBBC7F", 3)
+        hj = getattr(self, "hue_journey_section", None)
+        if hj is not None:
+            for hj_btn in getattr(hj, "swatches", ()):
+                if hj_btn != btn:
+                    hj_btn.clear_border()
+        if btn is not None:
+            btn.set_border("#DBBC7F", 3)
         self.last_selected_btn = btn
+
+    def _set_fg(self, btn: ColorBtn):
+        self._set_active_ramp_chip(btn)
         try:
             _r, _g, _b = btn.color.redF(), btn.color.greenF(), btn.color.blueF()
             managed = q_to_managed_color(self.app.canvas, btn.color)
@@ -135,6 +149,7 @@ class ColorManagerPickerMixin:
             r, g, b = _oklch_to_rgb_clipped(L, C, H_rad)
             color = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(color)
+            self._set_active_ramp_chip(None)
             self._last_fg_rgb = (r, g, b)
             self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
             self._sync_wheel_inputs(OklchColorState(L, C, H_rad, A))
@@ -204,6 +219,7 @@ class ColorManagerPickerMixin:
             managed = q_to_managed_color(self.app.canvas, qc)
             # Update current_color so active_local_color fallback returns it
             self.app.set_current_color(managed)
+            self._set_active_ramp_chip(None)
             self._set_fg_from_qcolor(qc)
             self._show_status(f"Wada Sanzo: {hex_}", level="success")
         except Exception as e:
