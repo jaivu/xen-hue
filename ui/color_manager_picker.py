@@ -2,7 +2,10 @@
 
 import math
 import time
-from krita import Krita
+try:
+    from krita import Krita
+except ImportError:
+    Krita = None
 from PyQt6.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton, QMenu, QApplication
 from PyQt6.QtGui import QColor
 from PyQt6.QtCore import Qt
@@ -13,7 +16,7 @@ from ..compute.color_kernel import (
 )
 from ..core.debug import debug_log
 from ..core.display_color import display_rgba
-from ..core.utils import delete_layout, get_managed_color_comps, q_to_managed_color
+from ..core.utils import get_managed_color_comps, q_to_managed_color
 from .components.color_wheel import OklchColorState
 from .components.color_widgets import ColorBtn, _qcolor_to_hex
 
@@ -101,6 +104,8 @@ class ColorManagerPickerMixin:
             else:
                 from ..compute.value_colorize import read_canvas_pixel as _read_px
             from ..compute.auto_mix import _get_cursor_canvas_pos as _cur_pos
+            if Krita is None:
+                return None
             doc = Krita.instance().activeDocument()
             if doc is None:
                 return None

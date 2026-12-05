@@ -4,7 +4,6 @@ from unittest.mock import patch, PropertyMock
 
 import test_palette_workspace as T
 from xhpkg.qt_compat import QtCore, QtGui
-from xhpkg.ui import color_manager_picker as _cm_picker
 from xhpkg.core.display_color import display_rgba
 from xhpkg.compute.ldt_physical import lighting_from_app
 from xhpkg.compute.shading_ramp import render_ramp_from_app
@@ -83,6 +82,7 @@ class LightingColorCapture(unittest.TestCase):
         def convert(_canvas, color):
             self.assertIs(_canvas, canvas)
             return ProfiledColor(color)
+        from xhpkg.ui import color_manager_picker as _cm_picker
         with patch.object(type(app), 'canvas', new_callable=PropertyMock, return_value=canvas), \
              patch.object(app, 'foregroundColor', side_effect=lambda: selected[0]), \
              patch.object(app, 'try_set_foreground_color', side_effect=set_foreground), \

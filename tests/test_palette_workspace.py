@@ -54,6 +54,7 @@ class TestPaletteWorkspace(unittest.TestCase):
         self.manager_module = importlib.import_module("xhpkg.color_manager")
         sys.modules["xhpkg.ui.components"].HoverIconBtn = self.manager_module.HoverIconBtn
         sys.modules["xhpkg.ui.components"].create_divider = self.manager_module.create_divider
+        sys.modules["xhpkg.ui.components"].CollapsibleSection = self.manager_module.CollapsibleSection
         self.dock_module = importlib.import_module("xhpkg.xen_hue")
         self._existing_qt_windows = set(H.APP.topLevelWidgets())
         self.app = app_module.App(None, current_color=(*H.ANCHOR, 1))
@@ -353,7 +354,7 @@ class TestPaletteWorkspace(unittest.TestCase):
         self.assertFalse(dock.cube_widget.physical_mode)
         self.app.exposure_ev = -2
         self.manager._emit_lighting_changed()
-        classic.click()
+        dock.cube_widget._ldt_btn.click()
         self.assertTrue(dock.cube_widget.physical_mode)
         self.assertEqual(dock.cube_widget._lighting, self.manager.current_lighting())
         self.assertEqual(dock.cube_widget._lighting.exposure_ev, -2)

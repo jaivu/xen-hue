@@ -147,7 +147,7 @@ def test_classic_button_is_beside_expand_and_modes_remain_independent():
     assert w._classic_btn.isChecked() and not w.physical_mode
     w._expand_btn.click()
     assert w._expanded and not w.physical_mode
-    w._classic_btn.click()
+    w._ldt_btn.click()
     assert w.physical_mode and not w._classic_btn.isChecked() and w._expanded
     w.physical_mode = False
     assert w._classic_btn.isChecked()
@@ -176,7 +176,7 @@ def test_activation_prepares_latest_snapshot_before_single_preview():
         seen.append(light)
         return actual(base, light, nx, ny, **kw)
     with patch.object(module, "render_physical_bgra", side_effect=capture):
-        w._classic_btn.click()
+        w._ldt_btn.click()
     w._final_timer.stop()
     assert seen == [latest], "activation rendered an old snapshot or rendered twice"
     assert w._img_key == (BASE, latest, w._phys_preview_res)
