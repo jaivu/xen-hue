@@ -5,7 +5,7 @@ Everforest Dark Medium theme.
 
 from typing import Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSize
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLineEdit, QPushButton, QLabel, QScrollArea,
@@ -122,6 +122,7 @@ class AtlasGridPage(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setMinimumWidth(0)
         self.setStyleSheet("background: transparent;")
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(6, 6, 6, 6)
@@ -203,7 +204,7 @@ class AtlasGridPage(QWidget):
         h = max(6, vp_h // total_rows)
         for c in self._all_chips:
             c.setFixedSize(w, h)
-        self._grid_widget.setMinimumWidth(w * _COLS)
+        self._grid_widget.setMinimumWidth(0)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -272,6 +273,14 @@ class _ElideLabel(QLabel):
         self._full_text = text
         self.setMinimumWidth(0)
         self.setSizePolicy(_QSizePolicy_Expanding, _QSizePolicy_Fixed)
+
+    def minimumSizeHint(self):
+        sz = super().minimumSizeHint()
+        return QSize(0, sz.height())
+
+    def sizeHint(self):
+        sz = super().sizeHint()
+        return QSize(min(sz.width(), 120), sz.height())
 
     def setFullText(self, text: str):
         self._full_text = text
@@ -424,7 +433,7 @@ class DetailPage(QWidget):
         info_col.setContentsMargins(0, 0, 0, 0)
         info_col.setSpacing(4)
 
-        self._name_label = QLabel()
+        self._name_label = _ElideLabel()
         self._name_label.setFont(QFont("sans-serif", 13, _QFont_Bold))
         self._name_label.setStyleSheet(f"color: {_TEXT}; border: none; background: transparent;")
         info_col.addWidget(self._name_label)
@@ -494,10 +503,12 @@ class DetailPage(QWidget):
             f"QScrollBar::handle:vertical {{ background: {_BORDER}; border-radius: 3px; }}"
         )
 
+        pal_scroll.setMinimumWidth(0)
         self._palettes_container = QWidget()
+        self._palettes_container.setMinimumWidth(0)
         self._palettes_container.setStyleSheet("background: transparent;")
         self._palettes_list = QVBoxLayout(self._palettes_container)
-        self._palettes_list.setContentsMargins(0, 0, 0, 0)
+        self._palettes_list.setContentsMargins(0, 0, 8, 0)
         self._palettes_list.setSpacing(8)
         self._palettes_list.addStretch(1)
 
@@ -556,7 +567,8 @@ class DetailPage(QWidget):
         self._swatch.setStyleSheet(
             f"background-color: rgb({r},{g},{b}); border-radius: 8px; border: 1px solid {_BORDER};"
         )
-        self._name_label.setText(c.name)
+        self._name_label.setFullText(c.name)
+        self._name_label.setToolTip(c.name)
         self._hex_btn.setText(f"#{c.hex}  ⧉")
         self._cat_badge.setText(_hue_group_name(c.index))
         self._num_badge.setText(f"NO. {c.index + 1} / {len(ATLAS)}")
@@ -625,8 +637,7 @@ class DetailPage(QWidget):
             bottom_row.addLayout(legend_grid, 1)
 
             add_btn = QPushButton("＋ Add")
-            add_btn.setFixedHeight(24)
-            add_btn.setMinimumWidth(54)
+            add_btn.setFixedSize(52, 24)
             add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             add_btn.setToolTip("Add harmony to local palette")
             add_btn.setStyleSheet(
@@ -666,6 +677,7 @@ class ColorAtlasWidget(QStackedWidget):
         self.addWidget(self._detail_page)
 
         self.setSizePolicy(_QSizePolicy_Expanding, _QSizePolicy_Expanding)
+        self.setMinimumWidth(0)
         self.setMinimumHeight(350)
 
         self._grid_page.colorSelected.connect(self._on_chip_selected)
