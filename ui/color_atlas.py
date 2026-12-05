@@ -379,7 +379,6 @@ class _ProportionalBar(QWidget):
 class DetailPage(QWidget):
     navigatedToColor = pyqtSignal(str)
     paletteAddRequested = pyqtSignal(list)
-    useAsLocalRequested = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -470,21 +469,6 @@ class DetailPage(QWidget):
         hero_layout.addLayout(info_col, 1)
         self._layout.addWidget(hero_card)
 
-        # ── Primary CTA: Use as local color ──
-        self._use_local_btn = QPushButton("Use as local color")
-        self._use_local_btn.setFixedHeight(28)
-        self._use_local_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._use_local_btn.setStyleSheet(
-            f"QPushButton {{"
-            f"  background: #3F4B43; color: {_TEXT};"
-            f"  border: 1px solid {_ACCENT}; border-radius: 6px;"
-            f"  font-size: 11px; font-weight: bold;"
-            f"}}"
-            f"QPushButton:hover {{ background: #4A594E; border-color: #B8D090; }}"
-        )
-        self._use_local_btn.clicked.connect(self._on_use_local_clicked)
-        self._layout.addWidget(self._use_local_btn)
-
         # ── Harmonies section header ──
         harm_hdr = QHBoxLayout()
         harm_hdr.setContentsMargins(2, 2, 2, 0)
@@ -539,10 +523,6 @@ class DetailPage(QWidget):
     def _restore_hex_label(self):
         if self._current_hex:
             self._hex_btn.setText(f"#{self._current_hex}  ⧉")
-
-    def _on_use_local_clicked(self):
-        if self._current_hex:
-            self.useAsLocalRequested.emit(self._current_hex)
 
     def _compute_proportional_items(self, pal):
         """Sort palette muted->vivid and compute 60-30-10 proportional shares."""
@@ -685,28 +665,35 @@ class ColorAtlasWidget(QStackedWidget):
         self.addWidget(self._grid_page)
         self.addWidget(self._detail_page)
 
+        self.setSizePolicy(_QSizePolicy_Expanding, _QSizePolicy_Expanding)
+        self.setMinimumHeight(350)
+
         self._grid_page.colorSelected.connect(self._on_chip_selected)
-        self._detail_page.back_btn.clicked.connect(lambda: self.setCurrentIndex(0))
+        self._detail_page.back_btn.clicked.connect(self._show_grid)
         self._detail_page.swatch_btn.clicked.connect(self._on_swatch_clicked)
-        self._detail_page.useAsLocalRequested.connect(self.colorSelected.emit)
         self._detail_page.navigatedToColor.connect(self._on_chip_selected)
         self._detail_page.paletteAddRequested.connect(self.addPaletteRequested.emit)
 
+        self._show_grid()
+
+    def _show_grid(self):
+        self.setMinimumHeight(350)
         self.setCurrentIndex(0)
 
     def _on_chip_selected(self, hex_: str):
         self._detail_page.show_color(hex_)
+        self.setMinimumHeight(450)
         self.setCurrentIndex(1)
 
     def _on_swatch_clicked(self):
         h = self._detail_page.current_hex
         if h:
-            self.colorSelected.emit(h)
+            self.colorSelected.emit("#" + h.lstrip("#"))
 
     def reset(self):
         """Reset the color atlas to default state."""
         # Return to grid page
-        self.setCurrentIndex(0)
+        self._show_grid()
         # Clear search
         self._grid_page._search.clear()
         # Clear hue filters

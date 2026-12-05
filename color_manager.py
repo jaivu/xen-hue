@@ -1223,7 +1223,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         
         from .ui.color_atlas import ColorAtlasWidget
         self._color_atlas = ColorAtlasWidget()
-        self._color_atlas.setFixedHeight(350)
+        self._color_atlas.setMinimumHeight(350)
         self._color_atlas.colorSelected.connect(self._on_atlas_color_selected)
         self._color_atlas.addPaletteRequested.connect(self._on_atlas_palette_add)
         self._color_atlas_section.add_widget(self._color_atlas)
