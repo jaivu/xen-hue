@@ -1454,7 +1454,6 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             managed = q_to_managed_color(self.app.canvas, qc)
             self.app.try_set_foreground_color(managed)
             self._last_fg_rgb = (qc.redF(), qc.greenF(), qc.blueF())
-            self._show_status(f"✓ {_qcolor_to_hex(qc)}", level="success")
         except Exception:
             pass
         # Render via the debounce, never synchronously inside the click
@@ -1566,7 +1565,6 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             mc = q_to_managed_color(self.app.canvas, QColor.fromRgbF(r, g, b))
             self.app.try_set_foreground_color(mc)
             self._last_fg_rgb = (r, g, b)
-            self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
 
 
 

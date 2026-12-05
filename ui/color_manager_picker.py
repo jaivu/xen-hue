@@ -60,7 +60,6 @@ class ColorManagerPickerMixin:
             comps = get_managed_color_comps(managed)
             self.app.last_sample_rgb = tuple(comps[:3])
             self._last_fg_rgb = (_r, _g, _b)
-            self._show_status(f"✓ {_qcolor_to_hex(btn.color)}", level="success")
         except Exception:
             pass
         # Render via the debounce, never synchronously inside the click
@@ -153,8 +152,6 @@ class ColorManagerPickerMixin:
             self._last_fg_rgb = (r, g, b)
             self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
             self._sync_wheel_inputs(OklchColorState(L, C, H_rad, A))
-            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
-            self._show_status(f"✓ {hex_color}", level="success")
         except Exception as e:
             self._show_status("Color pick failed", 3000, "error")
 
@@ -171,8 +168,6 @@ class ColorManagerPickerMixin:
             self._last_fg_rgb = (r, g, b)
             self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
             self._sync_wheel_inputs(state)
-            hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
-            self._show_status(f"✓ {hex_color}", level="success")
         except Exception as e:
             pass
 
@@ -205,8 +200,6 @@ class ColorManagerPickerMixin:
                 self._last_fg_rgb = (r, g, b)
                 self._notify_auto_mix_pick(r * 255, g * 255, b * 255)
                 self._update_harmony_chips()
-                hex_color = _qcolor_to_hex(QColor.fromRgbF(r, g, b))
-                self._show_status(f"✓ {hex_color}", level="success")
             except Exception:
                 pass
 
