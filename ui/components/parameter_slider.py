@@ -22,14 +22,15 @@ class _SliderArea(QWidget):
     valueChanged = pyqtSignal(float)
     pressed = pyqtSignal()
 
-    TRACK_H = 12
+    TRACK_H = 20
     THUMB_D = 1.5
-    TRACK_C = QColor("#343F44")
-    THUMB_C = QColor("#D3C6AA")
-    THUMB_GREEN = QColor("#A7C080")
-    LABEL_C = QColor("#9DA9A0")
-    LABEL_ALPHA_IDLE = 100
-    LABEL_ALPHA_DRAG = 0
+    TRACK_C = QColor("#2D353B")
+    FILL_C = QColor("#546256")
+    THUMB_C = QColor("#DBBC7F")
+    THUMB_GREEN = QColor("#E6C88A")
+    LABEL_C = QColor("#D3C6AA")
+    LABEL_ALPHA_IDLE = 190
+    LABEL_ALPHA_DRAG = 160
     FADE_OUT_MS = 100
     FADE_IN_MS = 180
 
@@ -214,21 +215,28 @@ class _SliderArea(QWidget):
             cy = h / 2
             r2 = self.TRACK_H / 2
 
+            track_rect = QRectF(0, cy - r2, w, self.TRACK_H)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(self.TRACK_C))
-            p.drawRect(QRectF(0, cy - r2, w, self.TRACK_H))
+            p.drawRoundedRect(track_rect, 5, 5)
+
+            fill_w = max(0.0, min(float(w), cx))
+            if fill_w > 1.0:
+                p.setBrush(QBrush(self.FILL_C))
+                p.drawRoundedRect(QRectF(0, cy - r2, fill_w, self.TRACK_H), 5, 5)
 
             if self._label:
                 p.setFont(self._font)
                 c = self.LABEL_C
                 p.setPen(QColor(c.red(), c.green(), c.blue(), int(self._label_alpha)))
-                p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter, self._label)
+                p.drawText(QRectF(8, 0, max(0.0, w - 16), h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._label)
 
             tc = _lerp_color(self.THUMB_C, self.THUMB_GREEN, self._thumb_t)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(tc))
-            tw = self.THUMB_D + self._thumb_t * 3.5
-            p.drawRect(QRectF(cx - tw / 2, cy - r2, tw, self.TRACK_H))
+            tw = 3.0 + self._thumb_t * 1.5
+            tx = max(0.0, min(w - tw, cx - tw / 2))
+            p.drawRoundedRect(QRectF(tx, cy - r2 + 2, tw, max(2.0, self.TRACK_H - 4)), 1.5, 1.5)
             p.end()
 
 

@@ -152,11 +152,6 @@ class LdtCubeWidget(QtWidgets.QWidget):
         header_layout.setContentsMargins(8, 2, 8, 2)
         header_layout.setSpacing(8)
 
-        # LDT label
-        label = QtWidgets.QLabel("LDT Cube")
-        label.setStyleSheet("font-size: 10px; font-weight: bold; color: #D3C6AA;")
-        header_layout.addWidget(label)
-
         header_layout.addStretch()
 
         # Expand/collapse toggle button
@@ -178,13 +173,35 @@ class LdtCubeWidget(QtWidgets.QWidget):
             }
         """)
         self._expand_btn.toggled.connect(self._on_expand_toggled)
+        pill_style = """
+            QPushButton {
+                font-size: 9px; font-weight: bold; color: #859289; background: #2D353B;
+                border: 1px solid #475258; border-radius: 4px; padding: 1px 8px;
+            }
+            QPushButton:checked {
+                color: #A7C080; border: 1px solid #A7C080; background: #3D484D;
+            }
+            QPushButton:hover {
+                color: #D3C6AA; border: 1px solid #859289;
+            }
+        """
+        self._ldt_btn = QtWidgets.QPushButton("LDT")
+        self._ldt_btn.setFixedHeight(20)
+        self._ldt_btn.setCheckable(True)
+        self._ldt_btn.setChecked(self._physical_mode)
+        self._ldt_btn.setStyleSheet(pill_style)
+        self._ldt_btn.setToolTip("Physical LDT follows live Lighting.")
+        self._ldt_btn.clicked.connect(lambda: setattr(self, "physical_mode", True))
+
         self._classic_btn = QtWidgets.QPushButton("Classic")
-        self._classic_btn.setFixedSize(52, 20)
+        self._classic_btn.setFixedHeight(20)
         self._classic_btn.setCheckable(True)
         self._classic_btn.setChecked(not self._physical_mode)
-        self._classic_btn.setStyleSheet(self._expand_btn.styleSheet())
-        self._classic_btn.setToolTip("Classic LDT ignores live Lighting. Uncheck to follow Lighting.")
-        self._classic_btn.toggled.connect(lambda checked: setattr(self, "physical_mode", not checked))
+        self._classic_btn.setStyleSheet(pill_style)
+        self._classic_btn.setToolTip("Classic LDT ignores live Lighting.")
+        self._classic_btn.clicked.connect(lambda: setattr(self, "physical_mode", False))
+
+        header_layout.addWidget(self._ldt_btn)
         header_layout.addWidget(self._classic_btn)
         header_layout.addWidget(self._expand_btn)
 
@@ -194,6 +211,12 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._cube_area = QtWidgets.QWidget()
         self._cube_area.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         layout.addWidget(self._cube_area, 1)
+
+        self._hsv_label = QtWidgets.QLabel("H 0° · S 0% · V 0%")
+        self._hsv_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self._hsv_label.setFixedHeight(16)
+        self._hsv_label.setStyleSheet("font-size: 9px; color: #9DA9A0; background: transparent;")
+        layout.addWidget(self._hsv_label)
 
         # Forward paint events to the cube area
         self._cube_area.paintEvent = self._paint_cube_area
@@ -228,9 +251,12 @@ class LdtCubeWidget(QtWidgets.QWidget):
 
     @physical_mode.setter
     def physical_mode(self, enabled: bool) -> None:
-        blocked = self._classic_btn.blockSignals(True)
+        b1 = self._classic_btn.blockSignals(True)
+        b2 = self._ldt_btn.blockSignals(True)
         self._classic_btn.setChecked(not enabled)
-        self._classic_btn.blockSignals(blocked)
+        self._ldt_btn.setChecked(enabled)
+        self._classic_btn.blockSignals(b1)
+        self._ldt_btn.blockSignals(b2)
         if self._physical_mode != enabled:
             self._physical_mode = enabled
             self._final_timer.stop()
@@ -335,8 +361,17 @@ class LdtCubeWidget(QtWidgets.QWidget):
             return QtGui.QColor.fromRgbF(r, g, b)
         return QtGui.QColor(*oklch_to_srgb8(*self.current_lch()))
 
+    def _update_hsv_label(self, qcolor: QtGui.QColor) -> None:
+        lbl = getattr(self, "_hsv_label", None)
+        if lbl is not None and qcolor.isValid():
+            h = max(0, qcolor.hsvHue())
+            s = int(round(qcolor.hsvSaturationF() * 100))
+            v = int(round(qcolor.valueF() * 100))
+            lbl.setText(f"H {h}° · S {s}% · V {v}%")
+
     def set_color(self, qc: QtGui.QColor) -> None:
         """External colour change (e.g. Krita foreground). Never emits."""
+        self._update_hsv_label(qc)
         self._marker_rgb = (qc.redF(), qc.greenF(), qc.blueF())
         L, C, h = srgb8_to_oklch(qc.red(), qc.green(), qc.blue())
         if self._physical_mode and self._lighting:

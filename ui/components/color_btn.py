@@ -250,35 +250,23 @@ class ColorBtn(QWidget, RippleMixin):
                 painter.scale(scale, scale)
                 painter.translate(-w / 2, -h / 2)
 
+            radius = 6 if h >= 32 else 3
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 40))
-            painter.drawRect(1, 1, w-1, h-1)
+            painter.drawRoundedRect(1, 1, max(0, w - 1), max(0, h - 1), radius, radius)
 
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(self.__color)
-            painter.drawRect(1, 1, w-2, h-2)
+            painter.drawRoundedRect(1, 1, max(0, w - 2), max(0, h - 2), radius, radius)
 
             inset = 0
             if self.__border_color and self.__border_width > 0:
-                L = self.__color.lightnessF()
-                fg_c = QColor(0, 0, 0) if L > 0.65 else QColor(255, 255, 255)
                 bop = max(0.0, min(1.0, self._border_opacity))
-                painter.save()
-                painter.translate(w / 2, h / 2)
-                painter.rotate(29)
-                half = self._cached_hatch_half
-                stripe = QColor(fg_c)
-                stripe.setAlpha(int(0.2 * 255 * bop))
-                painter.setPen(QPen(stripe, 1))
-                for x in range(-half, half, 5):
-                    painter.drawLine(x, -half, x, half)
-                painter.restore()
-                bracket_c = QColor(fg_c)
-                bracket_c.setAlpha(int(255 * bop))
-                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "tl")
-                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "tr")
-                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "bl")
-                self._draw_corner_bracket(painter, w, h, 8, 1, bracket_c, 2, "br")
+                ring_c = QColor(self.__border_color)
+                ring_c.setAlpha(int(255 * bop))
+                painter.setPen(QPen(ring_c, 2))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRoundedRect(1, 1, max(0, w - 2), max(0, h - 2), radius, radius)
                     # ── Cluster dot indicator ──
             if self._cluster_dot_color:
                 painter.setBrush(QColor(self._cluster_dot_color))

@@ -268,18 +268,17 @@ class CollapsibleSection(QWidget):
         self._cached_hatch_w = 0
 
         self.content_area = QWidget()
-        # No own fill: the section content shows Krita's interface background.
         self.content_area.setStyleSheet("background: transparent;")
         self.content_layout = QVBoxLayout()
-        self.content_layout.setContentsMargins(10, 6, 6, 6)
-        self.content_layout.setSpacing(4)
+        self.content_layout.setContentsMargins(10, 8, 10, 10)
+        self.content_layout.setSpacing(6)
         self.content_area.setLayout(self.content_layout)
         main_layout = QVBoxLayout()
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(2)
+        main_layout.setContentsMargins(1, 1, 1, 7)
+        main_layout.setSpacing(0)
 
         self.header = QWidget()
-        self.header.setFixedHeight(16)
+        self.header.setFixedHeight(24)
         self.header.setCursor(Qt.CursorShape.PointingHandCursor)
         self.header.mousePressEvent = lambda e: self._toggle()
         self.header.enterEvent = lambda e: (setattr(self, '_hovered', True) or self.header.update())
@@ -330,24 +329,27 @@ class CollapsibleSection(QWidget):
         """Return whether the section is expanded."""
         return self._checked
 
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setPen(QColor(0x47, 0x52, 0x58))
+        p.setBrush(QColor(0x34, 0x3F, 0x44))
+        p.drawRoundedRect(0, 0, max(0, w - 1), max(0, h - 7), 6, 6)
+        p.end()
+
     def _paint_header(self, event):
         _pt0 = _time.perf_counter()
         p = QPainter(self.header)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.header.width(), self.header.height()
-        # No own fill: the header bar shows Krita's interface background.
-
-        if w != self._cached_hatch_w:
-            self._cached_hatch_w = w
-            self._cached_hatch_half = (int(math.sqrt(w * w + h * h)) + 10) // 2
-        p.save()
-        p.translate(w / 2, h / 2)
-        p.rotate(29)
-        half = self._cached_hatch_half
-        p.setPen(self._hatch_pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        for x in range(-half, half, 5):
-            p.drawLine(x, -half, x, half)
-        p.restore()
+        if self._hovered:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0x3D, 0x48, 0x4D, 140))
+            p.drawRoundedRect(2, 2, max(0, w - 4), max(0, h - 4), 4, 4)
+        if self._checked:
+            p.setPen(QColor(0x47, 0x52, 0x58, 160))
+            p.drawLine(8, h - 1, max(8, w - 8), h - 1)
 
         arrow = "\u25bc" if self._checked else "\u25b6"
         p.setFont(self._header_font)

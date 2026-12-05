@@ -692,6 +692,31 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.color_manager._notif.setParent(self)
         self.installEventFilter(self.color_manager._notif)
 
+        from PyQt6.QtWidgets import QLabel, QPushButton
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(2, 2, 2, 4)
+        header_row.setSpacing(6)
+        header_row.addWidget(settings_button)
+        title_lbl = QLabel("Xen-Hue")
+        title_lbl.setStyleSheet("font-size: 12px; font-weight: bold; color: #D3C6AA;")
+        sub_lbl = QLabel("by Jaivu Gee")
+        sub_lbl.setStyleSheet("font-size: 9px; color: #859289;")
+        header_row.addWidget(title_lbl)
+        header_row.addWidget(sub_lbl)
+        header_row.addStretch()
+
+        self.right_toggle_btn = QPushButton("Compact view ›")
+        self.right_toggle_btn.setFixedHeight(24)
+        self.right_toggle_btn.setToolTip("Toggle between Expanded and Compact view")
+        self.right_toggle_btn.setStyleSheet(
+            "QPushButton { font-size: 10px; color: #D3C6AA; border: 1px solid #475258; "
+            "border-radius: 4px; background: #343F44; padding: 2px 10px; } "
+            "QPushButton:hover { background: #3D484D; border-color: #A7C080; color: #A7C080; }"
+        )
+        self.right_toggle_btn.clicked.connect(self._toggle_right_panel)
+        header_row.addWidget(self.right_toggle_btn)
+        top_layout.addLayout(header_row)
+
         # Compose elements - just the color_manager (no splitter needed)
         top_layout.addWidget(self.scroll_area)
         top_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -701,19 +726,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.installEventFilter(self.color_manager._notif)
 
         toolbar_layout = QVBoxLayout()
-        toolbar_layout.setSpacing(2)
+        toolbar_layout.setSpacing(4)
         toolbar_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        toolbar_row = QHBoxLayout()
-        toolbar_row.addWidget(settings_button)
-        
-        self.right_toggle_btn = HoverIconBtn(self.color_manager.icons, "transition-right", 16)
-        self.right_toggle_btn.setFixedSize(26, 26)
-        self.right_toggle_btn.setToolTip("Toggle right panel")
-        self.right_toggle_btn.setStyleSheet("QPushButton { border: 1px solid #475258; border-radius: 3px; background: #343F44; } QPushButton:hover { background: #3D484D; border-color: #A7C080; }")
-        self.right_toggle_btn.clicked.connect(self._toggle_right_panel)
-        toolbar_row.addWidget(self.right_toggle_btn)
-        toolbar_row.addStretch()
-        toolbar_layout.addLayout(toolbar_row)
         
         toolbar_layout.addWidget(self.color_manager.local_palette_section)
         from .ui.palette_workspace import PaletteWorkspace
@@ -740,7 +754,12 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         _anim.start(phase)
         _fprof.start(phase)
         self._right_expanded = not self._right_expanded
+        self.right_toggle_btn.setText("Compact view ›" if self._right_expanded else "‹ Expanded view")
         self.color_manager.right_container.setVisible(self._right_expanded)
+        if hasattr(self, "palette_workspace") and hasattr(self.palette_workspace, "set_force_stacked"):
+            self.palette_workspace.set_force_stacked(not self._right_expanded)
+        if hasattr(self.color_manager, "_split_filter"):
+            self.color_manager._split_filter._apply_layout()
         target = self._expanded_width if self._right_expanded else self._compact_width
         self._animate_dock_width(target)
         self.color_manager.reposition_palette_bar()
@@ -982,9 +1001,13 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         if index < 0:
             return
         
-        # Insert cube widget BEFORE the COLOR ATLAS section
-        left_layout.insertWidget(index, self.cube_widget)
-        
+        # Wrap cube widget in a collapsible panel BEFORE the COLOR ATLAS section
+        from .ui.components import CollapsibleSection, create_divider
+        self._cube_section = CollapsibleSection("LDT CUBE")
+        self._cube_section.add_widget(self.cube_widget)
+        if hasattr(self.color_manager, "_install_section_watcher"):
+            self.color_manager._install_section_watcher(self._cube_section)
+        left_layout.insertWidget(index, self._cube_section)
+
         # Add a subtle separator
-        from .ui.components import create_divider
         left_layout.insertWidget(index + 1, create_divider())

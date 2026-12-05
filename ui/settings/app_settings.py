@@ -1,7 +1,7 @@
 from PyQt6.QtWidgets import (
-    QDialogButtonBox, QLabel, QVBoxLayout, QHBoxLayout,
-    QWidget, QLineEdit, QPushButton, QTabWidget,
-    QFrame, QFileDialog, QMessageBox
+    QLabel, QVBoxLayout, QHBoxLayout,
+    QWidget, QLineEdit, QPushButton,
+    QFileDialog, QMessageBox
 )
 from PyQt6.QtGui import QKeySequence
 from PyQt6.QtCore import Qt, QTimer
@@ -342,134 +342,29 @@ class AppSettingsUI(object):
     def __init__(self, app: App):
         self.app = app
         self.main_dialog = Dialog(app, self, app.krita_instance.activeWindow().qwindow())
-
-        self.button_box = QDialogButtonBox(self.main_dialog)
-        self.vbox = QVBoxLayout(self.main_dialog)
-        self.hbox = QHBoxLayout(self.main_dialog)
         self.line_edit = None
-
-        self.button_box.accepted.connect(self.main_dialog.accept)
-        self.button_box.rejected.connect(self.main_dialog.reject)
-
-        self.button_box.setOrientation(Qt.Orientation.Horizontal)
-        self.button_box.setStandardButtons(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
 
     def accept(_):
         pass
 
     def initialize(self):
-        title = QLabel("⚙️ Xen-Hue Pro Settings")
-        title.setStyleSheet("""
-            QLabel {
-                font-size: 14px;
-                font-weight: bold;
-                color: #D699B6;
-                padding: 8px;
-            }
-        """)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.vbox.addWidget(title)
+        from PyQt6 import uic
 
-        tab_widget = QTabWidget()
-        tab_widget.setStyleSheet("""
-            QTabWidget::pane {
-                border: 1px solid #475258;
-                background: #343F44;
-            }
-            QTabBar::tab {
-                background: #2D353B;
-                color: #9DA9A0;
-                padding: 8px 16px;
-                border: 1px solid #475258;
-                border-bottom: none;
-                margin-right: 2px;
-            }
-            QTabBar::tab:selected {
-                background: #343F44;
-                color: #D699B6;
-                border: 1px solid #D699B6;
-                border-bottom: none;
-            }
-            QTabBar::tab:hover {
-                color: #D3C6AA;
-            }
-        """)
+        ui_path = os.path.join(os.path.dirname(__file__), "app_settings.ui")
+        uic.loadUi(ui_path, self.main_dialog)
 
-        # Tab 1: Shortcuts
-        shortcut_tab = QWidget()
-        shortcut_layout = QVBoxLayout()
-        shortcut_layout.setContentsMargins(0, 0, 0, 0)
-        shortcut_tab.setLayout(shortcut_layout)
+        self.button_box = self.main_dialog.button_box
+        self.button_box.accepted.connect(self.main_dialog.accept)
+        self.button_box.rejected.connect(self.main_dialog.reject)
 
         self.shortcut_editor = ShortcutEditor(self.app)
-        shortcut_layout.addWidget(self.shortcut_editor)
-        tab_widget.addTab(shortcut_tab, "⌨️ Shortcuts")
+        self.main_dialog.shortcut_layout.addWidget(self.shortcut_editor)
 
-        # Tab 2: Backup & Restore
-        backup_tab = QWidget()
-        backup_layout = QVBoxLayout()
-        backup_layout.setContentsMargins(10, 10, 10, 10)
-        backup_tab.setLayout(backup_layout)
-
-        backup_title = QLabel("💾 Backup & Restore")
-        backup_title.setStyleSheet("font-size: 12px; font-weight: bold; color: #D699B6;")
-        backup_layout.addWidget(backup_title)
-
-        backup_desc = QLabel("Export your settings to a file or import from a backup.")
-        backup_desc.setStyleSheet("font-size: 9px; color: #9DA9A0;")
-        backup_desc.setWordWrap(True)
-        backup_layout.addWidget(backup_desc)
-
-        export_btn = QPushButton("📤 Export Settings")
-        export_btn.setStyleSheet("QPushButton { font-size: 10px; color: #D3C6AA; background: #343F44; border: 1px solid #475258; border-radius: 4px; padding: 8px 16px; } QPushButton:hover { border: 1px solid #A7C080; color: #A7C080; }")
-        export_btn.clicked.connect(self.export_settings)
-        backup_layout.addWidget(export_btn)
-
-        import_btn = QPushButton("📥 Import Settings")
-        import_btn.setStyleSheet("QPushButton { font-size: 10px; color: #D3C6AA; background: #343F44; border: 1px solid #475258; border-radius: 4px; padding: 8px 16px; } QPushButton:hover { border: 1px solid #7FBBB3; color: #7FBBB3; }")
-        import_btn.clicked.connect(self.import_settings)
-        backup_layout.addWidget(import_btn)
-
-        # Local Colors section
-        backup_layout.addSpacing(10)
-        local_divider = QFrame()
-        local_divider.setFrameShape(QFrame.Shape.HLine)
-        local_divider.setStyleSheet("background: #475258;")
-        backup_layout.addWidget(local_divider)
-
-        local_title = QLabel("🎨 Local Colors")
-        local_title.setStyleSheet("font-size: 11px; font-weight: bold; color: #D699B6;")
-        backup_layout.addWidget(local_title)
-
-        local_desc = QLabel("Export/Import local colors with material bindings as .zpk file.")
-        local_desc.setStyleSheet("font-size: 8px; color: #9DA9A0;")
-        local_desc.setWordWrap(True)
-        backup_layout.addWidget(local_desc)
-
-        export_local_btn = QPushButton("📤 Export Local Colors (.zpk)")
-        export_local_btn.setStyleSheet("QPushButton { font-size: 10px; color: #D3C6AA; background: #343F44; border: 1px solid #475258; border-radius: 4px; padding: 8px 16px; } QPushButton:hover { border: 1px solid #D699B6; color: #D699B6; }")
-        export_local_btn.clicked.connect(self.export_local_colors)
-        backup_layout.addWidget(export_local_btn)
-
-        import_local_btn = QPushButton("📥 Import Local Colors (.zpk)")
-        import_local_btn.setStyleSheet("QPushButton { font-size: 10px; color: #D3C6AA; background: #343F44; border: 1px solid #475258; border-radius: 4px; padding: 8px 16px; } QPushButton:hover { border: 1px solid #D699B6; color: #D699B6; }")
-        import_local_btn.clicked.connect(self.import_local_colors)
-        backup_layout.addWidget(import_local_btn)
-
-        # Reset button
-        backup_layout.addSpacing(10)
-        reset_btn = QPushButton("🔄 Reset All to Defaults")
-        reset_btn.setStyleSheet("QPushButton { font-size: 10px; color: #D3C6AA; background: #343F44; border: 1px solid #475258; border-radius: 4px; padding: 8px 16px; } QPushButton:hover { border: 1px solid #E67E80; color: #E67E80; }")
-        reset_btn.clicked.connect(self.reset_all_settings)
-        backup_layout.addWidget(reset_btn)
-
-        backup_layout.addStretch()
-        tab_widget.addTab(backup_tab, "💾 Backup")
-
-        self.vbox.addWidget(tab_widget)
-        self.vbox.addWidget(self.button_box)
+        self.main_dialog.export_btn.clicked.connect(self.export_settings)
+        self.main_dialog.import_btn.clicked.connect(self.import_settings)
+        self.main_dialog.export_local_btn.clicked.connect(self.export_local_colors)
+        self.main_dialog.import_local_btn.clicked.connect(self.import_local_colors)
+        self.main_dialog.reset_btn.clicked.connect(self.reset_all_settings)
 
         self.main_dialog.show()
         self.main_dialog.activateWindow()

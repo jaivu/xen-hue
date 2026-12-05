@@ -675,6 +675,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         # ── MATERIAL PROPERTIES ──────────────────────────────────────────────
         material_section = CollapsibleSection("MATERIAL PROPERTIES")
+        self.material_section = material_section
 
         material_header_row = QHBoxLayout()
         material_header_row.setSpacing(4)
@@ -1378,6 +1379,8 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         right = self._split_right
         sw = self.split_widget
 
+        split_filter = self._split_filter
+
         class _SectionWatcher(QObject):
             def __init__(self):
                 super().__init__()
@@ -1398,6 +1401,8 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
                 self._pending = False
                 _ht0 = time.perf_counter()
                 try:
+                    sw.setMaximumHeight(16777215)
+                    split_filter._apply_layout()
                     left_h = left.sizeHint().height()
                     right_h = right.sizeHint().height()
                     h = max(left_h, right_h)
@@ -1409,10 +1414,26 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
                 _anim.record_section_watcher((time.perf_counter() - _ht0) * 1000)
                 _fprof.record_section_watcher((time.perf_counter() - _ht0) * 1000)
 
-        for sec in self._right_sections:
-            w = _SectionWatcher()
-            sec.content_area.installEventFilter(w)
-            sec._section_watcher = w
+        watched_sections = list(self._right_sections)
+        for extra in (
+            getattr(self, "lighting_advanced_section", None),
+            getattr(self, "_color_atlas_section", None),
+            getattr(self, "material_section", None),
+        ):
+            if extra is not None and extra not in watched_sections:
+                watched_sections.append(extra)
+
+        self._section_watcher_cls = _SectionWatcher
+        for sec in watched_sections:
+            self._install_section_watcher(sec)
+
+    def _install_section_watcher(self, sec):
+        watcher_cls = getattr(self, "_section_watcher_cls", None)
+        if watcher_cls is None or sec is None:
+            return
+        w = watcher_cls()
+        sec.content_area.installEventFilter(w)
+        sec._section_watcher = w
 
     def _on_journey_settings_changed(self):
         self.app.hue_journey_settings = self.hue_journey_section.settings_json()

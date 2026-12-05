@@ -11,6 +11,7 @@ class PaletteWorkspace(QWidget):
         self.swatches = swatches
         self.journey = journey
         self._wide = False
+        self._force_stacked = False
         self._layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(8)
@@ -18,9 +19,12 @@ class PaletteWorkspace(QWidget):
         self._layout.addWidget(journey, 0, Qt.AlignmentFlag.AlignTop)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        wide = self.width() >= self.SIDE_BY_SIDE_WIDTH
+    def set_force_stacked(self, stacked: bool):
+        self._force_stacked = bool(stacked)
+        self._apply_direction()
+
+    def _apply_direction(self):
+        wide = (not self._force_stacked) and (self.width() >= self.SIDE_BY_SIDE_WIDTH)
         if wide == self._wide:
             return
         self._wide = wide
@@ -29,3 +33,7 @@ class PaletteWorkspace(QWidget):
         self._layout.setStretch(0, 3 if wide else 0)
         self._layout.setStretch(1, 2 if wide else 0)
         self.updateGeometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_direction()
