@@ -811,7 +811,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         binding_row.addStretch()
 
         self.local_palette_section = CollapsibleSection("LOCAL PALETTE")
-        self.local_palette_section.content_layout.setContentsMargins(0, 6, 0, 6)
+        self.local_palette_section.content_layout.setContentsMargins(10, 6, 10, 8)
         reset_locals_btn = HoverIconBtn(self.icons, "reset", 13)
         reset_locals_btn.setFixedSize(20, 20)
         reset_locals_btn.setToolTip("Reset local palette to defaults")
@@ -830,7 +830,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
 
         swatches_section = CollapsibleSection("COLOR SWATCHES")
-        swatches_section.content_layout.setContentsMargins(0, 6, 0, 6)
+        swatches_section.content_layout.setContentsMargins(10, 6, 10, 8)
         reset_swatches_btn = HoverIconBtn(self.icons, "reset", 13)
         reset_swatches_btn.setFixedSize(20, 20)
         reset_swatches_btn.setToolTip("Reset color swatches to defaults")
@@ -850,7 +850,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             swatches_row.addLayout(col, 1)
         swatches_section.add_layout(swatches_row)
         self.value_tools_section = CollapsibleSection("VALUE TOOLS")
-        self.value_tools_section.content_layout.setContentsMargins(0, 4, 0, 4)
+        self.value_tools_section.content_layout.setContentsMargins(8, 6, 8, 8)
         vrange_header = QHBoxLayout()
         vrange_header.setSpacing(4)
         vrange_lbl = QLabel("Value Ladder · 7 steps")
@@ -949,7 +949,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         # ── HUE SHIFT GRID (RIGHT - 40%) ─────────────────────────────────────
         self.grid_section = CollapsibleSection("COLOR VARIATIONS")
-        self.grid_section.content_layout.setContentsMargins(0, 6, 0, 6)
+        self.grid_section.content_layout.setContentsMargins(10, 6, 10, 8)
         grid_header = QHBoxLayout()
         grid_lbl = QLabel("Optional hue alternatives • click to paint")
         grid_lbl.setStyleSheet("font-size: 9px; color: #9DA9A0;")

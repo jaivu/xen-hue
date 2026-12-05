@@ -36,7 +36,7 @@ class HueJourneyPanel(CollapsibleSection):
             saved = {}
         if not isinstance(saved, dict):
             saved = {}
-        self.content_layout.setContentsMargins(0, 4, 0, 4)
+        self.content_layout.setContentsMargins(10, 6, 10, 8)
         self.content_layout.setSpacing(3)
         hint = QLabel("Targets refine the palette • click a swatch to paint")
         hint.setWordWrap(True)
@@ -107,9 +107,10 @@ class HueJourneyPanel(CollapsibleSection):
         controls.addWidget(self.preserve_value)
         controls.addStretch()
         reset = QPushButton("Reset")
-        reset.setFixedSize(48, 24)
+        reset.setFixedHeight(22)
+        reset.setMinimumWidth(56)
         reset.setToolTip("Reset target colors and influence; preserve value stays on")
-        reset.setStyleSheet("QPushButton { color: #9DA9A0; background: #2D353B; border: 1px solid #475258; font-size: 10px; } QPushButton:hover { color: #D3C6AA; border-color: #A7C080; }")
+        reset.setStyleSheet("QPushButton { color: #9DA9A0; background: #2D353B; border: 1px solid #475258; border-radius: 5px; padding: 0 8px; font-size: 10px; } QPushButton:hover { color: #D3C6AA; border-color: #A7C080; }")
         reset.clicked.connect(self.reset_targets)
         controls.addWidget(reset)
         self.add_layout(controls)
