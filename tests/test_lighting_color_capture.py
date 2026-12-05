@@ -87,8 +87,7 @@ class LightingColorCapture(unittest.TestCase):
              patch.object(app, 'foregroundColor', side_effect=lambda: selected[0]), \
              patch.object(app, 'try_set_foreground_color', side_effect=set_foreground), \
              patch.object(self.fixture.manager_module, 'q_to_managed_color', side_effect=convert), \
-             patch.object(_cm_picker, 'q_to_managed_color', side_effect=convert), \
-             patch.object(m, '_recompute_clusters'):
+             patch.object(_cm_picker, 'q_to_managed_color', side_effect=convert):
             actions = (
                 lambda: None,  # actual canvas foreground path
                 lambda: m._set_fg(m.color_btns[1]),

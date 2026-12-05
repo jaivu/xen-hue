@@ -84,10 +84,9 @@ from .ui.components.parameter_slider import ParameterSlider
 from .ui.components.color_wheel import ColorWheelWidget, OklchColorState
 from .ui.components.l_slider import LSliderWidget
 from .ui.components.c_slider import CSliderWidget
-from .compute.cluster_engine import cluster_colors
 from .compute.auto_mix import AutoMixEngine
 from .ui.components.color_widgets import (
-    BalanceHint, IconManager, HoverIconBtn,
+    IconManager, HoverIconBtn,
     CategoryButton, MaterialCycler, CollapsibleSection,
     create_divider, ColorBtn,
     _qcolor_to_hex,
@@ -194,13 +193,6 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         self.locals_chips_container.setLayout(self.locals_chips_main_layout)
         self._last_palette_colors = None  # (hex, name) list for 60-30-10 bar
         self._palette_bar_widget = None   # Cached bar widget
-        self.balance_hint = BalanceHint(self)
-
-        self.balance_hint.setVisible(True)
-
-        # Journey Strip
-        self._clusters: list = []
-        self._active_cluster_idx = 0
         self.hierarchy_hint_label = None
         self._bind_flash_timer = None
         self._bind_flash_count = 0
@@ -789,12 +781,6 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         self.locals_outer_layout.setContentsMargins(0, 0, 0, 0)
         self.locals_outer_layout.addLayout(self.locals_row_layout)
 
-        cluster_legend_row = QHBoxLayout()
-        cluster_legend_row.setSpacing(4)
-        cluster_legend_row.setContentsMargins(45, 0, 0, 0)
-        cluster_legend_row.addWidget(self.balance_hint)
-        cluster_legend_row.addStretch()
-
         binding_row = QHBoxLayout()
         binding_row.setSpacing(4)
         self.bind_status_lbl = QLabel("○ Global")
@@ -825,19 +811,14 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         self.local_palette_section = CollapsibleSection("LOCAL PALETTE")
         self.local_palette_section.content_layout.setContentsMargins(0, 6, 0, 6)
-        # Add header with reset button
-        locals_header = QHBoxLayout()
-        locals_header.addStretch()
-        reset_locals_btn = HoverIconBtn(self.icons, "reset", 16)
-        reset_locals_btn.setFixedSize(23, 23)
+        reset_locals_btn = HoverIconBtn(self.icons, "reset", 13)
+        reset_locals_btn.setFixedSize(20, 20)
         reset_locals_btn.setToolTip("Reset local palette to defaults")
         reset_locals_btn.clicked.connect(self.slot_reset_locals_defaults)
         self._chip_effect.apply(reset_locals_btn)
-        locals_header.addWidget(reset_locals_btn)
-        self.local_palette_section.add_layout(locals_header)
-        
+        self.local_palette_section.set_header_widget(reset_locals_btn)
+
         self.local_palette_section.add_layout(self.locals_outer_layout)
-        self.local_palette_section.add_layout(cluster_legend_row)
         self.local_palette_section.add_layout(binding_row)
 
         # ── COLOR SWATCHES (toolbar collapsible) ─────────────────────────
@@ -849,16 +830,12 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         swatches_section = CollapsibleSection("COLOR SWATCHES")
         swatches_section.content_layout.setContentsMargins(0, 6, 0, 6)
-        # Add header with reset button
-        swatches_header = QHBoxLayout()
-        swatches_header.addStretch()
-        reset_swatches_btn = HoverIconBtn(self.icons, "reset", 16)
-        reset_swatches_btn.setFixedSize(23, 23)
+        reset_swatches_btn = HoverIconBtn(self.icons, "reset", 13)
+        reset_swatches_btn.setFixedSize(20, 20)
         reset_swatches_btn.setToolTip("Reset color swatches to defaults")
         reset_swatches_btn.clicked.connect(self.slot_reset_swatches_defaults)
         self._chip_effect.apply(reset_swatches_btn)
-        swatches_header.addWidget(reset_swatches_btn)
-        swatches_section.add_layout(swatches_header)
+        swatches_section.set_header_widget(reset_swatches_btn)
         
         swatches_row = QHBoxLayout()
         swatches_row.setSpacing(0)
@@ -1232,16 +1209,12 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         self._refresh_hue_journey()
         # ── COLOR ATLAS ───────────────────────────────────────────────────
         self._color_atlas_section = CollapsibleSection("COLOR ATLAS")
-        # Add header with reset button
-        atlas_header = QHBoxLayout()
-        atlas_header.addStretch()
-        reset_atlas_btn = HoverIconBtn(self.icons, "reset", 16)
-        reset_atlas_btn.setFixedSize(23, 23)
+        reset_atlas_btn = HoverIconBtn(self.icons, "reset", 13)
+        reset_atlas_btn.setFixedSize(20, 20)
         reset_atlas_btn.setToolTip("Reset color atlas to defaults")
         reset_atlas_btn.clicked.connect(self.slot_reset_atlas_defaults)
         self._chip_effect.apply(reset_atlas_btn)
-        atlas_header.addWidget(reset_atlas_btn)
-        self._color_atlas_section.add_layout(atlas_header)
+        self._color_atlas_section.set_header_widget(reset_atlas_btn)
         
         from .ui.color_atlas import ColorAtlasWidget
         self._color_atlas = ColorAtlasWidget()
@@ -1469,14 +1442,6 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             highlight_expansion=self.app.highlight_expansion,
             hue_shift_amount=self.app.hue_shift_amount,
         ))
-
-    def _recompute_clusters(self):
-        """Recompute color clusters without the (hidden) hue-journey UI.
-        Keeps the cluster indicator dots on LOCAL PALETTE chips live."""
-        try:
-            self._clusters = cluster_colors(self.app.local_colors) if self.app.local_colors else []
-        except Exception:
-            self._clusters = []
 
     def _set_fg_from_qcolor(self, qc):
         """Set Krita foreground color from a QColor."""
@@ -1767,13 +1732,6 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             _swatch_changed = (_swatch_key != _prev_swatch)
             self._prev_swatch_key = _swatch_key
 
-            if hasattr(self, "balance_hint"):
-                self.balance_hint.refresh(
-                    self.app.local_colors,
-                    clusters=self._clusters if hasattr(self, '_clusters') else None,
-                    active_cluster_idx=self._active_cluster_idx if hasattr(self, '_active_cluster_idx') else -1,
-                    on_select=self._on_cluster_legend_clicked if hasattr(self, '_on_cluster_legend_clicked') else None,
-                )
             # ── Phase 5: Pass pre-computed values to callees ──
             if _swatch_changed or force:
                 try:

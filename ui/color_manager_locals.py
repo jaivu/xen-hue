@@ -93,7 +93,6 @@ class ColorManagerLocalsMixin:
             self._rebuild_locals_row()
             self._update_binding_status()
             self.update_color_row()
-            self._recompute_clusters()
             self._show_status("✓ All local colors cleared", level="success")
 
     def _check_duplicate_slot(self, new_idx):
@@ -200,7 +199,6 @@ class ColorManagerLocalsMixin:
                 self._flash_duplicate_border(new_idx)
             self._flash_bind_button()
             self._show_status("✓ Local color pinned", level="success")
-            self._recompute_clusters()
             self._rebuild_palette_bar(None)
         except Exception as e:
             self._show_status(f"Failed to pin: {str(e)[:40]}", 3000, "error")
@@ -214,7 +212,6 @@ class ColorManagerLocalsMixin:
             self._refresh_pbr_preset_indicators()
         self.update_color_row()
         self._update_binding_status()
-        self._recompute_clusters()
         self._show_status("✓ Local color removed", level="success")
 
     def slot_select_local_color(self, idx):
@@ -266,7 +263,6 @@ class ColorManagerLocalsMixin:
         self._update_binding_status()
         if not binding_restored:
             _t0 = time.perf_counter()
-            self._recompute_clusters()
         _P.a("slot_select_local_color", _t_slot)
 
         if binding_restored:
@@ -347,7 +343,6 @@ class ColorManagerLocalsMixin:
             slider.blockSignals(True)
             slider.setValue(int(val * 100))
             slider.blockSignals(False)
-        self._recompute_clusters()
 
     def _update_binding_status(self):
         """Update binding status indicator."""
@@ -546,18 +541,6 @@ class ColorManagerLocalsMixin:
                 badge.move(11, 11)
                 badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
-            # Cluster dot indicator
-            if hasattr(self, '_clusters') and self._clusters:
-                for ci, cluster in enumerate(self._clusters):
-                    if i < len(managed_colors) and managed_colors[i] in cluster.colors:
-                        try:
-                            idx_in_cluster = cluster.colors.index(managed_colors[i])
-                        except ValueError:
-                            idx_in_cluster = -1
-                        if idx_in_cluster >= 0:
-                            dot_colors = ["#DBBC7F", "#7FBBB3", "#E67E80", "#859289"]
-                            chip._cluster_dot_color = dot_colors[ci % len(dot_colors)]
-                        break
 
         _P.a("_rebuild_locals_row", _t_rlr)
         self._rebuild_palette_bar(None)

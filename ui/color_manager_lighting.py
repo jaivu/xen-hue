@@ -251,7 +251,6 @@ class ColorManagerLightingMixin:
         materials = MATERIAL_LIBRARY.get(cat, [])
         name = materials[idx][1] if 0 <= idx < len(materials) else key
         self._show_status(f"✓ {name} applied", level="success")
-        self._recompute_clusters()
 
     def _on_material_blended(self, key: str, blend_amount: float):
         """Blend current material profile toward adjacent material."""
@@ -288,7 +287,6 @@ class ColorManagerLightingMixin:
             slider.blockSignals(False)
         self.material_cycler.set_dirty(True)
         self.update_color_row()
-        self._recompute_clusters()
 
     def slot_roughness_changed(self, value):
         self.app.surface_roughness = value / 100.0
@@ -418,7 +416,6 @@ class ColorManagerLightingMixin:
         self._apply_material_preset("gold")
         self.material_cycler.set_dirty(False)
         self._show_status("✓ Reset to defaults", level="success")
-        self._recompute_clusters()
 
     def slot_reset_material_defaults(self):
         # Reset material properties to defaults
@@ -447,7 +444,6 @@ class ColorManagerLightingMixin:
         self.material_cycler.set_category("metals", cat_materials, 0)
         self.material_cycler.set_dirty(False)
         self._show_status("✓ Material properties reset", level="success")
-        self._recompute_clusters()
 
     def slot_reset_hueshift_defaults(self):
         # Reset hue shift properties to defaults
@@ -456,7 +452,6 @@ class ColorManagerLightingMixin:
         self.app.hue_shift_warmth = -0.2
         self.hueshift_warm_slider.setValue(-20)
         self._show_status("✓ Hue shift reset", level="success")
-        self._recompute_clusters()
 
     def slot_reset_locals_defaults(self):
         # Same sequence as slot_clear_all_locals, without the confirmation:
@@ -467,7 +462,6 @@ class ColorManagerLightingMixin:
         self._rebuild_locals_row()
         self._update_binding_status()
         self.update_color_row()
-        self._recompute_clusters()
         self._show_status("✓ Local palette cleared", level="success")
 
     def slot_reset_swatches_defaults(self):
@@ -475,7 +469,6 @@ class ColorManagerLightingMixin:
         self.value_tools_section.set_expanded(False)
         self._ramp_rim_btn.setChecked(False)
         self._show_status("✓ Swatches reset", level="success")
-        self._recompute_clusters()
 
     def slot_reset_grid_defaults(self):
         # Reset hue shift grid to defaults
@@ -485,7 +478,6 @@ class ColorManagerLightingMixin:
         # Update grid mode buttons
         self._refresh_grid_mode_buttons()
         self._show_status("✓ Hue shift grid reset", level="success")
-        self._recompute_clusters()
 
     def slot_reset_wheel_defaults(self):
         # Reset color wheel to defaults

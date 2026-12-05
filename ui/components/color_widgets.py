@@ -284,6 +284,10 @@ class CollapsibleSection(QWidget):
         self.header.enterEvent = lambda e: (setattr(self, '_hovered', True) or self.header.update())
         self.header.leaveEvent = lambda e: (setattr(self, '_hovered', False) or self.header.update())
         self.header.paintEvent = self._paint_header
+        self._header_layout = QHBoxLayout(self.header)
+        self._header_layout.setContentsMargins(8, 0, 6, 0)
+        self._header_layout.setSpacing(4)
+        self._header_layout.addStretch()
 
         main_layout.addWidget(self.header)
         main_layout.addWidget(self.content_area)
@@ -386,6 +390,10 @@ class CollapsibleSection(QWidget):
 
     def add_layout(self, layout):
         self.content_layout.addLayout(layout)
+
+    def set_header_widget(self, widget):
+        """Place a compact action widget on the right side of the header bar."""
+        self._header_layout.addWidget(widget)
 
 
 def create_divider():

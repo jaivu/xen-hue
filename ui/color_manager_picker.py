@@ -205,7 +205,6 @@ class ColorManagerPickerMixin:
             # Update current_color so active_local_color fallback returns it
             self.app.set_current_color(managed)
             self._set_fg_from_qcolor(qc)
-            self._recompute_clusters()
             self._show_status(f"Wada Sanzo: {hex_}", level="success")
         except Exception as e:
             self._show_status(f"Wada Sanzo failed: {str(e)[:40]}", 3000, "error")
