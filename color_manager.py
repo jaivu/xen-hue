@@ -738,6 +738,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         # ── HUE SHIFT (sliders) ──────────────────────────────────────────────
         hueshift_section = CollapsibleSection("HUE SHIFT")
+        self.hueshift_section = hueshift_section
         # Add header with reset button
         hueshift_header = QHBoxLayout()
         hueshift_header.addStretch()
@@ -830,6 +831,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             btn.right_clicked.connect(lambda pos, b=btn: self._show_context_menu(b, pos))
 
         swatches_section = CollapsibleSection("COLOR SWATCHES")
+        self.swatches_section = swatches_section
         swatches_section.content_layout.setContentsMargins(10, 6, 10, 8)
         reset_swatches_btn = HoverIconBtn(self.icons, "reset", 13)
         reset_swatches_btn.setFixedSize(20, 20)
@@ -1249,6 +1251,14 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             hueshift_section,
         ]
 
+        # ── RAIL MODE (flagged: XEN_HUE_RAIL=1). Default keeps the split layout.
+        from .ui.rail_layout import rail_enabled
+        if rail_enabled():
+            self._build_rail_mode(left_widget, self.right_container, main_layout)
+            self.update_color_row()
+            self._ensure_launch_light_default()
+            return
+
         # ── SPLIT CONTAINER (manual geometry, no height equalization) ───
         from PyQt6.QtCore import QEvent, QObject
 
@@ -1325,6 +1335,54 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         # Default the LIGHTING preset to Daylight with its active indicator
         # at launch, unless a different preset is already active.
         self._ensure_launch_light_default()
+
+    def _build_rail_mode(self, left_widget, right_container, main_layout):
+        """Rail layout: sections move into rail pages. Legacy split geometry is skipped."""
+        from PyQt6.QtWidgets import QScrollArea, QVBoxLayout, QWidget, QFrame
+        from .ui.rail_layout import RailPanel
+
+        hidden = QWidget()
+        hidden.hide()
+        left_widget.setParent(hidden)
+        right_container.setParent(hidden)
+        self._split_left = left_widget      # host still looks these up
+        self._split_right = right_container
+
+        def make_page(*widgets):
+            inner = QWidget()
+            lay = QVBoxLayout(inner)
+            lay.setContentsMargins(8, 8, 8, 8)
+            lay.setSpacing(8)
+            for w in widgets:
+                lay.addWidget(w)
+            lay.addStretch(1)
+            sc = QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QFrame.Shape.NoFrame)
+            sc.setWidget(inner)
+            return sc, lay
+
+        self.rail_panel = RailPanel("xen_hue/rail")
+        cube_sc, self.cube_page_layout = make_page()
+        lt_sc, _ = make_page(self.lighting_section)
+        lopt_sc, _ = make_page(self.hueshift_section, self.material_section)
+        atlas_sc, _ = make_page(self._color_atlas_section)
+        loc_sc, _ = make_page(self.local_palette_section)
+        sw_sc, _ = make_page(self.swatches_section)   # includes value tools
+        hj_sc, _ = make_page(self.hue_journey_section)
+        vt_sc, _ = make_page(self.health_visual)
+
+        self.rail_panel.add_page("cube", "Cube", cube_sc)
+        self.rail_panel.add_page("lt", "Light", lt_sc)
+        self.rail_panel.add_page("lopt", "Options", lopt_sc)
+        self.rail_panel.add_page("atlas", "Atlas", atlas_sc)
+        self.rail_panel.add_page("loc", "Palette", loc_sc)
+        self.rail_panel.add_page("sw", "Result", sw_sc)
+        self.rail_panel.add_page("hj", "Journey", hj_sc)
+        self.rail_panel.add_page("vt", "Tools", vt_sc)
+        self.rail_panel.setMinimumHeight(420)
+        self.rail_panel.select("lt")
+        main_layout.addWidget(self.rail_panel)
 
     def _make_slider_row_with_icon(self, icon_name, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
         row = QHBoxLayout()

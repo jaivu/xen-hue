@@ -978,6 +978,17 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
     def _insert_cube_above_atlas(self):
         """Insert cube widget into color_manager's left panel, ABOVE COLOR ATLAS."""
+        cm = self.color_manager
+        if getattr(cm, 'rail_panel', None) is not None and getattr(cm, 'cube_page_layout', None) is not None:
+            # Rail mode: cube lives in the Cube page of the rail.
+            if getattr(self, '_cube_section', None) is None:
+                from .ui.components import CollapsibleSection
+                self._cube_section = CollapsibleSection("LDT CUBE")
+                if hasattr(self.cube_widget, "mode_controls_widget"):
+                    self._cube_section.set_header_widget(self.cube_widget.mode_controls_widget())
+                self._cube_section.add_widget(self.cube_widget)
+                cm.cube_page_layout.insertWidget(0, self._cube_section)
+            return
         if not hasattr(self.color_manager, '_split_left'):
             return
         
