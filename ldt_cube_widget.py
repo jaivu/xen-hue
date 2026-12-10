@@ -93,8 +93,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._final_timer = QtCore.QTimer(self)
         self._final_timer.setSingleShot(True)
         self._final_timer.timeout.connect(self._render_full)
-        self.setMinimumSize(160, self.COLLAPSED_HEIGHT)
-        self.setMaximumHeight(self.COLLAPSED_HEIGHT)
+        self.setMinimumSize(160, self.EXPANDED_HEIGHT)
+        self.setMaximumHeight(self.EXPANDED_HEIGHT)
         self.setMouseTracking(False)
 
         # Physical mode: when True, cube renders from live lighting state
@@ -129,50 +129,23 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._ring_pending = False
         self._ring_last_hue: Optional[float] = None
 
-        # Expand/collapse animation
-        self._expanded = False
-        self._expand_anim = QtCore.QPropertyAnimation(self, b"maximumHeight")
-        self._expand_anim.setDuration(220)
-        self._expand_anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
+        self._expanded = True
 
         # Setup UI with header and cube area
         self._setup_ui()
 
     def _setup_ui(self) -> None:
-        """Setup the widget layout with header and cube area."""
+        """Setup the widget layout with centered cube area and external mode pills."""
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(2)
 
-        # Header with toggle button
-        header = QtWidgets.QWidget()
-        header.setFixedHeight(24)
-        header.setStyleSheet("background: transparent; border-bottom: 1px solid #475258;")
-        header_layout = QtWidgets.QHBoxLayout(header)
-        header_layout.setContentsMargins(8, 2, 8, 2)
-        header_layout.setSpacing(8)
+        self._mode_pills = QtWidgets.QWidget(self)
+        self._mode_pills.setStyleSheet("background: transparent;")
+        pills_layout = QtWidgets.QHBoxLayout(self._mode_pills)
+        pills_layout.setContentsMargins(0, 0, 0, 0)
+        pills_layout.setSpacing(4)
 
-        header_layout.addStretch()
-
-        # Expand/collapse toggle button
-        self._expand_btn = QtWidgets.QPushButton("▼")
-        self._expand_btn.setFixedSize(20, 20)
-        self._expand_btn.setCheckable(True)
-        self._expand_btn.setChecked(False)
-        self._expand_btn.setToolTip("Expand LDT panel (250px)")
-        self._expand_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 9px; color: #859289; background: #343F44;
-                border: 1px solid #475258; border-radius: 3px;
-            }
-            QPushButton:checked {
-                color: #A7C080; border: 1px solid #A7C080; background: #3D484D;
-            }
-            QPushButton:hover {
-                background: #3D484D; color: #D3C6AA; border: 1px solid #A7C080;
-            }
-        """)
-        self._expand_btn.toggled.connect(self._on_expand_toggled)
         pill_style = """
             QPushButton {
                 font-size: 9px; font-weight: bold; color: #859289; background: #2D353B;
@@ -186,7 +159,7 @@ class LdtCubeWidget(QtWidgets.QWidget):
             }
         """
         self._ldt_btn = QtWidgets.QPushButton("LDT")
-        self._ldt_btn.setFixedHeight(20)
+        self._ldt_btn.setFixedHeight(18)
         self._ldt_btn.setCheckable(True)
         self._ldt_btn.setChecked(self._physical_mode)
         self._ldt_btn.setStyleSheet(pill_style)
@@ -194,18 +167,16 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._ldt_btn.clicked.connect(lambda: setattr(self, "physical_mode", True))
 
         self._classic_btn = QtWidgets.QPushButton("Classic")
-        self._classic_btn.setFixedHeight(20)
+        self._classic_btn.setFixedHeight(18)
         self._classic_btn.setCheckable(True)
         self._classic_btn.setChecked(not self._physical_mode)
         self._classic_btn.setStyleSheet(pill_style)
         self._classic_btn.setToolTip("Classic LDT ignores live Lighting.")
         self._classic_btn.clicked.connect(lambda: setattr(self, "physical_mode", False))
 
-        header_layout.addWidget(self._ldt_btn)
-        header_layout.addWidget(self._classic_btn)
-        header_layout.addWidget(self._expand_btn)
-
-        layout.addWidget(header)
+        pills_layout.addWidget(self._ldt_btn)
+        pills_layout.addWidget(self._classic_btn)
+        self._mode_pills.hide()
 
         # Cube drawing area (takes remaining space)
         self._cube_area = QtWidgets.QWidget()
@@ -224,21 +195,10 @@ class LdtCubeWidget(QtWidgets.QWidget):
         self._cube_area.mouseMoveEvent = self._mouse_move_on_cube
         self._cube_area.mouseReleaseEvent = self._mouse_release_on_cube
 
-    def _on_expand_toggled(self, checked: bool) -> None:
-        """Handle expand/collapse toggle."""
-        self._expanded = checked
-        target_height = self.EXPANDED_HEIGHT if checked else self.COLLAPSED_HEIGHT
-        self._expand_btn.setText("▲" if checked else "▼")
-        self._expand_btn.setToolTip("Collapse LDT panel" if checked else "Expand LDT panel (250px)")
-        
-        self._expand_anim.stop()
-        self._expand_anim.setStartValue(self.height())
-        self._expand_anim.setEndValue(target_height)
-        self._expand_anim.start()
-        
-        # Also update minimum height for layout
-        self.setMinimumHeight(target_height)
-        self.setMaximumHeight(target_height)
+    def mode_controls_widget(self) -> QtWidgets.QWidget:
+        """Return the [LDT | Classic] pill container for placement in the section header."""
+        self._mode_pills.show()
+        return self._mode_pills
 
     # ---------- public API ----------
     @property

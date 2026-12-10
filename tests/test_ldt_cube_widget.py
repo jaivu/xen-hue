@@ -140,13 +140,12 @@ def test_marker_hidden_when_colour_not_on_cube():
 
 def test_classic_button_is_beside_expand_and_modes_remain_independent():
     w = make()
-    header = w._expand_btn.parentWidget().layout()
-    assert header.indexOf(w._classic_btn) + 1 == header.indexOf(w._expand_btn)
+    pills_layout = w.mode_controls_widget().layout()
+    assert pills_layout.indexOf(w._ldt_btn) + 1 == pills_layout.indexOf(w._classic_btn)
+    assert w.minimumHeight() == w.EXPANDED_HEIGHT and w._expanded
     assert not w._classic_btn.isChecked()
     w._classic_btn.click()
     assert w._classic_btn.isChecked() and not w.physical_mode
-    w._expand_btn.click()
-    assert w._expanded and not w.physical_mode
     w._ldt_btn.click()
     assert w.physical_mode and not w._classic_btn.isChecked() and w._expanded
     w.physical_mode = False

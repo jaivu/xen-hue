@@ -172,6 +172,16 @@ class IconManager:
             <path d="M4 18l11 0"/>
             <path d="M19 18l1 0"/>
         </svg>''',
+        "panel-collapse": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <path d="M15 3v18"/>
+            <path d="m8 9 3 3-3 3"/>
+        </svg>''',
+        "panel-expand": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <path d="M15 3v18"/>
+            <path d="m11 9-3 3 3 3"/>
+        </svg>''',
         "adjustments-horizontal": '''<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/>
             <path d="M4 6l8 0"/>

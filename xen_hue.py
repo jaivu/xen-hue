@@ -692,30 +692,14 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.color_manager._notif.setParent(self)
         self.installEventFilter(self.color_manager._notif)
 
-        from PyQt6.QtWidgets import QLabel, QPushButton
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(2, 2, 2, 4)
-        header_row.setSpacing(6)
-        header_row.addWidget(settings_button)
-        title_lbl = QLabel("Xen-Hue")
-        title_lbl.setStyleSheet("font-size: 12px; font-weight: bold; color: #D3C6AA;")
-        sub_lbl = QLabel("by Jaivu Gee")
-        sub_lbl.setStyleSheet("font-size: 9px; color: #859289;")
-        header_row.addWidget(title_lbl)
-        header_row.addWidget(sub_lbl)
-        header_row.addStretch()
-
-        self.right_toggle_btn = QPushButton("Compact view ›")
-        self.right_toggle_btn.setFixedHeight(24)
-        self.right_toggle_btn.setToolTip("Toggle between Expanded and Compact view")
+        self.right_toggle_btn = HoverIconBtn(self.color_manager.icons, "panel-collapse", 16)
+        self.right_toggle_btn.setFixedSize(26, 26)
+        self.right_toggle_btn.setToolTip("Compact view")
         self.right_toggle_btn.setStyleSheet(
-            "QPushButton { font-size: 10px; color: #D3C6AA; border: 1px solid #475258; "
-            "border-radius: 4px; background: #343F44; padding: 2px 10px; } "
-            "QPushButton:hover { background: #3D484D; border-color: #A7C080; color: #A7C080; }"
+            "QPushButton { border: 1px solid #475258; border-radius: 4px; background: #343F44; } "
+            "QPushButton:hover { background: #3D484D; border-color: #A7C080; }"
         )
         self.right_toggle_btn.clicked.connect(self._toggle_right_panel)
-        header_row.addWidget(self.right_toggle_btn)
-        top_layout.addLayout(header_row)
 
         # Compose elements - just the color_manager (no splitter needed)
         top_layout.addWidget(self.scroll_area)
@@ -738,6 +722,14 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         # Keep the painting palettes sticky below the scrollable upper controls.
         top_layout.addLayout(toolbar_layout)
 
+        footer_row = QHBoxLayout()
+        footer_row.setContentsMargins(2, 2, 2, 0)
+        footer_row.setSpacing(4)
+        footer_row.addStretch()
+        footer_row.addWidget(settings_button)
+        footer_row.addWidget(self.right_toggle_btn)
+        top_layout.addLayout(footer_row)
+
         # Store reference to toolbar layout for HUD reparenting
         self._toolbar_layout = toolbar_layout
 
@@ -754,7 +746,9 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         _anim.start(phase)
         _fprof.start(phase)
         self._right_expanded = not self._right_expanded
-        self.right_toggle_btn.setText("Compact view ›" if self._right_expanded else "‹ Expanded view")
+        self.right_toggle_btn._icon_name = "panel-collapse" if self._right_expanded else "panel-expand"
+        self.right_toggle_btn.refresh_icon()
+        self.right_toggle_btn.setToolTip("Compact view" if self._right_expanded else "Expanded view")
         self.color_manager.right_container.setVisible(self._right_expanded)
         if hasattr(self, "palette_workspace") and hasattr(self.palette_workspace, "set_force_stacked"):
             self.palette_workspace.set_force_stacked(not self._right_expanded)
@@ -1004,6 +998,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         # Wrap cube widget in a collapsible panel BEFORE the COLOR ATLAS section
         from .ui.components import CollapsibleSection, create_divider
         self._cube_section = CollapsibleSection("LDT CUBE")
+        if hasattr(self.cube_widget, "mode_controls_widget"):
+            self._cube_section.set_header_widget(self.cube_widget.mode_controls_widget())
         self._cube_section.add_widget(self.cube_widget)
         if hasattr(self.color_manager, "_install_section_watcher"):
             self.color_manager._install_section_watcher(self._cube_section)
