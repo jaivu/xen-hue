@@ -1343,6 +1343,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         hidden = QWidget()
         hidden.hide()
+        self._rail_hidden = hidden   # keep alive; otherwise the hidden parent is garbage-collected
         left_widget.setParent(hidden)
         right_container.setParent(hidden)
         self._split_left = left_widget      # host still looks these up
