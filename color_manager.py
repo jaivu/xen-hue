@@ -1433,7 +1433,8 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         self.essentials = EssentialsStrip(
             get_locals=self._rail_locals, get_ramp=self._rail_ramp,
             get_journey=self._rail_journey, add_local=self.slot_add_local_color, parent=self,
-            get_base=self._rail_base, header_swatch=self._header_swatch)
+            get_base=self._rail_base, header_swatch=self._header_swatch,
+            get_swatches=self._rail_swatches)
         main_layout.addWidget(self.essentials)
 
     def _rail_locals(self):
@@ -1455,6 +1456,12 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         from PyQt6.QtGui import QColor
         btns = getattr(self, "color_btns", None)
         return QColor(btns[0].color) if btns else QColor("#808080")
+
+    def _rail_swatches(self):
+        from PyQt6.QtGui import QColor
+        btns = getattr(self, "color_btns", [])
+        labels = ["Local", "Key", "Shadow", "Rim"]
+        return [(labels[i], QColor(b.color), b) for i, b in enumerate(btns[:4])]
 
     def _rail_ramp(self):
         from PyQt6.QtGui import QColor

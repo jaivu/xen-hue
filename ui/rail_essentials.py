@@ -50,7 +50,7 @@ class EssentialsStrip(QFrame):
     REFRESH_MS = 250
 
     def __init__(self, get_locals, get_ramp, get_journey, add_local=None, parent=None,
-                 get_base=None, header_swatch=None):
+                 get_base=None, header_swatch=None, get_swatches=None):
         """
         get_locals()  -> list of (QColor, source_button)
         get_ramp()    -> list of (QColor, source_button)
@@ -64,6 +64,7 @@ class EssentialsStrip(QFrame):
         self._get_locals, self._get_ramp, self._get_journey = get_locals, get_ramp, get_journey
         self._add_local = add_local
         self._get_base = get_base
+        self._get_swatches = get_swatches
         self._header_swatch = header_swatch
         self._signature = None
 
@@ -89,6 +90,11 @@ class EssentialsStrip(QFrame):
         self._bar_row = QHBoxLayout()
         self._bar_row.setSpacing(0)
         root.addLayout(self._bar_row)
+
+        # Local / Key / Shadow / Rim (mirrors the Color Swatches row)
+        self._swatch_row = QHBoxLayout()
+        self._swatch_row.setSpacing(6)
+        root.addLayout(self._swatch_row)
 
         # Shading ramp
         rhead = QHBoxLayout()
@@ -154,7 +160,25 @@ class EssentialsStrip(QFrame):
         if self._header_swatch is not None and base is not None:
             self._header_swatch.setStyleSheet(
                 f"background: {_hex(base)}; border: 1px solid #475258; border-radius: 6px;")
-        sig = self._signature_of(locals_, ramp, journey) + ((_hex(base),) if base is not None else (),)
+        swatches = []
+        if self._get_swatches is not None:
+            try:
+                swatches = list(self._get_swatches() or [])
+            except Exception:
+                swatches = []
+        self._clear(self._swatch_row)
+        for label, c, src in swatches:
+            btn = _Seg(src, c, f"{label} {_hex(c)} — click to set foreground")
+            btn.setFixedHeight(30)
+            btn.setText(label)
+            fg = "#1E2326" if c.lightness() > 140 else "#D3C6AA"
+            btn.setStyleSheet(
+                f"QPushButton {{ background: {_hex(c)}; color: {fg}; border: 0; border-radius: 6px;"
+                f" font-size: 10px; font-weight: 600; }}")
+            self._swatch_row.addWidget(btn, 1)
+        sig = self._signature_of(locals_, ramp, journey) + (
+            (_hex(base),) if base is not None else (),
+            tuple((l, _hex(c)) for l, c, _ in swatches))
         if sig == self._signature and not force:
             return
         self._signature = sig
