@@ -60,6 +60,11 @@ def is_interactive(widget):
         return False                        # static text is safe drag surface
     if isinstance(widget, _INTERACTIVE_TYPES):
         return True
+    # item views (rail list, atlas grids) deliver presses to their *viewport*,
+    # a plain QWidget; treat the viewport as its owner so the press is not swallowed
+    parent = widget.parentWidget()
+    if parent is not None and isinstance(parent, _INTERACTIVE_TYPES):
+        return True
     for cls in type(widget).__mro__:
         if cls is QWidget:
             return False
