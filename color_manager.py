@@ -1410,6 +1410,11 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             except Exception:
                 pass
         _log_state("rail-build")
+        for _sec in (self.lighting_section, self.hueshift_section, self.material_section,
+                     self._color_atlas_section, self.local_palette_section, self.swatches_section,
+                     self.hue_journey_section, self.grid_section, self.value_tools_section):
+            if hasattr(_sec, "set_card"):
+                _sec.set_card(False)
         self.rail_panel.setMinimumHeight(240)
         self.rail_panel.select("lt")
 

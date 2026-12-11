@@ -264,6 +264,7 @@ class CollapsibleSection(QWidget):
         self._header_font.setBold(True)
         self._header_font.setPixelSize(10)
         self._hatch_pen = QPen(QColor(0x3C, 0x48, 0x41, 140), 1.5)
+        self._card = True            # False in rail mode: no panel background/border
         self._cached_hatch_half = 0
         self._cached_hatch_w = 0
 
@@ -333,7 +334,14 @@ class CollapsibleSection(QWidget):
         """Return whether the section is expanded."""
         return self._checked
 
+    def set_card(self, on: bool):
+        """Show or hide the card background/border. Contents are unaffected."""
+        self._card = bool(on)
+        self.update()
+
     def paintEvent(self, event):
+        if not getattr(self, "_card", True):
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()

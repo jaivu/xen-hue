@@ -73,8 +73,8 @@ class LdtCubeWidget(QtWidgets.QWidget):
     physicalModeChanged = Signal(bool)
 
     # Expanded height for the LDT panel
-    EXPANDED_HEIGHT = 250
-    COLLAPSED_HEIGHT = 160
+    EXPANDED_HEIGHT = 340
+    COLLAPSED_HEIGHT = 220
     # Max per-channel base difference still treated as "the same colour". QColor stores 16-bit
     # channels (~1.5e-5 steps), so this absorbs the ring-pick echo but not a real colour change.
     _BASE_TOL = 1e-4

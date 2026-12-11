@@ -17,8 +17,8 @@ class Config:
     # --- hue ring ---
     ring_l: float = 0.75
     ring_c: float = 0.13
-    ring_inner: float = 1.08    # x R
-    ring_outer: float = 1.25    # x R
+    ring_inner: float = 1.12    # x R
+    ring_outer: float = 1.40    # x R
     # --- rendering ---
     preview_res: Tuple[int, int] = (48, 43)    # used while dragging the ring
     full_res: Tuple[int, int] = (112, 100)     # final quality (cube bbox is 1.12:1)
