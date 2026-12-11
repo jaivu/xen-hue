@@ -1363,7 +1363,8 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             sc.setWidget(inner)
             return sc, lay
 
-        self.rail_panel = RailPanel("xen_hue/rail")
+        self.rail_panel = RailPanel("xen_hue/rail",
+                                    icon_provider=lambda n, c: self.icons.get_icon(n, 18, c))
         cube_sc, self.cube_page_layout = make_page()
         lt_sc, _ = make_page(self.lighting_section)
         lopt_sc, _ = make_page(self.hueshift_section, self.material_section)
@@ -1373,14 +1374,14 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         hj_sc, _ = make_page(self.hue_journey_section)
         vt_sc, _ = make_page(self.grid_section, self.health_visual)
 
-        self.rail_panel.add_page("cube", "Cube", cube_sc)
-        self.rail_panel.add_page("lt", "Light", lt_sc)
-        self.rail_panel.add_page("lopt", "Options", lopt_sc)
-        self.rail_panel.add_page("atlas", "Atlas", atlas_sc)
-        self.rail_panel.add_page("loc", "Palette", loc_sc)
-        self.rail_panel.add_page("sw", "Result", sw_sc)
-        self.rail_panel.add_page("hj", "Journey", hj_sc)
-        self.rail_panel.add_page("vt", "Tools", vt_sc)
+        self.rail_panel.add_page("cube", "Cube", cube_sc, icon_name="gem")
+        self.rail_panel.add_page("lt", "Light", lt_sc, icon_name="sun")
+        self.rail_panel.add_page("lopt", "Options", lopt_sc, icon_name="adjustments-horizontal")
+        self.rail_panel.add_page("atlas", "Atlas", atlas_sc, icon_name="palette")
+        self.rail_panel.add_page("loc", "Palette", loc_sc, icon_name="droplet")
+        self.rail_panel.add_page("sw", "Result", sw_sc, icon_name="sparkles")
+        self.rail_panel.add_page("hj", "Journey", hj_sc, icon_name="waves")
+        self.rail_panel.add_page("vt", "Tools", vt_sc, icon_name="roughness")
         # Defensive: sections can carry explicit hidden state from the legacy layout.
         # Force them visible and log their state so blank pages can be diagnosed.
         def _log_state(tag):

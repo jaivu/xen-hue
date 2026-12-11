@@ -5,10 +5,15 @@ Pure layout module: it holds widgets handed to it and does not own any
 color logic, so the existing signals/slots stay where they are.
 """
 from PyQt6.QtCore import Qt, QSettings, QSize
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QListWidget, QListWidgetItem,
     QStackedWidget, QSplitter, QAbstractItemView, QSizePolicy,
+    QListView,
 )
+
+IDLE_ICON = "#9DA9A0"
+ACTIVE_ICON = "#A7C080"
 
 EVERFOREST_QSS = """
 QListWidget#railList {
@@ -33,15 +38,24 @@ QSplitter::handle:hover { background: #A7C080; }
 class RailPanel(QWidget):
     """Vertical rail (drag to reorder) on the left, stacked pages on the right."""
 
-    def __init__(self, settings_key="xen_hue/rail", parent=None):
+    def __init__(self, settings_key="xen_hue/rail", icon_provider=None, parent=None):
         super().__init__(parent)
         self._settings_key = settings_key
         self._pages = {}          # key -> QWidget
         self._titles = {}         # key -> label
+        self._icon_names = {}     # key -> icon name
+        self._icon_provider = icon_provider   # callable(name, color_hex) -> QIcon
 
         self.rail = QListWidget()
         self.rail.setObjectName("railList")
-        self.rail.setFixedWidth(92)
+        self.rail.setFixedWidth(68)
+        # icon stacked above label, V4 style
+        self.rail.setViewMode(QListView.ViewMode.IconMode)
+        self.rail.setFlow(QListView.Flow.TopToBottom)
+        self.rail.setMovement(QListView.Movement.Snap)
+        self.rail.setIconSize(QSize(18, 18))
+        self.rail.setGridSize(QSize(64, 58))
+        self.rail.setWordWrap(False)
         self.rail.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.rail.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.rail.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -49,6 +63,7 @@ class RailPanel(QWidget):
         self.rail.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.rail.model().rowsMoved.connect(lambda *a: self._save_order())
         self.rail.currentRowChanged.connect(self._on_rail_row)
+        self.rail.currentRowChanged.connect(lambda *_: self._refresh_icons())
 
         self.stack = QStackedWidget()
         self.stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -61,15 +76,31 @@ class RailPanel(QWidget):
         self.setStyleSheet(EVERFOREST_QSS)
 
     # ── building ──────────────────────────────────────────────────────
-    def add_page(self, key, title, widget):
+    def add_page(self, key, title, widget, icon_name=None):
         self._pages[key] = widget
         self._titles[key] = title
+        self._icon_names[key] = icon_name
         self.stack.addWidget(widget)
         item = QListWidgetItem(title)
         item.setData(Qt.ItemDataRole.UserRole, key)
-        item.setSizeHint(QSize(88, 30))
+        item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.rail.addItem(item)
         self._apply_saved_order()
+        self._refresh_icons()
+
+    def _refresh_icons(self):
+        """Idle icons are muted; the selected one takes the accent color."""
+        if self._icon_provider is None:
+            return
+        current = self.rail.currentItem()
+        for row in range(self.rail.count()):
+            item = self.rail.item(row)
+            key = item.data(Qt.ItemDataRole.UserRole)
+            name = self._icon_names.get(key)
+            if not name:
+                continue
+            color = ACTIVE_ICON if item is current else IDLE_ICON
+            item.setIcon(self._icon_provider(name, color))
 
     def select(self, key):
         for row in range(self.rail.count()):
