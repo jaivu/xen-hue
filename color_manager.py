@@ -1415,7 +1415,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
         # Sticky layout: header (top) + rail (fills) + essentials (bottom).
         # The rail's pages scroll internally, so the outer dock never scrolls.
-        from PyQt6.QtWidgets import QLabel, QHBoxLayout
+        from PyQt6.QtWidgets import QLabel, QHBoxLayout, QFrame
         header = QWidget()
         hl = QHBoxLayout(header)
         hl.setContentsMargins(10, 8, 10, 6)
@@ -1423,13 +1423,17 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         title.setStyleSheet("color: #D3C6AA; font-size: 13px;")
         hl.addWidget(title)
         hl.addStretch()
+        self._header_swatch = QFrame()
+        self._header_swatch.setFixedSize(26, 26)
+        hl.addWidget(self._header_swatch)
         main_layout.addWidget(header)
         main_layout.addWidget(self.rail_panel, 1)
 
         from .ui.rail_essentials import EssentialsStrip
         self.essentials = EssentialsStrip(
             get_locals=self._rail_locals, get_ramp=self._rail_ramp,
-            get_journey=self._rail_journey, add_local=self.slot_add_local_color, parent=self)
+            get_journey=self._rail_journey, add_local=self.slot_add_local_color, parent=self,
+            get_base=self._rail_base, header_swatch=self._header_swatch)
         main_layout.addWidget(self.essentials)
 
     def _rail_locals(self):
@@ -1446,6 +1450,11 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
                 if isinstance(w, QAbstractButton) and hasattr(w, "color"):
                     out.append((QColor(w.color), w))
         return out
+
+    def _rail_base(self):
+        from PyQt6.QtGui import QColor
+        btns = getattr(self, "color_btns", None)
+        return QColor(btns[0].color) if btns else QColor("#808080")
 
     def _rail_ramp(self):
         from PyQt6.QtGui import QColor

@@ -49,7 +49,8 @@ class EssentialsStrip(QFrame):
 
     REFRESH_MS = 250
 
-    def __init__(self, get_locals, get_ramp, get_journey, add_local=None, parent=None):
+    def __init__(self, get_locals, get_ramp, get_journey, add_local=None, parent=None,
+                 get_base=None, header_swatch=None):
         """
         get_locals()  -> list of (QColor, source_button)
         get_ramp()    -> list of (QColor, source_button)
@@ -62,6 +63,8 @@ class EssentialsStrip(QFrame):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._get_locals, self._get_ramp, self._get_journey = get_locals, get_ramp, get_journey
         self._add_local = add_local
+        self._get_base = get_base
+        self._header_swatch = header_swatch
         self._signature = None
 
         root = QVBoxLayout(self)
@@ -142,7 +145,16 @@ class EssentialsStrip(QFrame):
             journey = list(self._get_journey() or [])
         except Exception:
             return
-        sig = self._signature_of(locals_, ramp, journey)
+        base = None
+        if self._get_base is not None:
+            try:
+                base = QColor(self._get_base())
+            except Exception:
+                base = None
+        if self._header_swatch is not None and base is not None:
+            self._header_swatch.setStyleSheet(
+                f"background: {_hex(base)}; border: 1px solid #475258; border-radius: 6px;")
+        sig = self._signature_of(locals_, ramp, journey) + ((_hex(base),) if base is not None else (),)
         if sig == self._signature and not force:
             return
         self._signature = sig

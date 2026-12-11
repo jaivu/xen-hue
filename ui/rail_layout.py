@@ -79,6 +79,19 @@ class RailPanel(QWidget):
         self.setStyleSheet(EVERFOREST_QSS)
 
     # ── building ──────────────────────────────────────────────────────
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_items()
+
+    def _fit_items(self):
+        """Icon cells share the rail's height, so the items always span it evenly."""
+        n = self.rail.count()
+        if n == 0:
+            return
+        usable = max(0, self.rail.height() - 8)
+        cell = max(36, usable // n)
+        self.rail.setGridSize(QSize(56, cell))
+
     def add_page(self, key, title, widget, icon_name=None):
         self._pages[key] = widget
         self._titles[key] = title
@@ -93,6 +106,7 @@ class RailPanel(QWidget):
         self.rail.addItem(item)
         self._apply_saved_order()
         self._refresh_icons()
+        self._fit_items()
 
     def _refresh_icons(self):
         """Idle icons are muted; the selected one takes the accent color."""
