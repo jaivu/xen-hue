@@ -1381,6 +1381,34 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         self.rail_panel.add_page("sw", "Result", sw_sc)
         self.rail_panel.add_page("hj", "Journey", hj_sc)
         self.rail_panel.add_page("vt", "Tools", vt_sc)
+        # Defensive: sections can carry explicit hidden state from the legacy layout.
+        # Force them visible and log their state so blank pages can be diagnosed.
+        def _log_state(tag):
+            try:
+                import os
+                from datetime import datetime
+                path = os.path.expanduser("~/xen_hue_shift_debug.log")
+                with open(path, "a", encoding="utf-8") as f:
+                    for name in ("lighting_section", "local_palette_section", "swatches_section",
+                                 "hue_journey_section", "value_tools_section", "material_section"):
+                        w = getattr(self, name, None)
+                        if w is None:
+                            f.write(f"{datetime.now():%H:%M:%S} [{tag}] {name}: MISSING\n")
+                            continue
+                        f.write(f"{datetime.now():%H:%M:%S} [{tag}] {name}: "
+                                f"visible={w.isVisible()} hidden={w.isHidden()} "
+                                f"parent={type(w.parentWidget()).__name__} "
+                                f"size={w.size().width()}x{w.size().height()}\n")
+            except Exception:
+                pass
+
+        for w in (self.lighting_section, self.local_palette_section, self.swatches_section,
+                  self.hue_journey_section, self.value_tools_section, self.material_section):
+            try:
+                w.setVisible(True)
+            except Exception:
+                pass
+        _log_state("rail-build")
         self.rail_panel.setMinimumHeight(420)
         self.rail_panel.select("lt")
         main_layout.addWidget(self.rail_panel)
