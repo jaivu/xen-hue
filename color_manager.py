@@ -1432,13 +1432,22 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         from .ui.rail_essentials import EssentialsStrip
         self.essentials = EssentialsStrip(
             get_locals=self._rail_locals, get_ramp=self._rail_ramp,
-            get_journey=self._rail_journey, add_local=self.slot_add_local_color, parent=self,
+            get_journey=self._rail_journey, get_swatches=self._rail_swatches,
             get_base=self._rail_base, header_swatch=self._header_swatch,
-            get_swatches=self._rail_swatches)
+            add_local=self.slot_add_local_color, get_bind_label=self._rail_bind_text,
+            controls=[("Capture", lambda: self.bind_capture_btn),
+                      ("Clear binding", lambda: self.bind_clear_btn),
+                      ("Clear all", lambda: self.clear_all_locals_btn)],
+            parent=self)
+        self.essentials._resolve_local = self._rail_local_widget
+        self.essentials._resolve_swatch = lambda i: (self.color_btns[i] if getattr(self, "color_btns", None) and i < len(self.color_btns) else None)
+        self.essentials._resolve_ramp = lambda i: (self.shading_ramp_btns[i] if i < len(getattr(self, "shading_ramp_btns", [])) else None)
+        self.essentials._resolve_journey = lambda i: self._rail_journey_widget(i)
         main_layout.addWidget(self.essentials)
 
-    def _rail_locals(self):
-        from PyQt6.QtGui import QColor
+    def _rail_local_widgets(self):
+        """Live local chip widgets, re-scanned every call (chips are rebuilt)."""
+        from PyQt6.QtWidgets import QWidget as _W
         out = []
         layout = self.locals_chips_main_layout
         for r in range(layout.count()):
@@ -1447,10 +1456,18 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
                 continue
             for j in range(row.count()):
                 w = row.itemAt(j).widget()
-                # chips are ColorBtn (a QWidget with a `clicked` signal), not QAbstractButton
-                if w is not None and hasattr(w, "color") and hasattr(getattr(w, "clicked", None), "emit"):
-                    out.append((QColor(w.color), w))
+                # chips are ColorBtn: a QWidget with a `color` and a `clicked` signal
+                if isinstance(w, _W) and hasattr(w, "color") and hasattr(getattr(w, "clicked", None), "emit"):
+                    out.append(w)
         return out
+
+    def _rail_local_widget(self, idx):
+        ws = self._rail_local_widgets()
+        return ws[idx] if 0 <= idx < len(ws) else None
+
+    def _rail_locals(self):
+        from PyQt6.QtGui import QColor
+        return [(QColor(w.color), None) for w in self._rail_local_widgets()]
 
     def _rail_base(self):
         from PyQt6.QtGui import QColor
@@ -1461,17 +1478,29 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         from PyQt6.QtGui import QColor
         btns = getattr(self, "color_btns", [])
         labels = ["Local", "Key", "Shadow", "Rim"]
-        return [(labels[i], QColor(b.color), b) for i, b in enumerate(btns[:4])]
+        return [(labels[i], QColor(b.color), None) for i, b in enumerate(btns[:4])]
 
     def _rail_ramp(self):
         from PyQt6.QtGui import QColor
-        return [(QColor(b.color), b) for b in getattr(self, "shading_ramp_btns", [])]
+        return [(QColor(b.color), None) for b in getattr(self, "shading_ramp_btns", [])]
+
+    def _rail_journey_widget(self, idx):
+        hj = getattr(self, "hue_journey_section", None)
+        btns = getattr(hj, "swatches", []) if hj is not None else []
+        return btns[idx] if 0 <= idx < len(btns) else None
 
     def _rail_journey(self):
         from PyQt6.QtGui import QColor
         hj = getattr(self, "hue_journey_section", None)
         btns = getattr(hj, "swatches", []) if hj is not None else []
-        return [(QColor(b.color), b) for b in btns]
+        return [(QColor(b.color), None) for b in btns]
+
+    def _rail_bind_text(self):
+        lbl = getattr(self, "bind_status_lbl", None)
+        try:
+            return lbl.text() if lbl is not None else ""
+        except RuntimeError:
+            return ""
 
     def _make_slider_row_with_icon(self, icon_name, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
         row = QHBoxLayout()

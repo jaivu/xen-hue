@@ -1,8 +1,12 @@
-"""Sticky essentials strip for the rail layout: Palette, Shading ramp, Hue journey.
+"""Sticky essentials for the rail layout.
 
-It does not own any color state. Each segment is a live mirror of an existing
-ColorBtn, and a click forwards to that button with .click(), so the original
-handler runs unchanged. A short timer re-reads colors and repaints on change.
+Rows: PALETTE (locals chips, + Add, 60-30-10 bar, binding controls),
+LOCAL/KEY/SHADOW/RIM, SHADING RAMP, HUE JOURNEY.
+
+No color state lives here. Every control is a mirror: a click resolves the
+CURRENT source widget through a callable at click time and fires it, so the
+original handler runs unchanged. Sources are re-resolved because the palette
+rebuilds its chips (deleteLater), and a stored reference would go stale.
 """
 from PyQt6.QtCore import QTimer, Qt
 from PyQt6.QtGui import QColor
@@ -11,107 +15,137 @@ from PyQt6.QtWidgets import (
     QAbstractButton,
 )
 
-
-def fire(source):
-    """Trigger a source control the same way a user click would.
-
-    QAbstractButton (QPushButton) has click(). ColorBtn is a QWidget that emits
-    its own `clicked` signal from mouseReleaseEvent, so emit that directly.
-    """
-    if isinstance(source, QAbstractButton):
-        source.click()
-    elif source is not None and hasattr(getattr(source, "clicked", None), "emit"):
-        source.clicked.emit()
-
 STRIP_QSS = """
 QLabel#eyebrow { color: #D3C6AA; font-size: 10px; font-weight: 600; letter-spacing: 1px; }
 QLabel#dim { color: #859289; font-size: 10px; }
 QPushButton#add { background: transparent; color: #9DA9A0; border: 1px solid #475258;
                   border-radius: 6px; padding: 3px 8px; font-size: 11px; }
 QPushButton#add:hover { color: #D3C6AA; border-color: #A7C080; }
+QPushButton#ctl { background: transparent; color: #9DA9A0; border: 1px solid #475258;
+                  border-radius: 6px; padding: 3px 8px; font-size: 11px; }
+QPushButton#ctl:hover { color: #D3C6AA; border-color: #A7C080; }
 QPushButton#chip { border: 0; border-radius: 6px; min-width: 24px; max-width: 24px;
                    min-height: 24px; max-height: 24px; }
 QPushButton#chip:hover { border: 1px solid #D3C6AA; }
 """
 
 
+def fire_resolved(resolver):
+    """Resolve the current source and trigger it the way a user click would."""
+    try:
+        src = resolver() if callable(resolver) else resolver
+    except Exception:
+        return
+    if src is None:
+        return
+    try:
+        if isinstance(src, QAbstractButton):
+            src.click()
+        elif hasattr(getattr(src, "clicked", None), "emit"):
+            src.clicked.emit()
+    except RuntimeError:          # widget was deleted between resolve and fire
+        return
+
+
 def _hex(c: QColor) -> str:
     return c.name().upper()
 
 
-class _Seg(QPushButton):
-    """One flat color segment that forwards clicks to its source button."""
+def _oklab_L(c: QColor) -> float:
+    """OKLab lightness, the ranking used by the 60-30-10 bar."""
+    def lin(v):
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = lin(c.redF()), lin(c.greenF()), lin(c.blueF())
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
 
-    def __init__(self, source, color: QColor, tip: str, parent=None):
+
+def bar_proportions(colors):
+    """Same rule as the Local palette bar: 60/30/10 for <=3, lightness-weighted above."""
+    n = len(colors)
+    if n == 0:
+        return []
+    if n == 1:
+        return [1.0]
+    if n == 2:
+        return [0.6, 0.4]
+    if n == 3:
+        return [0.6, 0.3, 0.1]
+    weights = [max(0.01, _oklab_L(c)) for c in colors]
+    total = sum(weights)
+    return [w / total for w in weights]
+
+
+class _Seg(QPushButton):
+    """Flat color segment that forwards its click to a resolved source."""
+
+    def __init__(self, resolver, color: QColor, tip: str, height=16, parent=None):
         super().__init__(parent)
-        self._source = source
+        self._resolver = resolver
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(16)
+        self.setFixedHeight(height)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tip)
         self.setStyleSheet(f"QPushButton {{ background: {_hex(color)}; border: 0; border-radius: 0px; }}")
-        self.clicked.connect(self._forward)
-
-    def _forward(self):
-        fire(self._source)
+        self.clicked.connect(lambda: fire_resolved(self._resolver))
 
 
 class EssentialsStrip(QFrame):
-    """Palette chips + 60/30/10 bar, shading ramp, hue journey strip."""
-
     REFRESH_MS = 250
 
-    def __init__(self, get_locals, get_ramp, get_journey, add_local=None, parent=None,
-                 get_base=None, header_swatch=None, get_swatches=None):
+    def __init__(self, get_locals, get_ramp, get_journey, get_swatches=None,
+                 get_base=None, header_swatch=None, add_local=None,
+                 get_bind_label=None, controls=None, parent=None):
         """
-        get_locals()  -> list of (QColor, source_button)
-        get_ramp()    -> list of (QColor, source_button)
-        get_journey() -> list of (QColor, source_button)
-        add_local()   -> callable that adds the current foreground to locals
+        get_locals()/get_ramp()/get_journey()/get_swatches() -> list of (QColor, resolver)
+        resolver() -> the live source widget (or None)
+        controls -> list of (label, resolver) for the binding row (Capture, Clear binding, Clear all)
         """
         super().__init__(parent)
         self.setObjectName("essentials")
         self.setStyleSheet(STRIP_QSS + "QFrame#essentials { background: transparent; border: 0; }")
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._get_locals, self._get_ramp, self._get_journey = get_locals, get_ramp, get_journey
-        self._add_local = add_local
-        self._get_base = get_base
         self._get_swatches = get_swatches
-        self._header_swatch = header_swatch
+        self._get_base, self._header_swatch = get_base, header_swatch
+        self._add_local = add_local
+        self._get_bind_label = get_bind_label
+        self._controls = controls or []
         self._signature = None
-        for w in (self,):
-            w.setMinimumWidth(0)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 8, 10, 10)
         root.setSpacing(6)
 
-        # Palette
+        # PALETTE
         head = QHBoxLayout()
-        self._pal_title = QLabel("PALETTE")
-        self._pal_title.setObjectName("eyebrow")
-        self._pal_ratio = QLabel("60 · 30 · 10")
-        self._pal_ratio.setObjectName("dim")
-        head.addWidget(self._pal_title)
+        t = QLabel("PALETTE")
+        t.setObjectName("eyebrow")
+        ratio = QLabel("60 · 30 · 10")
+        ratio.setObjectName("dim")
+        head.addWidget(t)
         head.addStretch()
-        head.addWidget(self._pal_ratio)
+        head.addWidget(ratio)
         root.addLayout(head)
-
         self._chips_row = QHBoxLayout()
         self._chips_row.setSpacing(6)
         root.addLayout(self._chips_row)
-
         self._bar_row = QHBoxLayout()
         self._bar_row.setSpacing(0)
         root.addLayout(self._bar_row)
+        self._bind_row = QHBoxLayout()
+        self._bind_row.setSpacing(6)
+        root.addLayout(self._bind_row)
 
-        # Local / Key / Shadow / Rim (mirrors the Color Swatches row)
+        # LOCAL / KEY / SHADOW / RIM
         self._swatch_row = QHBoxLayout()
         self._swatch_row.setSpacing(6)
         root.addLayout(self._swatch_row)
 
-        # Shading ramp
+        # SHADING RAMP
         rhead = QHBoxLayout()
         rt = QLabel("SHADING RAMP")
         rt.setObjectName("eyebrow")
@@ -125,7 +159,7 @@ class EssentialsStrip(QFrame):
         self._ramp_row.setSpacing(0)
         root.addLayout(self._ramp_row)
 
-        # Hue journey
+        # HUE JOURNEY
         jhead = QHBoxLayout()
         jt = QLabel("HUE JOURNEY")
         jt.setObjectName("eyebrow")
@@ -135,16 +169,15 @@ class EssentialsStrip(QFrame):
         self._journey_row = QHBoxLayout()
         self._journey_row.setSpacing(0)
         root.addLayout(self._journey_row)
-        self._legend = QLabel("Highlight → Local → Shadow → Bounce → Deep")
-        self._legend.setObjectName("dim")
-        root.addWidget(self._legend)
+        legend = QLabel("Highlight → Local → Shadow → Bounce → Deep")
+        legend.setObjectName("dim")
+        root.addWidget(legend)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(self.REFRESH_MS)
+        self._build_controls()
         self.refresh(force=True)
-
-    # -- rendering ----------------------------------------------------------
 
     @staticmethod
     def _clear(layout):
@@ -154,58 +187,46 @@ class EssentialsStrip(QFrame):
             if w is not None:
                 w.deleteLater()
 
-    def _signature_of(self, locals_, ramp, journey):
-        return (tuple(_hex(c) for c, _ in locals_),
-                tuple(_hex(c) for c, _ in ramp),
-                tuple(_hex(c) for c, _ in journey))
+    def _build_controls(self):
+        for label, resolver in self._controls:
+            b = QPushButton(label)
+            b.setObjectName("ctl")
+            b.clicked.connect(lambda _=False, r=resolver: fire_resolved(r))
+            self._bind_row.addWidget(b)
+        self._bind_status = QLabel("")
+        self._bind_status.setObjectName("dim")
+        self._bind_row.addStretch()
+        self._bind_row.addWidget(self._bind_status)
 
     def refresh(self, force=False):
         try:
             locals_ = list(self._get_locals() or [])
             ramp = list(self._get_ramp() or [])
             journey = list(self._get_journey() or [])
+            swatches = list(self._get_swatches() or []) if self._get_swatches else []
+            base = QColor(self._get_base()) if self._get_base else None
+            bind_text = self._get_bind_label() if self._get_bind_label else ""
         except Exception:
             return
-        base = None
-        if self._get_base is not None:
-            try:
-                base = QColor(self._get_base())
-            except Exception:
-                base = None
         if self._header_swatch is not None and base is not None:
             self._header_swatch.setStyleSheet(
                 f"background: {_hex(base)}; border: 1px solid #475258; border-radius: 6px;")
-        swatches = []
-        if self._get_swatches is not None:
-            try:
-                swatches = list(self._get_swatches() or [])
-            except Exception:
-                swatches = []
-        self._clear(self._swatch_row)
-        for label, c, src in swatches:
-            btn = _Seg(src, c, f"{label} {_hex(c)} — click to set foreground")
-            btn.setFixedHeight(30)
-            btn.setText(label)
-            fg = "#1E2326" if c.lightness() > 140 else "#D3C6AA"
-            btn.setStyleSheet(
-                f"QPushButton {{ background: {_hex(c)}; color: {fg}; border: 0; border-radius: 6px;"
-                f" font-size: 10px; font-weight: 600; }}")
-            self._swatch_row.addWidget(btn, 1)
-        sig = self._signature_of(locals_, ramp, journey) + (
-            (_hex(base),) if base is not None else (),
-            tuple((l, _hex(c)) for l, c, _ in swatches))
+        sig = (tuple(_hex(c) for c, _ in locals_), tuple(_hex(c) for c, _ in ramp),
+               tuple(_hex(c) for c, _ in journey), tuple((l, _hex(c)) for l, c, _ in swatches),
+               _hex(base) if base is not None else "", bind_text)
         if sig == self._signature and not force:
             return
         self._signature = sig
 
+        # palette chips (first row of 8 max) + Add
         self._clear(self._chips_row)
-        for i, (c, src) in enumerate(locals_[:5]):
+        for i, (c, _res) in enumerate(locals_[:8]):
             chip = QPushButton()
             chip.setObjectName("chip")
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.setToolTip(f"Local {_hex(c)} — click to set")
             chip.setStyleSheet(f"QPushButton#chip {{ background: {_hex(c)}; }}")
-            chip.clicked.connect(lambda _=False, s=src: fire(s))
+            chip.clicked.connect(lambda _=False, idx=i: fire_resolved(lambda: self._local_widget(idx)))
             self._chips_row.addWidget(chip)
         add = QPushButton("+ Add")
         add.setObjectName("add")
@@ -213,18 +234,51 @@ class EssentialsStrip(QFrame):
         self._chips_row.addWidget(add)
         self._chips_row.addStretch()
 
+        # 60-30-10 bar over all locals
         self._clear(self._bar_row)
-        shares = (6, 3, 1)
-        for n, (c, _src) in enumerate(locals_[:3]):
-            seg = QFrame()
-            seg.setFixedHeight(10)
-            seg.setStyleSheet(f"background: {_hex(c)}; border-radius: 0px;")
-            self._bar_row.addWidget(seg, shares[n])
+        props = bar_proportions([c for c, _ in locals_])
+        for i, ((c, _res), p) in enumerate(zip(locals_, props)):
+            seg = _Seg(lambda idx=i: self._local_widget(idx), c, f"{_hex(c)} ({int(p * 100)}%)",
+                       height=10)
+            self._bar_row.addWidget(seg, max(1, int(p * 1000)))
 
+        # binding status text
+        self._bind_status.setText(bind_text or "")
+
+        # Local / Key / Shadow / Rim
+        self._clear(self._swatch_row)
+        for idx, (label, c, _res) in enumerate(swatches):
+            btn = _Seg(lambda k=idx: self._swatch_widget(k), c, f"{label} {_hex(c)} — click to set foreground",
+                       height=30)
+            btn.setText(label)
+            fg = "#1E2326" if c.lightness() > 140 else "#D3C6AA"
+            btn.setStyleSheet(
+                f"QPushButton {{ background: {_hex(c)}; color: {fg}; border: 0; border-radius: 6px;"
+                f" font-size: 10px; font-weight: 600; }}")
+            self._swatch_row.addWidget(btn, 1)
+
+        # ramp and journey
         self._clear(self._ramp_row)
-        for i, (c, src) in enumerate(ramp):
-            self._ramp_row.addWidget(_Seg(src, c, f"R{i + 1} — click to set foreground"), 1)
-
+        for i, (c, _res) in enumerate(ramp):
+            self._ramp_row.addWidget(_Seg(lambda k=i: self._ramp_widget(k), c,
+                                          f"R{i + 1} — click to set foreground"), 1)
         self._clear(self._journey_row)
-        for i, (c, src) in enumerate(journey):
-            self._journey_row.addWidget(_Seg(src, c, f"Journey step {i + 1} — click to set foreground"), 1)
+        for i, (c, _res) in enumerate(journey):
+            self._journey_row.addWidget(_Seg(lambda k=i: self._journey_widget(k), c,
+                                             f"Journey step {i + 1} — click to set foreground"), 1)
+
+        if self._header_swatch is not None:
+            pass
+
+    # resolvers injected by color_manager (re-scan at click time)
+    def _local_widget(self, idx):
+        return getattr(self, "_resolve_local", lambda i: None)(idx)
+
+    def _swatch_widget(self, idx):
+        return getattr(self, "_resolve_swatch", lambda i: None)(idx)
+
+    def _ramp_widget(self, idx):
+        return getattr(self, "_resolve_ramp", lambda i: None)(idx)
+
+    def _journey_widget(self, idx):
+        return getattr(self, "_resolve_journey", lambda i: None)(idx)
