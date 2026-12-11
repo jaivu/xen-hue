@@ -17,8 +17,8 @@ ACTIVE_ICON = "#A7C080"
 
 EVERFOREST_QSS = """
 QListWidget#railList {
-    background: #1E2326; border: none; border-right: 1px solid #343F44;
-    outline: 0; padding: 6px 4px;
+    background: transparent; border: none;
+    outline: 0; padding: 4px 0px;
 }
 QListWidget#railList::item {
     color: #9DA9A0; padding: 8px 6px; border-radius: 0px; margin: 1px 0;
@@ -48,13 +48,16 @@ class RailPanel(QWidget):
 
         self.rail = QListWidget()
         self.rail.setObjectName("railList")
-        self.rail.setFixedWidth(68)
+        self.rail.setFixedWidth(60)
         # icon stacked above label, V4 style
         self.rail.setViewMode(QListView.ViewMode.IconMode)
         self.rail.setFlow(QListView.Flow.TopToBottom)
         self.rail.setMovement(QListView.Movement.Snap)
         self.rail.setIconSize(QSize(18, 18))
-        self.rail.setGridSize(QSize(64, 58))
+        self.rail.setGridSize(QSize(56, 46))
+        # icon-only rail that always fits vertically: no scrollbars
+        self.rail.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rail.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.rail.setWordWrap(False)
         self.rail.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.rail.setDefaultDropAction(Qt.DropAction.MoveAction)
@@ -81,9 +84,12 @@ class RailPanel(QWidget):
         self._titles[key] = title
         self._icon_names[key] = icon_name
         self.stack.addWidget(widget)
-        item = QListWidgetItem(title)
+        # icon-only: the label shows on hover (tooltip) and stays in the accessible name
+        item = QListWidgetItem("")
         item.setData(Qt.ItemDataRole.UserRole, key)
-        item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        item.setToolTip(title)
+        item.setStatusTip(title)
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, title)
         self.rail.addItem(item)
         self._apply_saved_order()
         self._refresh_icons()
