@@ -1439,7 +1439,6 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
 
     def _rail_locals(self):
         from PyQt6.QtGui import QColor
-        from PyQt6.QtWidgets import QAbstractButton
         out = []
         layout = self.locals_chips_main_layout
         for r in range(layout.count()):
@@ -1448,7 +1447,8 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
                 continue
             for j in range(row.count()):
                 w = row.itemAt(j).widget()
-                if isinstance(w, QAbstractButton) and hasattr(w, "color"):
+                # chips are ColorBtn (a QWidget with a `clicked` signal), not QAbstractButton
+                if w is not None and hasattr(w, "color") and hasattr(getattr(w, "clicked", None), "emit"):
                     out.append((QColor(w.color), w))
         return out
 

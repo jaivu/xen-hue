@@ -11,6 +11,18 @@ from PyQt6.QtWidgets import (
     QAbstractButton,
 )
 
+
+def fire(source):
+    """Trigger a source control the same way a user click would.
+
+    QAbstractButton (QPushButton) has click(). ColorBtn is a QWidget that emits
+    its own `clicked` signal from mouseReleaseEvent, so emit that directly.
+    """
+    if isinstance(source, QAbstractButton):
+        source.click()
+    elif source is not None and hasattr(getattr(source, "clicked", None), "emit"):
+        source.clicked.emit()
+
 STRIP_QSS = """
 QLabel#eyebrow { color: #D3C6AA; font-size: 10px; font-weight: 600; letter-spacing: 1px; }
 QLabel#dim { color: #859289; font-size: 10px; }
@@ -33,6 +45,8 @@ class _Seg(QPushButton):
     def __init__(self, source, color: QColor, tip: str, parent=None):
         super().__init__(parent)
         self._source = source
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(16)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tip)
@@ -40,8 +54,7 @@ class _Seg(QPushButton):
         self.clicked.connect(self._forward)
 
     def _forward(self):
-        if isinstance(self._source, QAbstractButton):
-            self._source.click()
+        fire(self._source)
 
 
 class EssentialsStrip(QFrame):
@@ -67,6 +80,8 @@ class EssentialsStrip(QFrame):
         self._get_swatches = get_swatches
         self._header_swatch = header_swatch
         self._signature = None
+        for w in (self,):
+            w.setMinimumWidth(0)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 8, 10, 10)
@@ -190,7 +205,7 @@ class EssentialsStrip(QFrame):
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.setToolTip(f"Local {_hex(c)} — click to set")
             chip.setStyleSheet(f"QPushButton#chip {{ background: {_hex(c)}; }}")
-            chip.clicked.connect(lambda _=False, s=src: s.click() if isinstance(s, QAbstractButton) else None)
+            chip.clicked.connect(lambda _=False, s=src: fire(s))
             self._chips_row.addWidget(chip)
         add = QPushButton("+ Add")
         add.setObjectName("add")
