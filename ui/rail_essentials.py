@@ -27,6 +27,10 @@ QPushButton#ctl:hover { color: #D3C6AA; border-color: #A7C080; }
 QPushButton#chip { border: 0; border-radius: 6px; min-width: 24px; max-width: 24px;
                    min-height: 24px; max-height: 24px; }
 QPushButton#chip:hover { border: 1px solid #D3C6AA; }
+QPushButton#tog { background: #2D353B; color: #9DA9A0; border: 1px solid #475258;
+                  border-radius: 6px; padding: 2px 6px; font-size: 10px; }
+QPushButton#tog:checked { background: rgba(167,192,128,0.18); border-color: #A7C080; color: #D3C6AA; }
+QPushButton#tog:hover { border-color: #5A675F; }
 """
 
 
@@ -98,7 +102,8 @@ class EssentialsStrip(QFrame):
 
     def __init__(self, get_locals, get_ramp, get_journey, get_swatches=None,
                  get_base=None, header_swatch=None, add_local=None,
-                 get_bind_label=None, controls=None, parent=None):
+                 get_bind_label=None, controls=None, toggles=None, shadow_modes=None,
+                 parent=None):
         """
         get_locals()/get_ramp()/get_journey()/get_swatches() -> list of (QColor, resolver)
         resolver() -> the live source widget (or None)
@@ -114,6 +119,10 @@ class EssentialsStrip(QFrame):
         self._add_local = add_local
         self._get_bind_label = get_bind_label
         self._controls = controls or []
+        self._toggles = toggles or []            # [(label, resolver)] P3 / Equal L / SSS / RIM+
+        self._shadow_modes = shadow_modes or []  # [(label, resolver)] Auto / -Hue / None / +Hue
+        self._toggle_btns = []
+        self._mode_btns = []
         self._signature = None
 
         root = QVBoxLayout(self)
@@ -158,6 +167,33 @@ class EssentialsStrip(QFrame):
         self._ramp_row = QHBoxLayout()
         self._ramp_row.setSpacing(0)
         root.addLayout(self._ramp_row)
+
+        # P3 / Equal L / SSS / RIM+ and Shadow hue (mirror the Color Swatches section)
+        self._toggle_row = QHBoxLayout()
+        self._toggle_row.setSpacing(4)
+        root.addLayout(self._toggle_row)
+        self._mode_row = QHBoxLayout()
+        self._mode_row.setSpacing(4)
+        mlbl = QLabel("Shadow hue")
+        mlbl.setObjectName("dim")
+        self._mode_row.addWidget(mlbl)
+        root.addLayout(self._mode_row)
+        for label, resolver in self._toggles:
+            b = QPushButton(label)
+            b.setObjectName("tog")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, r=resolver: fire_resolved(r))
+            self._toggle_row.addWidget(b)
+            self._toggle_btns.append((b, resolver))
+        self._toggle_row.addStretch()
+        for label, resolver in self._shadow_modes:
+            b = QPushButton(label)
+            b.setObjectName("tog")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, r=resolver: fire_resolved(r))
+            self._mode_row.addWidget(b)
+            self._mode_btns.append((b, resolver))
+        self._mode_row.addStretch()
 
         # HUE JOURNEY
         jhead = QHBoxLayout()
@@ -208,6 +244,13 @@ class EssentialsStrip(QFrame):
             bind_text = self._get_bind_label() if self._get_bind_label else ""
         except Exception:
             return
+        # mirror checked state of the original toggles (they change on their own)
+        for b, resolver in self._toggle_btns + self._mode_btns:
+            try:
+                src = resolver()
+                b.setChecked(bool(src is not None and src.isChecked()))
+            except RuntimeError:
+                pass
         if self._header_swatch is not None and base is not None:
             self._header_swatch.setStyleSheet(
                 f"background: {_hex(base)}; border: 1px solid #475258; border-radius: 6px;")
