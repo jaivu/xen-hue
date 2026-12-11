@@ -265,6 +265,7 @@ class CollapsibleSection(QWidget):
         self._header_font.setPixelSize(10)
         self._hatch_pen = QPen(QColor(0x3C, 0x48, 0x41, 140), 1.5)
         self._card = True            # False in rail mode: no panel background/border
+        self._collapsible = True     # False in rail mode: no toggle arrow, header click does nothing
         self._cached_hatch_half = 0
         self._cached_hatch_w = 0
 
@@ -321,8 +322,18 @@ class CollapsibleSection(QWidget):
     def _toggle(self):
         self.set_expanded(not self._checked)
 
+    def set_collapsible(self, on: bool):
+        """Rail mode: sections stay open; no toggle arrow, header click does nothing."""
+        self._collapsible = bool(on)
+        if not on:
+            self.set_expanded(True)
+            self.header.setCursor(Qt.CursorShape.ArrowCursor)
+        self.header.update()
+
     def set_expanded(self, expanded: bool):
         """Set state and notify consumers only when it changes."""
+        if not getattr(self, "_collapsible", True):
+            expanded = True
         changed = self._checked != expanded
         self._checked = expanded
         self.content_area.setVisible(self._checked)
@@ -363,10 +374,13 @@ class CollapsibleSection(QWidget):
             p.setPen(QColor(0x47, 0x52, 0x58, 160))
             p.drawLine(8, h - 1, max(8, w - 8), h - 1)
 
-        arrow = "\u25bc" if self._checked else "\u25b6"
         p.setFont(self._header_font)
         p.setPen(QColor(0xD3, 0xC6, 0xAA))
-        title_text = f"{arrow} {self._title}"
+        if getattr(self, "_collapsible", True):
+            arrow = "\u25bc" if self._checked else "\u25b6"
+            title_text = f"{arrow} {self._title}"
+        else:
+            title_text = self._title          # rail mode: plain title, no toggle glyph
         p.drawText(8, 0, w - 8, h, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title_text)
         if self._indicator_visible:
             fm = p.fontMetrics()

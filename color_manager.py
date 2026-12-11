@@ -1415,6 +1415,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
                      self.hue_journey_section, self.grid_section, self.value_tools_section):
             if hasattr(_sec, "set_card"):
                 _sec.set_card(False)
+                _sec.set_collapsible(False)
         self.rail_panel.setMinimumHeight(240)
         self.rail_panel.select("lt")
 

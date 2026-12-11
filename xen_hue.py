@@ -990,6 +990,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
                 from .ui.components import CollapsibleSection
                 self._cube_section = CollapsibleSection("LDT CUBE")
                 self._cube_section.set_card(False)
+                self._cube_section.set_collapsible(False)
+                self._cube_section.set_card(False)
                 if hasattr(self.cube_widget, "mode_controls_widget"):
                     self._cube_section.set_header_widget(self.cube_widget.mode_controls_widget())
                 self._cube_section.add_widget(self.cube_widget)
