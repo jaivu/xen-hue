@@ -1410,9 +1410,52 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
             except Exception:
                 pass
         _log_state("rail-build")
-        self.rail_panel.setMinimumHeight(420)
+        self.rail_panel.setMinimumHeight(240)
         self.rail_panel.select("lt")
-        main_layout.addWidget(self.rail_panel)
+
+        # Sticky layout: header (top) + rail (fills) + essentials (bottom).
+        # The rail's pages scroll internally, so the outer dock never scrolls.
+        from PyQt6.QtWidgets import QLabel, QHBoxLayout
+        header = QWidget()
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(10, 8, 10, 6)
+        title = QLabel("<b>Xen-Hue</b>  <span style='color:#859289;font-size:10px'>by Jaivu Gee</span>")
+        title.setStyleSheet("color: #D3C6AA; font-size: 13px;")
+        hl.addWidget(title)
+        hl.addStretch()
+        main_layout.addWidget(header)
+        main_layout.addWidget(self.rail_panel, 1)
+
+        from .ui.rail_essentials import EssentialsStrip
+        self.essentials = EssentialsStrip(
+            get_locals=self._rail_locals, get_ramp=self._rail_ramp,
+            get_journey=self._rail_journey, add_local=self.slot_add_local_color, parent=self)
+        main_layout.addWidget(self.essentials)
+
+    def _rail_locals(self):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QAbstractButton
+        out = []
+        layout = self.locals_chips_main_layout
+        for r in range(layout.count()):
+            row = layout.itemAt(r).layout()
+            if row is None:
+                continue
+            for j in range(row.count()):
+                w = row.itemAt(j).widget()
+                if isinstance(w, QAbstractButton) and hasattr(w, "color"):
+                    out.append((QColor(w.color), w))
+        return out
+
+    def _rail_ramp(self):
+        from PyQt6.QtGui import QColor
+        return [(QColor(b.color), b) for b in getattr(self, "shading_ramp_btns", [])]
+
+    def _rail_journey(self):
+        from PyQt6.QtGui import QColor
+        hj = getattr(self, "hue_journey_section", None)
+        btns = getattr(hj, "swatches", []) if hj is not None else []
+        return [(QColor(b.color), b) for b in btns]
 
     def _make_slider_row_with_icon(self, icon_name, tooltip, init_val, slider_attr, label_attr, slot, label_text=""):
         row = QHBoxLayout()
