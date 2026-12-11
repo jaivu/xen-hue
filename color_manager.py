@@ -1371,7 +1371,7 @@ class ColorManager(QWidget, ColorManagerLightingMixin, ColorManagerLocalsMixin, 
         loc_sc, _ = make_page(self.local_palette_section)
         sw_sc, _ = make_page(self.swatches_section)   # includes value tools
         hj_sc, _ = make_page(self.hue_journey_section)
-        vt_sc, _ = make_page(self.health_visual)
+        vt_sc, _ = make_page(self.grid_section, self.health_visual)
 
         self.rail_panel.add_page("cube", "Cube", cube_sc)
         self.rail_panel.add_page("lt", "Light", lt_sc)

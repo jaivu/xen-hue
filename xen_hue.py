@@ -477,6 +477,8 @@ class ZenDocker(DockWidget):
         """Create and show the HUD widget at cursor position."""
         if not self.color_manager:
             return
+        if getattr(self, 'palette_workspace', None) is None:
+            return  # rail mode: sections already live in the rail, no HUD
         # Use qt_compat shim
         QWidget = QtWidgets.QWidget
         QVBoxLayout = QtWidgets.QVBoxLayout
@@ -713,12 +715,15 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         toolbar_layout.setSpacing(4)
         toolbar_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         
-        toolbar_layout.addWidget(self.color_manager.local_palette_section)
-        from .ui.palette_workspace import PaletteWorkspace
-        self.palette_workspace = PaletteWorkspace(
-            self.color_manager.color_swatches_section, self.color_manager.hue_journey_section)
-        toolbar_layout.addWidget(self.palette_workspace)
-        toolbar_layout.addWidget(self.color_manager.grid_section)
+        if getattr(self.color_manager, 'rail_panel', None) is None:
+            toolbar_layout.addWidget(self.color_manager.local_palette_section)
+            from .ui.palette_workspace import PaletteWorkspace
+            self.palette_workspace = PaletteWorkspace(
+                self.color_manager.color_swatches_section, self.color_manager.hue_journey_section)
+            toolbar_layout.addWidget(self.palette_workspace)
+            toolbar_layout.addWidget(self.color_manager.grid_section)
+        else:
+            self.palette_workspace = None  # rail mode: palettes live in rail pages
         # Keep the painting palettes sticky below the scrollable upper controls.
         top_layout.addLayout(toolbar_layout)
 
@@ -750,7 +755,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
         self.right_toggle_btn.refresh_icon()
         self.right_toggle_btn.setToolTip("Compact view" if self._right_expanded else "Expanded view")
         self.color_manager.right_container.setVisible(self._right_expanded)
-        if hasattr(self, "palette_workspace") and hasattr(self.palette_workspace, "set_force_stacked"):
+        if getattr(self, "palette_workspace", None) is not None and hasattr(self.palette_workspace, "set_force_stacked"):
             self.palette_workspace.set_force_stacked(not self._right_expanded)
         if hasattr(self.color_manager, "_split_filter"):
             self.color_manager._split_filter._apply_layout()
